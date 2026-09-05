@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+data/
+models/
+recordings/
+*.wav
+ava_memory.db
+.aider.chat.history.md
+.aider.input.history
+.aider.tags.cache.v4/
