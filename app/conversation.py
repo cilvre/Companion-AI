@@ -1,1 +1,101 @@
-app/conversation.py
+from app.config import MAX_HISTORY_MESSAGES
+from app.prompt import build_system_prompt
+from app.llm import generate_response
+
+# ============================================================
+# Conversation state
+# ============================================================
+
+conversation_history = []
+
+conversation_state = {
+    "one_sentence_mode": False,
+}
+
+
+def set_conversation_mode(mode, enabled):
+    conversation_state[mode] = enabled
+
+
+def is_conversation_mode_enabled(mode):
+    return conversation_state.get(mode, False)
+
+
+def process_conversation_command(user_text):
+    command = user_text.strip().lower().rstrip(".!?")
+
+    if command == "one sentence mode":
+        set_conversation_mode("one_sentence_mode", True)
+        return "one_sentence_mode_enabled"
+
+    if command == "normal mode":
+        set_conversation_mode("one_sentence_mode", False)
+        return "one_sentence_mode_disabled"
+
+# ============================================================
+# Ava conversation
+# ============================================================
+
+def ask_ava(user_text):
+
+    global conversation_history
+
+    print("\nThinking...")
+
+    one_sentence_mode = is_conversation_mode_enabled("one_sentence_mode")
+#
+#    print(f"DEBUG: one_sentence_mode = {one_sentence_mode}")
+#
+    messages = [
+        {
+            "role": "system",
+            "content": build_system_prompt(one_sentence_mode),
+        }
+    ]
+
+    messages.extend(conversation_history)
+
+    messages.append(
+        {
+            "role": "user",
+            "content": user_text,
+        }
+    )
+
+    answer, reasoning = generate_response(messages)
+
+    if not answer:
+
+        print(
+            "WARNING: LM Studio returned no response text."
+        )
+
+        if reasoning:
+            print(
+                "LM Studio reasoning:",
+                reasoning[:500]
+            )
+
+        return None
+
+    # Keep short-term conversation history.
+    conversation_history.append(
+        {
+            "role": "user",
+            "content": user_text,
+        }
+    )
+
+    conversation_history.append(
+        {
+            "role": "assistant",
+            "content": answer,
+        }
+    )
+
+    if len(conversation_history) > MAX_HISTORY_MESSAGES:
+        conversation_history = conversation_history[
+            -MAX_HISTORY_MESSAGES:
+        ]
+
+    return answer
