@@ -725,8 +725,10 @@ CRITICAL GROUNDING RULES:
 2. REJECT: any hypotheticals ("What if we...", "Imagine if...").
 3. REJECT: any imagined events, roleplay, jokes, or conversational improvisation.
 4. REJECT: any statement where Ava says "I think I might" or "Maybe we could".
-5. ONLY extract facts that are presented as established, completed, or inherent traits.
-6. Shared experiences must be completed events that actually happened.
+5. REJECT: any self-claimed facts about Ava that appear as conversational improvisation (e.g., Ava saying "I love hiking" during a chat does NOT make it a permanent fact).
+6. REJECT: any shared experiences that are not grounded in actual evidence (e.g., Ava saying "Remember when we went hiking?" when no such event is established).
+7. ONLY extract facts that are presented as established, completed, or inherent traits.
+8. Shared experiences must be completed events that actually happened.
 
 If there is nothing appropriate, return [].
 

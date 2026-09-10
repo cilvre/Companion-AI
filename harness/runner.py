@@ -1,0 +1,468 @@
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+from .agents import (
+    CODER_PROMPT,
+    ORCHESTRATOR_PROMPT,
+    REPAIR_PROMPT,
+    REVIEWER_PROMPT,
+    run_agent,
+)
+from .artifacts import (
+    assert_unchanged,
+    changed_worktree_paths,
+    require_nonempty,
+    snapshot,
+    worktree_snapshot,
+)
+from .config import HarnessConfig
+from .git import baseline, status
+from .tests import run_tests
+
+
+class Harness:
+    def __init__(self, config: HarnessConfig):
+        self.config = config
+        self.config.orchestrator_dir.mkdir(parents=True, exist_ok=True)
+        self.config.logs_dir.mkdir(parents=True, exist_ok=True)
+
+        self.initial_status = status(config.root)
+
+        if (config.root / ".git").exists():
+            import subprocess
+
+            dirty = (
+                subprocess.run(
+                    ["git", "diff", "--quiet"],
+                    cwd=config.root,
+                ).returncode
+                != 0
+            )
+            staged = (
+                subprocess.run(
+                    ["git", "diff", "--cached", "--quiet"],
+                    cwd=config.root,
+                ).returncode
+                != 0
+            )
+
+            if dirty or staged:
+                raise RuntimeError(
+                    "H0 requires a clean tracked Git baseline before starting"
+                )
+
+        now = self._now()
+
+        self.state = {
+            "baseline": baseline(config.root),
+            "started_at": now,
+            "updated_at": now,
+            "stage": "INIT",
+            "stage_state": "waiting",
+            "stage_started_at": None,
+            "stages": {
+                "ORCHESTRATOR": {
+                    "state": "waiting",
+                    "started_at": None,
+                    "completed_at": None,
+                },
+                "CODER": {
+                    "state": "waiting",
+                    "started_at": None,
+                    "completed_at": None,
+                },
+                "TESTS": {
+                    "state": "waiting",
+                    "started_at": None,
+                    "completed_at": None,
+                },
+                "REVIEWER": {
+                    "state": "waiting",
+                    "started_at": None,
+                    "completed_at": None,
+                },
+                "REPAIR_CODER": {
+                    "state": "waiting",
+                    "started_at": None,
+                    "completed_at": None,
+                },
+            },
+            "last_activity_at": now,
+            "last_output": "",
+            "repair_iterations": 0,
+            "test_runs": [],
+            "review_verdict": None,
+            "result": None,
+        }
+
+        self.write_status()
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def write_status(self) -> None:
+        self.state["updated_at"] = self._now()
+        self.config.status_path.write_text(
+            json.dumps(self.state, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _heartbeat(self, line: str) -> None:
+        self.state["last_activity_at"] = self._now()
+        self.state["last_output"] = line[-1000:]
+        self.write_status()
+
+    def _mark_stage_failed(self, stage: str) -> None:
+        if stage in self.state["stages"]:
+            self.state["stages"][stage]["state"] = "failed"
+            self.state["stages"][stage]["completed_at"] = self._now()
+
+    def run_role(
+        self,
+        role: str,
+        prompt: str,
+        protected: list[Path],
+        extra_args: str = "",
+    ) -> None:
+        started = self._now()
+
+        self.state["stage"] = role
+        self.state["stage_state"] = "running"
+        self.state["stage_started_at"] = started
+        self.state["stages"][role]["state"] = "running"
+        self.state["stages"][role]["started_at"] = started
+        self.state["stages"][role]["completed_at"] = None
+        self.state["last_activity_at"] = started
+        self.state["last_output"] = ""
+
+        self.write_status()
+
+        before = snapshot(protected)
+        before_worktree = worktree_snapshot(self.config.root)
+
+        result = run_agent(
+            self.config.root,
+            self.config.continue_command,
+            prompt,
+            extra_args,
+            self.config.logs_dir / f"{role.lower()}.log",
+            self._heartbeat,
+            self.config.stage_timeout_seconds,
+            self.config.stall_timeout_seconds,
+        )
+
+        after_worktree = worktree_snapshot(self.config.root)
+        changed_paths = changed_worktree_paths(
+            before_worktree,
+            after_worktree,
+        )
+
+        if result.timed_out:
+            self.state["stage_state"] = "timed_out"
+            self.state["stages"][role]["state"] = "timed_out"
+            self.state["stages"][role]["completed_at"] = self._now()
+            self.state["last_output"] = (
+                f"{role} exceeded stage timeout of "
+                f"{self.config.stage_timeout_seconds}s"
+            )
+            self.write_status()
+
+            raise RuntimeError(
+                f"{role} exceeded stage timeout"
+            )
+
+        if result.stalled:
+            self.state["stage_state"] = "stalled"
+            self.state["stages"][role]["state"] = "stalled"
+            self.state["stages"][role]["completed_at"] = self._now()
+            self.write_status()
+
+            raise RuntimeError(
+                f"{role} stalled"
+            )
+
+        if result.returncode != 0:
+            self.state["stage_state"] = "failed"
+            self.state["stages"][role]["state"] = "failed"
+            self.state["stages"][role]["completed_at"] = self._now()
+            self.state["last_output"] = (
+                f"{role} exited with status {result.returncode}"
+            )
+            self.write_status()
+
+            raise RuntimeError(
+                f"{role} exited with status {result.returncode}"
+            )
+
+        assert_unchanged(before)
+
+        self._validate_role_changes(
+            role,
+            changed_paths,
+        )
+
+        completed = self._now()
+
+        self.state["stage_state"] = "completed"
+        self.state["stages"][role]["state"] = "completed"
+        self.state["stages"][role]["completed_at"] = completed
+        self.state["last_activity_at"] = completed
+
+        self.write_status()
+
+    def _validate_role_changes(
+        self,
+        role: str,
+        changed: set[str],
+    ) -> None:
+
+        # These paths are owned by the harness itself, not by agents.
+        # The harness writes status.json and creates/updates its runtime logs
+        # while an agent is executing.
+        harness_owned = {
+            ".orchestrator/status.json",
+        }
+
+        def is_harness_owned(path: str) -> bool:
+            normalized = path.rstrip("/")
+
+            return (
+                normalized in harness_owned
+                or normalized == ".orchestrator/logs"
+                or normalized.startswith(".orchestrator/logs/")
+            )
+
+        changed -= {
+            path
+            for path in changed
+            if is_harness_owned(path)
+        }
+
+        def is_control_plane_protected(path: str) -> bool:
+            normalized = path.rstrip("/")
+
+            return (
+                normalized == ".orchestrator/task.md"
+                or normalized == ".orchestrator/status.json"
+                or normalized == ".orchestrator/logs"
+                or normalized.startswith(".orchestrator/logs/")
+                or normalized == "harness"
+                or normalized.startswith("harness/")
+            )
+
+        def is_allowed(role: str, path: str) -> bool:
+            normalized = path.rstrip("/")
+
+            if role == "ORCHESTRATOR":
+                return normalized == ".orchestrator/plan.md"
+
+            if is_control_plane_protected(path):
+                return False
+
+            if normalized == ".orchestrator/plan.md":
+                return False
+
+            if role in {"CODER", "REPAIR_CODER"}:
+                return (
+                    normalized == ".orchestrator/implementation.md"
+                    or not normalized.startswith(".orchestrator/")
+                )
+
+            if role == "REVIEWER":
+                return normalized == ".orchestrator/review.md"
+
+            return False
+
+        unauthorized = {
+            path
+            for path in changed
+            if not is_allowed(role, path)
+        }
+
+        if unauthorized:
+            raise RuntimeError(
+                f"{role} modified unauthorized paths: "
+                f"{', '.join(sorted(unauthorized))}"
+            )
+
+    def test_gate(self) -> bool:
+        started = self._now()
+
+        self.state["stage"] = "TESTS"
+        self.state["stage_state"] = "running"
+        self.state["stage_started_at"] = started
+        self.state["stages"]["TESTS"]["state"] = "running"
+        self.state["stages"]["TESTS"]["started_at"] = started
+        self.state["stages"]["TESTS"]["completed_at"] = None
+        self.state["last_activity_at"] = started
+        self.state["last_output"] = "Running test suite..."
+
+        self.write_status()
+
+        result = run_tests(
+            self.config.root,
+            self.config.test_command,
+        )
+
+        self.state["test_runs"].append(
+            {
+                "at": self._now(),
+                "returncode": result.returncode,
+                "stdout_tail": result.stdout[-4000:],
+                "stderr_tail": result.stderr[-4000:],
+            }
+        )
+
+        completed = self._now()
+
+        self.state["stage_state"] = (
+            "completed"
+            if result.passed
+            else "failed"
+        )
+
+        self.state["stages"]["TESTS"]["state"] = (
+            self.state["stage_state"]
+        )
+
+        self.state["stages"]["TESTS"]["completed_at"] = completed
+        self.state["last_activity_at"] = completed
+        self.state["last_output"] = (
+            result.stdout or result.stderr
+        ).strip()[-1000:]
+
+        self.write_status()
+
+        return result.passed
+
+    def parse_verdict(self) -> str:
+        require_nonempty(self.config.review_path)
+
+        lines = [
+            line.strip()
+            for line in self.config.review_path.read_text(
+                encoding="utf-8"
+            ).splitlines()
+        ]
+
+        verdicts = [
+            line
+            for line in lines
+            if line in {
+                "VERDICT: PASS",
+                "VERDICT: FAIL",
+            }
+        ]
+
+        if not verdicts:
+            raise RuntimeError(
+                "Reviewer did not emit a machine-readable verdict"
+            )
+
+        return verdicts[-1].split(":", 1)[1].strip()
+
+    def run(self) -> int:
+        try:
+            require_nonempty(self.config.task_path)
+
+            self.run_role(
+                "ORCHESTRATOR",
+                ORCHESTRATOR_PROMPT,
+                [self.config.task_path],
+                "--auto",
+            )
+
+            require_nonempty(self.config.plan_path)
+
+            self.run_role(
+                "CODER",
+                CODER_PROMPT,
+                [
+                    self.config.task_path,
+                    self.config.plan_path,
+                ],
+                "--auto",
+            )
+
+            require_nonempty(
+                self.config.implementation_path
+            )
+
+            if not self.test_gate():
+                raise RuntimeError(
+                    "Test gate failed before review"
+                )
+
+            protected = [
+                self.config.task_path,
+                self.config.plan_path,
+                self.config.implementation_path,
+            ]
+
+            while True:
+                self.run_role(
+                    "REVIEWER",
+                    REVIEWER_PROMPT,
+                    protected,
+                    "--auto",
+                )
+
+                verdict = self.parse_verdict()
+
+                self.state["review_verdict"] = verdict
+                self.write_status()
+
+                if verdict == "PASS":
+                    self.state["result"] = "SUCCESS"
+                    self.state["stage"] = "DONE"
+                    self.state["stage_state"] = "completed"
+                    self.write_status()
+                    return 0
+
+                if (
+                    self.state["repair_iterations"]
+                    >= self.config.max_repair_iterations
+                ):
+                    raise RuntimeError(
+                        "Maximum repair iterations exceeded"
+                    )
+
+                self.state["repair_iterations"] += 1
+
+                self.run_role(
+                    "REPAIR_CODER",
+                    REPAIR_PROMPT,
+                    protected,
+                    "--auto",
+                )
+
+                require_nonempty(
+                    self.config.implementation_path
+                )
+
+                if not self.test_gate():
+                    raise RuntimeError(
+                        "Test gate failed after repair"
+                    )
+
+        except Exception as exc:
+            current_stage = self.state.get(
+                "stage",
+                "UNKNOWN",
+            )
+
+            self.state["result"] = "HARNESS_FAILURE"
+            self.state["error"] = str(exc)
+            self.state["stage"] = "FAILED"
+            self.state["stage_state"] = "failed"
+
+            self._mark_stage_failed(current_stage)
+
+            self.state["last_activity_at"] = self._now()
+            self.state["last_output"] = str(exc)[-1000:]
+
+            self.write_status()
+
+            raise

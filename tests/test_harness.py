@@ -1,0 +1,469 @@
+import json
+import tempfile
+import unittest
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+from harness.git import status
+from harness.agents import run_agent
+from harness.artifacts import (
+    assert_unchanged,
+    changed_worktree_paths,
+    file_digest,
+    require_nonempty,
+    snapshot,
+    worktree_snapshot,
+)
+from harness.config import HarnessConfig
+from harness.runner import Harness
+
+
+class TestHarnessArtifacts(unittest.TestCase):
+    def test_require_nonempty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "artifact.md"
+            path.write_text("content", encoding="utf-8")
+            require_nonempty(path)
+
+    def test_unchanged_snapshot_detects_edit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "protected.md"
+            path.write_text("before", encoding="utf-8")
+            before = snapshot([path])
+
+            path.write_text("after", encoding="utf-8")
+
+            with self.assertRaises(RuntimeError):
+                assert_unchanged(before)
+
+    def test_changed_worktree_paths_detects_edit_to_already_dirty_path(self):
+        before = {
+            ".orchestrator/plan.md": "digest-before",
+        }
+        after = {
+            ".orchestrator/plan.md": "digest-after",
+        }
+
+        changed = changed_worktree_paths(before, after)
+
+        self.assertEqual(
+            changed,
+            {".orchestrator/plan.md"},
+        )
+
+        harness = Harness.__new__(Harness)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "CODER modified unauthorized paths",
+        ):
+            harness._validate_role_changes(
+                "CODER",
+                changed,
+            )
+
+    def test_missing_file_digest_is_none(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(
+                file_digest(Path(directory) / "missing")
+            )
+
+    def test_git_status_preserves_leading_status_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            import subprocess
+
+            subprocess.run(
+                ["git", "init"],
+                cwd=root,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            path = root / "file.txt"
+            path.write_text("before", encoding="utf-8")
+
+            subprocess.run(
+                ["git", "add", "file.txt"],
+                cwd=root,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            subprocess.run(
+                ["git", "-c", "user.name=Test", "-c",
+                 "user.email=test@example.com",
+                 "commit", "-m", "initial"],
+                cwd=root,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            path.write_text("after", encoding="utf-8")
+
+            result = status(root)
+
+            self.assertIn(
+                " M file.txt",
+                result.splitlines(),
+            )
+
+    def test_orchestrator_can_modify_plan(self):
+        harness = Harness.__new__(Harness)
+
+        harness._validate_role_changes(
+            "ORCHESTRATOR",
+            {".orchestrator/plan.md"},
+        )
+
+    def test_orchestrator_cannot_modify_task(self):
+        harness = Harness.__new__(Harness)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "ORCHESTRATOR modified unauthorized paths",
+        ):
+            harness._validate_role_changes(
+                "ORCHESTRATOR",
+                {".orchestrator/task.md"},
+            )
+
+    def test_coder_can_modify_source_and_implementation_artifact(self):
+        harness = Harness.__new__(Harness)
+
+        harness._validate_role_changes(
+            "CODER",
+            {
+                "app/memory.py",
+                "tests/test_memory.py",
+                ".orchestrator/implementation.md",
+            },
+        )
+
+    def test_coder_cannot_modify_plan(self):
+        harness = Harness.__new__(Harness)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "CODER modified unauthorized paths",
+        ):
+            harness._validate_role_changes(
+                "CODER",
+                {".orchestrator/plan.md"},
+            )
+
+    def test_coder_cannot_modify_task_or_harness(self):
+        harness = Harness.__new__(Harness)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "CODER modified unauthorized paths",
+        ):
+            harness._validate_role_changes(
+                "CODER",
+                {
+                    ".orchestrator/task.md",
+                    "harness/runner.py",
+                },
+            )
+
+    def test_reviewer_can_only_modify_review(self):
+        harness = Harness.__new__(Harness)
+
+        harness._validate_role_changes(
+            "REVIEWER",
+            {".orchestrator/review.md"},
+        )
+
+    def test_reviewer_cannot_modify_source(self):
+        harness = Harness.__new__(Harness)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "REVIEWER modified unauthorized paths",
+        ):
+            harness._validate_role_changes(
+                "REVIEWER",
+                {"app/memory.py"},
+            )
+
+    def test_repair_coder_has_coder_permissions(self):
+        harness = Harness.__new__(Harness)
+
+        harness._validate_role_changes(
+            "REPAIR_CODER",
+            {
+                "app/memory.py",
+                ".orchestrator/implementation.md",
+            },
+        )
+
+    def test_harness_owned_status_and_logs_are_ignored(self):
+        harness = Harness.__new__(Harness)
+
+        harness._validate_role_changes(
+            "CODER",
+            {
+                ".orchestrator/status.json",
+                ".orchestrator/logs/coder.log",
+            },
+        )
+
+class TestHarnessVerdict(unittest.TestCase):
+    def test_parse_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+
+            (orch / "task.md").write_text(
+                "task",
+                encoding="utf-8",
+            )
+
+            (orch / "review.md").write_text(
+                "Summary\nVERDICT: PASS\n",
+                encoding="utf-8",
+            )
+
+            config = HarnessConfig(root=root)
+
+            with patch(
+                "harness.runner.baseline",
+                return_value="abc123",
+            ), patch(
+                "harness.runner.status",
+                return_value="",
+            ):
+                harness = Harness(config)
+
+            self.assertEqual(
+                harness.parse_verdict(),
+                "PASS",
+            )
+
+    def test_parse_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+
+            (orch / "review.md").write_text(
+                "Issues\nVERDICT: FAIL\n",
+                encoding="utf-8",
+            )
+
+            config = HarnessConfig(root=root)
+
+            with patch(
+                "harness.runner.baseline",
+                return_value="abc123",
+            ), patch(
+                "harness.runner.status",
+                return_value="",
+            ):
+                harness = Harness(config)
+
+            self.assertEqual(
+                harness.parse_verdict(),
+                "FAIL",
+            )
+
+    def test_invalid_verdict_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+
+            (orch / "review.md").write_text(
+                "Looks good",
+                encoding="utf-8",
+            )
+
+            config = HarnessConfig(root=root)
+
+            with patch(
+                "harness.runner.baseline",
+                return_value="abc123",
+            ), patch(
+                "harness.runner.status",
+                return_value="",
+            ):
+                harness = Harness(config)
+
+            with self.assertRaises(RuntimeError):
+                harness.parse_verdict()
+
+
+class TestHarnessObservability(unittest.TestCase):
+    def test_environment_config_exposes_timeouts(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(
+                os.environ,
+                {
+                    "AVA_STAGE_TIMEOUT": "12",
+                    "AVA_STALL_TIMEOUT": "4",
+                    "AVA_STATUS_REFRESH": "0.5",
+                },
+                clear=False,
+            ):
+                config = HarnessConfig.from_environment(
+                    Path(directory)
+                )
+
+            self.assertEqual(
+                config.stage_timeout_seconds,
+                12,
+            )
+
+            self.assertEqual(
+                config.stall_timeout_seconds,
+                4,
+            )
+
+            self.assertEqual(
+                config.status_refresh_seconds,
+                0.5,
+            )
+
+    def test_status_contains_observability_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+
+            (orch / "task.md").write_text(
+                "task",
+                encoding="utf-8",
+            )
+
+            config = HarnessConfig(root=root)
+
+            with patch(
+                "harness.runner.baseline",
+                return_value="abc123",
+            ), patch(
+                "harness.runner.status",
+                return_value="",
+            ):
+                Harness(config)
+
+            state = json.loads(
+                config.status_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+
+            self.assertIn(
+                "stage_state",
+                state,
+            )
+
+            self.assertIn(
+                "last_activity_at",
+                state,
+            )
+
+            self.assertIn(
+                "last_output",
+                state,
+            )
+
+            self.assertIn(
+                "stages",
+                state,
+            )
+
+
+class TestHarnessAgentExecution(unittest.TestCase):
+    def test_quiet_agent_is_not_considered_stalled(self):
+        """
+        A live agent that produces no stdout must not be
+        classified as stalled merely because the stdout pipe
+        remains quiet.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            result = run_agent(
+                root=root,
+                command=(
+                    "python -c "
+                    "'import time; time.sleep(2)'"
+                ),
+                prompt="test",
+                stage_timeout_seconds=5,
+                stall_timeout_seconds=1,
+                poll_seconds=0.1,
+            )
+
+            self.assertFalse(result.stalled)
+            self.assertFalse(result.timed_out)
+            self.assertEqual(result.returncode, 0)
+
+    def test_agent_output_updates_activity(self):
+        """
+        Output from the agent should still be captured and
+        treated as activity.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            result = run_agent(
+                root=root,
+                command=(
+                    "python -c "
+                    "'print(\"hello\", flush=True)'"
+                ),
+                prompt="test",
+                stage_timeout_seconds=5,
+                stall_timeout_seconds=1,
+                poll_seconds=0.1,
+            )
+
+            self.assertFalse(result.stalled)
+            self.assertFalse(result.timed_out)
+            self.assertEqual(result.returncode, 0)
+
+    def test_timeout_terminates_agent_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "child_survived"
+
+            command = (
+                "python -c "
+                "'import subprocess,time; "
+                f"subprocess.Popen([\"python\",\"-c\","
+                f"\"import time; time.sleep(2); "
+                f"open(r\\\"{marker}\\\", \\\"w\\\").close()\"]); "
+                "time.sleep(30)'"
+            )
+
+            result = run_agent(
+                root=root,
+                command=command,
+                prompt="test",
+                stage_timeout_seconds=1,
+                stall_timeout_seconds=1,
+                poll_seconds=0.1,
+            )
+
+            self.assertTrue(result.timed_out)
+            self.assertFalse(result.stalled)
+
+            time.sleep(2.5)
+
+            self.assertFalse(
+                marker.exists(),
+                "Timed-out agent left a child process alive",
+            )
+
+if __name__ == "__main__":
+    unittest.main()
