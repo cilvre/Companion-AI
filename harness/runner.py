@@ -371,7 +371,7 @@ class Harness:
                 "ORCHESTRATOR",
                 ORCHESTRATOR_PROMPT,
                 [self.config.task_path],
-                "--auto",
+                "--auto --verbose",
             )
 
             require_nonempty(self.config.plan_path)
@@ -383,7 +383,7 @@ class Harness:
                     self.config.task_path,
                     self.config.plan_path,
                 ],
-                "--auto",
+                "--auto --verbose",
             )
 
             require_nonempty(
@@ -406,7 +406,7 @@ class Harness:
                     "REVIEWER",
                     REVIEWER_PROMPT,
                     protected,
-                    "--auto",
+                    "--auto --verbose",
                 )
 
                 verdict = self.parse_verdict()
@@ -435,7 +435,7 @@ class Harness:
                     "REPAIR_CODER",
                     REPAIR_PROMPT,
                     protected,
-                    "--auto",
+                    "--auto --verbose",
                 )
 
                 require_nonempty(

@@ -9,7 +9,7 @@ class HarnessConfig:
     continue_command: str = "cn"
     test_command: str = "PYTHONPATH=. pytest tests/"
     max_repair_iterations: int = 2
-    stage_timeout_seconds: int = 3600
+    stage_timeout_seconds: int = 7200
     stall_timeout_seconds: int = 300
     status_refresh_seconds: float = 2.0
 
@@ -21,7 +21,7 @@ class HarnessConfig:
             continue_command=os.environ.get("AVA_CONTINUE_COMMAND", "cn"),
             test_command=os.environ.get("AVA_TEST_COMMAND", "PYTHONPATH=. pytest tests/"),
             max_repair_iterations=int(os.environ.get("AVA_MAX_REPAIR_ITERATIONS", "2")),
-            stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "3600")),
+            stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "7200")),
             stall_timeout_seconds=int(os.environ.get("AVA_STALL_TIMEOUT", "300")),
             status_refresh_seconds=float(os.environ.get("AVA_STATUS_REFRESH", "2")),
         )
