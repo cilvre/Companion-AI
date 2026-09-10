@@ -32,6 +32,21 @@ def process_conversation_command(user_text):
         set_conversation_mode("one_sentence_mode", False)
         return "one_sentence_mode_disabled"
 
+def trim_conversation_history(history, max_messages):
+    """
+    Trims the conversation history to the most recent complete user/assistant pairs.
+    - max_messages is the maximum number of messages to retain.
+    - If max_messages is odd, the largest even number below it is used.
+    - Incomplete trailing messages are always removed.
+    - The input history list is not mutated.
+    """
+    limit = max_messages if max_messages % 2 == 0 else max_messages - 1
+    # Find the end of the last complete pair (remove trailing message if it exists)
+    end = len(history) // 2 * 2
+    num_to_keep = min(end, limit)
+    return history[end - num_to_keep : end]
+
+
 # ============================================================
 # Ava conversation
 # ============================================================
@@ -94,8 +109,8 @@ def ask_ava(user_text):
     )
 
     if len(conversation_history) > MAX_HISTORY_MESSAGES:
-        conversation_history = conversation_history[
-            -MAX_HISTORY_MESSAGES:
-        ]
+        conversation_history = trim_conversation_history(
+            conversation_history, MAX_HISTORY_MESSAGES
+        )
 
     return answer

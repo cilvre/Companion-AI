@@ -3,12 +3,16 @@ from app.memory import (
     format_memories,
     format_ava_memories,
     format_shared_history,
+    format_historical_ava_memories,
+    format_pending_memories,
 )
 
 def build_system_prompt(one_sentence_mode=False):
     shared_memory = get_shared_memories()
     user_memory = format_memories()
     ava_memory = format_ava_memories()
+    ava_historical = format_historical_ava_memories()
+    ava_pending = format_pending_memories()
     shared_history = format_shared_history()
 
     mode_instruction = ""
@@ -373,6 +377,18 @@ ESTABLISHED AVA CANON:
 {ava_memory}
 
 These facts are canon.
+
+HISTORICAL AVA CANON:
+
+{ava_historical}
+
+These are formerly held beliefs or traits. They are historical and should not be presented as current facts.
+
+PROPOSED AVA CANON:
+
+{ava_pending}
+
+These are proposed facts. They are NOT yet established canon. Do not treat them as authoritative.
 
 You may also have current opinions, reactions, preferences, and
 passing thoughts that are not permanent canon.

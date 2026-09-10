@@ -108,34 +108,92 @@ def init_memory():
     )
 
     # Ava canon.
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS ava_memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT NOT NULL,
-            key TEXT NOT NULL,
-            value TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(category, key)
+    # We use a migration strategy to remove UNIQUE constraint and add status.
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ava_memories'")
+    if cur.fetchone():
+        cur.execute("PRAGMA table_info(ava_memories)")
+        columns = [col[1] for col in cur.fetchall()]
+        if "status" not in columns:
+            cur.execute("ALTER TABLE ava_memories RENAME TO ava_memories_old")
+            cur.execute(
+                """
+                CREATE TABLE ava_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    status TEXT DEFAULT 'APPROVED',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO ava_memories (category, key, value, status, created_at, updated_at)
+                SELECT category, key, value, 'APPROVED', created_at, updated_at
+                FROM ava_memories_old
+                """
+            )
+            cur.execute("DROP TABLE ava_memories_old")
+    else:
+        cur.execute(
+            """
+            CREATE TABLE ava_memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                status TEXT DEFAULT 'APPROVED',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
         )
-        """
-    )
 
     # Actual shared history.
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS shared_memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT NOT NULL,
-            key TEXT NOT NULL,
-            value TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(category, key)
+    # We use a migration strategy to remove UNIQUE constraint and add status.
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shared_memories'")
+    if cur.fetchone():
+        cur.execute("PRAGMA table_info(shared_memories)")
+        columns = [col[1] for col in cur.fetchall()]
+        if "status" not in columns:
+            cur.execute("ALTER TABLE shared_memories RENAME TO shared_memories_old")
+            cur.execute(
+                """
+                CREATE TABLE shared_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    status TEXT DEFAULT 'APPROVED',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO shared_memories (category, key, value, status, created_at, updated_at)
+                SELECT category, key, value, 'APPROVED', created_at, updated_at
+                FROM shared_memories_old
+                """
+            )
+            cur.execute("DROP TABLE shared_memories_old")
+    else:
+        cur.execute(
+            """
+            CREATE TABLE shared_memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                status TEXT DEFAULT 'APPROVED',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
         )
-        """
-    )
 
     conn.commit()
     conn.close()
@@ -315,21 +373,28 @@ def format_memories():
 # Ava memory
 # ============================================================
 
-def save_ava_memory(category, key, value):
+def save_ava_memory(category, key, value, status='APPROVED'):
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
+
+    if status == 'APPROVED':
+        # Mark existing approved records as superseded
+        cur.execute(
+            """
+            UPDATE ava_memories
+            SET status = 'SUPERSEDED', updated_at = CURRENT_TIMESTAMP
+            WHERE category = ? AND key = ? AND status = 'APPROVED'
+            """,
+            (category, key),
+        )
 
     cur.execute(
         """
         INSERT INTO ava_memories
-        (category, key, value)
-        VALUES (?, ?, ?)
-        ON CONFLICT(category, key)
-        DO UPDATE SET
-            value = excluded.value,
-            updated_at = CURRENT_TIMESTAMP
+        (category, key, value, status)
+        VALUES (?, ?, ?, ?)
         """,
-        (category, key, value),
+        (category, key, value, status),
     )
 
     conn.commit()
@@ -337,6 +402,32 @@ def save_ava_memory(category, key, value):
 
 
 def get_ava_memories():
+    """Returns only currently APPROVED Ava canon."""
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    # Get the newest approved record for each category/key pair
+    cur.execute(
+        """
+        SELECT category, key, value
+        FROM ava_memories
+        WHERE id IN (
+            SELECT MAX(id)
+            FROM ava_memories
+            WHERE status = 'APPROVED'
+            GROUP BY category, key
+        )
+        ORDER BY category, key
+        """
+    )
+
+    rows = cur.fetchall()
+    conn.close()
+    return rows
+
+
+def get_historical_ava_memories():
+    """Returns SUPERSEDED Ava canon."""
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
 
@@ -344,14 +435,39 @@ def get_ava_memories():
         """
         SELECT category, key, value
         FROM ava_memories
-        ORDER BY category, key
+        WHERE status = 'SUPERSEDED'
+        ORDER BY created_at DESC
         """
     )
 
     rows = cur.fetchall()
-
     conn.close()
+    return rows
 
+
+def get_pending_memories():
+    """Returns PENDING proposals for Ava canon or Shared experiences."""
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT category, key, value
+        FROM (
+            SELECT category, key, value, created_at
+            FROM ava_memories
+            WHERE status = 'PENDING'
+            UNION ALL
+            SELECT category, key, value, created_at
+            FROM shared_memories
+            WHERE status = 'PENDING'
+        )
+        ORDER BY created_at DESC
+        """
+    )
+
+    rows = cur.fetchall()
+    conn.close()
     return rows
 
 
@@ -371,25 +487,67 @@ def format_ava_memories():
     return "\n".join(lines)
 
 
+def format_historical_ava_memories():
+    rows = get_historical_ava_memories()
+
+    if not rows:
+        return "None established."
+
+    lines = []
+
+    for category, key, value in rows:
+        lines.append(
+            f"- {category} / {key}: {value}"
+        )
+
+    return "\n".join(lines)
+
+
+def format_pending_memories():
+    rows = get_pending_memories()
+
+    if not rows:
+        return "None proposed."
+
+    lines = []
+
+    for category, key, value in rows:
+        lines.append(
+            f"- {category} / {key}: {value}"
+        )
+
+    return "\n".join(lines)
+
+
 # ============================================================
 # Shared history
 # ============================================================
 
-def save_shared_memory(category, key, value):
+def save_shared_memory(category, key, value, status='APPROVED'):
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
+
+    if status == 'APPROVED':
+        # For shared experiences, we typically don't supersede,
+        # but we prevent duplicates.
+        cur.execute(
+            """
+            SELECT id FROM shared_memories
+            WHERE category = ? AND key = ? AND value = ? AND status = 'APPROVED'
+            """,
+            (category, key, value),
+        )
+        if cur.fetchone():
+            conn.close()
+            return
 
     cur.execute(
         """
         INSERT INTO shared_memories
-        (category, key, value)
-        VALUES (?, ?, ?)
-        ON CONFLICT(category, key)
-        DO UPDATE SET
-            value = excluded.value,
-            updated_at = CURRENT_TIMESTAMP
+        (category, key, value, status)
+        VALUES (?, ?, ?, ?)
         """,
-        (category, key, value),
+        (category, key, value, status),
     )
 
     conn.commit()
@@ -397,6 +555,7 @@ def save_shared_memory(category, key, value):
 
 
 def get_shared_memories():
+    """Returns only APPROVED shared history."""
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
 
@@ -404,14 +563,13 @@ def get_shared_memories():
         """
         SELECT category, key, value
         FROM shared_memories
+        WHERE status = 'APPROVED'
         ORDER BY category, key
         """
     )
 
     rows = cur.fetchall()
-
     conn.close()
-
     return rows
 
 
@@ -431,79 +589,48 @@ def format_shared_history():
     return "\n".join(lines)
 
 
-# ============================================================
-# User memory extraction
-# ============================================================
-
-def extract_memories(user_text):
+def extract_user_memories(user_text):
     """
-    Extract stable, explicit information about the USER.
+    Extract stable, explicit facts about the USER from their message.
 
-    This does not create Ava canon.
+    These are saved directly to USER MEMORY (memories table).
+
+    The extractor must reject:
+    - information about Ava
+    - questions
+    - guesses
+    - implications
+    - temporary moods
+    - casual statements that should not persist
+    - information inferred from context
     """
 
-    prompt = """
-You extract long-term facts about the USER from the user's message.
+    prompt = f"""
+You extract stable, explicit facts about the USER from their message.
 
 Return ONLY a JSON array.
 
 Each item must have:
-
-{
-  "category": "preference|interest|fact|person|pet|plan",
+{{
+  "category": "preference|fact|bio|interest",
   "key": "short_identifier",
   "value": "concise factual statement"
-}
+}}
 
-Only extract information that is:
-- explicitly stated by the user
-- likely to remain useful beyond this conversation
-- about the user
-
-Use stable, canonical keys.
-
-For food preferences, use these keys only:
-- favorite_food
-- disliked_food
-
-Do not create keys such as:
-- food_preference
-- likes_food
-- preferred_food
-- favorite_dish
-- food_likes
-- food_dislikes
-
-If the user explicitly states a favorite food, use favorite_food.
-
-If the user explicitly states that they dislike a food, use disliked_food.
-
-Do not infer that liking one food means disliking another.
-
-Do not infer a favorite food from saying that they like or enjoy a food.
-
-Do not create a favorite_food memory unless the user explicitly identifies something as a favorite.
-
-Do not create a disliked_food memory unless the user explicitly says they dislike, hate, or otherwise do not want a food.
-
-If the user corrects or changes an existing preference, record the new value using the existing canonical key.
-
-Do NOT extract:
-- temporary moods
-- casual statements
-- questions
-- instructions
-- information about Ava
-- guesses
-- implications
-- invented details
-- preferences inferred from context
-- duplicate or synonymous keys for the same preference
+CRITICAL REJECTION RULES:
+1. REJECT: any information about Ava.
+2. REJECT: any questions.
+3. REJECT: any guesses or implications.
+4. REJECT: temporary moods ("I'm feeling sad today").
+5. REJECT: casual statements that should not persist.
+6. REJECT: information inferred from context that wasn't explicitly stated.
+7. ONLY extract explicit, stable facts or preferences.
 
 If there is nothing appropriate, return [].
 
 USER MESSAGE:
-""" + user_text
+{user_text}
+"""
 
     payload = {
         "model": LM_MODEL,
@@ -534,24 +661,18 @@ USER MESSAGE:
             json=payload,
             timeout=60,
         )
-
         response.raise_for_status()
-
         data = response.json()
-
         raw = (
             data.get("choices", [{}])[0]
             .get("message", {})
             .get("content", "")
         )
-
         if not raw:
             return
 
         raw = raw.strip()
-
         decoder = json.JSONDecoder()
-
         try:
             parsed, _ = decoder.raw_decode(raw)
         except json.JSONDecodeError:
@@ -561,7 +682,6 @@ USER MESSAGE:
             return
 
         for item in parsed:
-
             if not isinstance(item, dict):
                 continue
 
@@ -572,32 +692,294 @@ USER MESSAGE:
             if not category or not key or not value:
                 continue
 
-            if key.strip() in (
-                "favorite_food",
-                "disliked_food",
-            ):
-                category = "preference"
-
-            save_memory(
-                category.strip(),
-                key.strip(),
-                value.strip(),
-            )
+            save_memory(category, key, value)
 
     except requests.RequestException as exc:
-        print(
-            f"WARNING: Memory extraction failed: {exc}"
-        )
-
+        print(f"WARNING: User memory extraction failed: {exc}")
     except (ValueError, TypeError) as exc:
-        print(
-            f"WARNING: Could not parse extracted memory: {exc}"
+        print(f"WARNING: Could not parse user memory: {exc}")
+
+def extract_memories(user_text, ava_response):
+
+    """
+    Extract potential permanent facts about Ava's identity or events
+    that actually occurred between Ava and the user.
+
+    These are saved as PENDING and require explicit approval.
+    """
+
+    prompt = f"""
+You extract potential permanent facts about Ava's identity or events that actually occurred between Ava and the user.
+
+Return ONLY a JSON array.
+
+Each item must have:
+{{
+  "category": "identity|personality|interest|preference|quirk|trait|project|event",
+  "key": "short_identifier",
+  "value": "concise factual statement"
+}}
+
+CRITICAL GROUNDING RULES:
+1. REJECT: any future plans ("We should...", "I want to...").
+2. REJECT: any hypotheticals ("What if we...", "Imagine if...").
+3. REJECT: any imagined events, roleplay, jokes, or conversational improvisation.
+4. REJECT: any statement where Ava says "I think I might" or "Maybe we could".
+5. ONLY extract facts that are presented as established, completed, or inherent traits.
+6. Shared experiences must be completed events that actually happened.
+
+If there is nothing appropriate, return [].
+
+USER MESSAGE:
+{user_text}
+
+AVA RESPONSE:
+{ava_response}
+"""
+
+    payload = {
+        "model": LM_MODEL,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are a precise JSON information extractor. "
+                    "Return only valid JSON."
+                ),
+            },
+            {
+                "role": "user",
+                "content": prompt,
+            },
+        ],
+        "temperature": 0,
+        "max_tokens": 500,
+        "stream": False,
+        "chat_template_kwargs": {
+            "enable_thinking": False
+        },
+    }
+
+    try:
+        response = requests.post(
+            LM_STUDIO_URL,
+            json=payload,
+            timeout=60,
+        )
+        response.raise_for_status()
+        data = response.json()
+        raw = (
+            data.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+        )
+        if not raw:
+            return
+
+        raw = raw.strip()
+        decoder = json.JSONDecoder()
+        try:
+            parsed, _ = decoder.raw_decode(raw)
+        except json.JSONDecodeError:
+            return
+
+        if not isinstance(parsed, list):
+            return
+
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+
+            category = item.get("category")
+            key = item.get("key")
+            value = item.get("value")
+
+            if not category or not key or not value:
+                continue
+
+            # Collision & Update Logic
+            # 1. Deduplication: if identical to any APPROVED or PENDING, discard.
+            conn = sqlite3.connect(MEMORY_DB)
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT id FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status IN ('APPROVED', 'PENDING')
+                UNION ALL
+                SELECT id FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status IN ('APPROVED', 'PENDING')
+                """,
+                (category, key, value, category, key, value),
+            )
+            if cur.fetchone():
+                conn.close()
+                continue
+
+            # 2. Conflict/Update or New Proposal:
+            # If it's Ava canon, we use save_ava_memory with status='PENDING'
+            # If it's shared memory, we use save_shared_memory with status='PENDING'
+
+            if category in ("identity", "personality", "interest", "preference", "quirk", "trait"):
+                save_ava_memory(category, key, value, status='PENDING')
+            else:
+                save_shared_memory(category, key, value, status='PENDING')
+
+            conn.close()
+
+    except requests.RequestException as exc:
+        print(f"WARNING: Candidate memory extraction failed: {exc}")
+    except (ValueError, TypeError) as exc:
+        print(f"WARNING: Could not parse candidate memory: {exc}")
+
+
+# ============================================================
+# Memory Approval / Rejection
+# ============================================================
+
+def approve_memory(category, key, value):
+    """
+    Moves a PENDING memory to APPROVED.
+    If it is Ava canon, existing APPROVED records for that key are SUPERSEDED.
+    """
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    # Check if it's a pending memory
+    cur.execute(
+        """
+        SELECT id FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        UNION ALL
+        SELECT id FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        """,
+        (category, key, value, category, key, value),
+    )
+
+    if not cur.fetchone():
+        conn.close()
+        print(f"No pending memory found for {category}/{key} = {value}")
+        return False
+
+    # If it's Ava canon, we use the logic in save_ava_memory's APPROVED path
+    # but we need to actually update the record instead of just inserting a new one
+    # and superseding.
+
+    if category in ("identity", "personality", "interest", "preference", "quirk", "trait"):
+        # Supersede existing approved
+        cur.execute(
+            """
+            UPDATE ava_memories
+            SET status = 'SUPERSEDED', updated_at = CURRENT_TIMESTAMP
+            WHERE category = ? AND key = ? AND status = 'APPROVED'
+            """,
+            (category, key),
+        )
+        cur.execute(
+            """
+            UPDATE ava_memories
+            SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
+            WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+            """,
+            (category, key, value),
+        )
+    else:
+        # Shared experience: just move to APPROVED
+        cur.execute(
+            """
+            UPDATE shared_memories
+            SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
+            WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+            """,
+            (category, key, value),
         )
 
+    conn.commit()
+    conn.close()
+    print(f"MEMORY APPROVED: {category}/{key} = {value}")
+    return True
 
-# ============================================================
-# Explicit memory commands
-# ============================================================
+
+def reject_memory(category, key, value):
+    """Deletes a PENDING memory."""
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        DELETE FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    ava_deleted = cur.rowcount > 0
+
+    cur.execute(
+        """
+        DELETE FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    shared_deleted = cur.rowcount > 0
+
+    conn.commit()
+    conn.close()
+
+    if ava_deleted or shared_deleted:
+        print(f"MEMORY REJECTED: {category}/{key} = {value}")
+        return True
+
+    return False
+
+
+def delete_ava_memory(category, key, value=None):
+    """
+    Explicitly deletes a Ava canon record.
+    If value is provided, delete specific value. Otherwise, delete all versions of that key.
+    """
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    if value:
+        cur.execute(
+            "DELETE FROM ava_memories WHERE category = ? AND key = ? AND value = ?",
+            (category, key, value),
+        )
+    else:
+        cur.execute(
+            "DELETE FROM ava_memories WHERE category = ? AND key = ?",
+            (category, key),
+        )
+
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    if deleted:
+        print(f"AVA MEMORY DELETED: {category}/{key}")
+    return deleted
+
+
+def delete_shared_memory(category, key, value=None):
+    """
+    Explicitly deletes a shared experience record.
+    If value is provided, delete specific value. Otherwise, delete all versions of that key.
+    """
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
+
+    if value:
+        cur.execute(
+            "DELETE FROM shared_memories WHERE category = ? AND key = ? AND value = ?",
+            (category, key, value),
+        )
+    else:
+        cur.execute(
+            "DELETE FROM shared_memories WHERE category = ? AND key = ?",
+            (category, key),
+        )
+
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    if deleted:
+        print(f"SHARED MEMORY DELETED: {category}/{key}")
+    return deleted
+
 
 def process_memory_command(user_text):
 

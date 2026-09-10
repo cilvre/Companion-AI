@@ -1,0 +1,154 @@
+import unittest
+import os
+import sqlite3
+import json
+from app.memory import (
+    init_memory,
+    save_ava_memory,
+    approve_memory,
+    reject_memory,
+    get_ava_memories,
+    get_historical_ava_memories,
+    get_pending_memories,
+    extract_memories,
+    MEMORY_DB
+)
+from unittest.mock import patch, MagicMock
+
+class TestMemoryArchitecture(unittest.TestCase):
+    def setUp(self):
+        # Use a temporary database for tests
+        self.test_db = "test_memory.db"
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            init_memory()
+
+    def tearDown(self):
+        if os.path.exists(self.test_db):
+            os.remove(self.test_db)
+
+    def test_ava_lifecycle(self):
+        """Test PENDING -> APPROVED -> SUPERSEDED flow for Ava Canon."""
+        category = "preference"
+        key = "coffee"
+        val1 = "Ava likes black coffee."
+        val2 = "Ava now prefers lattes."
+
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            # 1. Start as PENDING
+            save_ava_memory(category, key, val1, status='PENDING')
+            pending = get_pending_memories()
+            self.assertTrue(any(v == val1 for c, k, v in pending))
+
+            # 2. Approve the first memory
+            approve_memory(category, key, val1)
+            approved = get_ava_memories()
+            self.assertTrue(any(v == val1 for c, k, v in approved))
+
+            pending = get_pending_memories()
+            self.assertFalse(any(v == val1 for c, k, v in pending))
+
+            # 3. Propose a new value (PENDING)
+            save_ava_memory(category, key, val2, status='PENDING')
+            pending = get_pending_memories()
+            self.assertTrue(any(v == val2 for c, k, v in pending))
+
+            # Ensure the first is still the current approved one
+            approved = get_ava_memories()
+            self.assertTrue(any(v == val1 for c, k, v in approved))
+
+            # 4. Approve the second memory (should supersede first)
+            approve_memory(category, key, val2)
+            approved = get_ava_memories()
+            self.assertTrue(any(v == val2 for c, k, v in approved))
+            self.assertFalse(any(v == val1 for c, k, v in approved))
+
+            # 5. Verify historical preservation
+            historical = get_historical_ava_memories()
+            self.assertTrue(any(v == val1 for c, k, v in historical))
+
+    def test_shared_experience_lifecycle(self):
+        """Test PENDING -> APPROVED flow for Shared Experiences."""
+        category = "event"
+        key = "first_walk"
+        val = "the operator and Ava walked in the park."
+
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            # 1. Start as PENDING
+            from app.memory import save_shared_memory
+            save_shared_memory(category, key, val, status='PENDING')
+            pending = get_pending_memories()
+            self.assertTrue(any(v == val for c, k, v in pending))
+
+            # 2. Approve
+            approve_memory(category, key, val)
+            from app.memory import get_shared_memories
+            approved = get_shared_memories()
+            self.assertTrue(any(v == val for c, k, v in approved))
+
+    def test_no_self_approval(self):
+        """Verify that extract_memories only creates PENDING memories."""
+        user_text = "I love how you always challenge my ideas, Ava."
+        ava_response = "I enjoy it too! It's how we both grow."
+
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            # Mocking requests to simulate LLM extraction
+            mock_response = MagicMock()
+            mock_response.json.return_value = {
+                "choices": [{
+                    "message": {
+                        "content": json.dumps([
+                            {"category": "trait", "key": "intellectual_challenge", "value": "Ava enjoys challenging the user's ideas."}
+                        ])
+                    }
+                }]
+            }
+            mock_response.raise_for_status = lambda: None
+
+            with patch('requests.post', return_value=mock_response):
+                extract_memories(user_text, ava_response)
+
+            # Verify it is PENDING, not APPROVED
+            pending = get_pending_memories()
+            self.assertTrue(len(pending) > 0)
+
+            approved = get_ava_memories()
+            # Ensure the extracted memory is NOT in the approved list
+            self.assertFalse(any("intellectual_challenge" in str(m) for m in approved))
+
+    def test_grounding_rejection(self):
+        """Verify that hypotheticals and plans are rejected (via mock response simulation)."""
+        # We test if the extraction logic handles the LLM's decision to return []
+        # since the grounding rules are in the prompt.
+
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            mock_response = MagicMock()
+            mock_response.json.return_value = {
+                "choices": [{
+                    "message": {
+                        "content": "[]" # LLM correctly followed grounding rules and rejected
+                    }
+                }]
+            }
+            mock_response.raise_for_status = lambda: None
+
+            with patch('requests.post', return_value=mock_response):
+                extract_memories("We should go to the moon tomorrow!", "That sounds exciting!")
+
+            pending = get_pending_memories()
+            self.assertEqual(len(pending), 0)
+
+    def test_reject_memory(self):
+        """Test that reject_memory deletes the PENDING record."""
+        category = "interest"
+        key = "jazz"
+        val = "Ava likes jazz."
+
+        with patch('app.memory.MEMORY_DB', self.test_db):
+            save_ava_memory(category, key, val, status='PENDING')
+            self.assertTrue(len(get_pending_memories()) > 0)
+
+            reject_memory(category, key, val)
+            self.assertEqual(len(get_pending_memories()), 0)
+
+if __name__ == '__main__':
+    unittest.main()

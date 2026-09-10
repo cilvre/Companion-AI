@@ -90,15 +90,18 @@ def main():
                 continue
 
             # ------------------------------------------------
-            # Extract persistent user memories.
+            # Extract persistent memories.
             #
+            # User memories are saved directly.
+            # Ava/Shared candidates are saved as PENDING.
             # This occurs after Ava responds so the extraction
             # process does not interfere with her normal response.
             # ------------------------------------------------
 
-            extract_memories(
-                user_text
-            )
+            from app.memory import extract_user_memories, extract_memories
+            extract_user_memories(user_text)
+            extract_memories(user_text, answer)
+
 
             print(
                 f"\nAva: {answer}"
