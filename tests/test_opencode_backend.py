@@ -31,6 +31,8 @@ def test_build_opencode_command_maps_role(tmp_path):
         "--format",
         "json",
         "--auto",
+        "--title",
+        "ava-harness-repair-coder",
         "--dir",
         str(tmp_path),
         "do the work",

@@ -161,6 +161,8 @@ def build_opencode_command(
         "--format",
         "json",
         "--auto",
+        "--title",
+        f"ava-harness-{agent}",
         "--dir",
         str(root),
         prompt,
