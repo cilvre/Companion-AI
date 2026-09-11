@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shlex
 from dataclasses import replace
@@ -15,10 +16,145 @@ ROLE_AGENTS = {
 }
 
 
+class OpenCodePolicyViolation(RuntimeError):
+    """Raised when an agent violates a deterministic harness policy."""
+
+
+class CoderProgressGuard:
+    """Require the coder to make bounded forward progress."""
+
+    MUTATION_TOOLS = {
+        "edit",
+        "write",
+        "patch",
+    }
+
+    def __init__(
+        self,
+        root: Path,
+        max_exploration_calls: int = 10,
+    ):
+        self.root = root.resolve()
+        self.max_exploration_calls = max_exploration_calls
+        self.exploration_calls = 0
+        self.implementation_started = False
+        self._read_slices: dict[
+            tuple[str, object, object],
+            str,
+        ] = {}
+
+    def _resolve_read(
+        self,
+        inputs: dict,
+    ) -> tuple[
+        tuple[str, object, object],
+        Path,
+    ] | None:
+        raw_path = (
+            inputs.get("filePath")
+            or inputs.get("filepath")
+            or inputs.get("path")
+        )
+
+        if not raw_path:
+            return None
+
+        file_path = Path(str(raw_path))
+
+        if not file_path.is_absolute():
+            file_path = self.root / file_path
+
+        file_path = file_path.resolve()
+
+        try:
+            display_path = file_path.relative_to(
+                self.root
+            ).as_posix()
+        except ValueError:
+            display_path = str(file_path)
+
+        key = (
+            display_path,
+            inputs.get("offset"),
+            inputs.get("limit"),
+        )
+
+        return key, file_path
+
+    @staticmethod
+    def _digest(path: Path) -> str | None:
+        try:
+            return hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+        except OSError:
+            return None
+
+    def observe(
+        self,
+        tool: str,
+        state: dict,
+    ) -> None:
+        if tool in self.MUTATION_TOOLS:
+            self.implementation_started = True
+            return
+
+        if self.implementation_started:
+            return
+
+        self.exploration_calls += 1
+
+        inputs = state.get("input") or {}
+
+        if not isinstance(inputs, dict):
+            inputs = {}
+
+        if tool == "read":
+            resolved = self._resolve_read(inputs)
+
+            if resolved is not None:
+                key, file_path = resolved
+                digest = self._digest(file_path)
+
+                previous = self._read_slices.get(key)
+
+                if (
+                    digest is not None
+                    and previous == digest
+                ):
+                    path, offset, limit = key
+
+                    raise OpenCodePolicyViolation(
+                        "repeated unchanged read: "
+                        f"{path} "
+                        f"offset={offset!r} "
+                        f"limit={limit!r}"
+                    )
+
+                if digest is not None:
+                    self._read_slices[key] = digest
+
+        if (
+            self.exploration_calls
+            > self.max_exploration_calls
+        ):
+            raise OpenCodePolicyViolation(
+                "exploration budget exceeded: "
+                f"{self.exploration_calls} "
+                "non-mutating tool calls before "
+                "the first edit/write/patch"
+            )
+
+
 class OpenCodeEventParser:
     """Parse OpenCode JSONL without logging tool payload contents."""
 
-    def __init__(self):
+    def __init__(
+        self,
+        role: str | None = None,
+        root: Path | None = None,
+        max_coder_exploration_calls: int = 10,
+    ):
         self.session_id: str | None = None
         self.input_tokens = 0
         self.output_tokens = 0
@@ -27,6 +163,18 @@ class OpenCodeEventParser:
         self.steps = 0
         self.final_text_parts: list[str] = []
         self._seen_calls: set[str] = set()
+        self._completed_calls: set[str] = set()
+
+        self._progress_guard = (
+            CoderProgressGuard(
+                root=root,
+                max_exploration_calls=(
+                    max_coder_exploration_calls
+                ),
+            )
+            if role == "CODER" and root is not None
+            else None
+        )
 
     @property
     def final_text(self) -> str:
@@ -138,6 +286,31 @@ class OpenCodeEventParser:
             status = state.get("status", "unknown")
             summary = self._tool_summary(tool, state)
 
+            if status == "completed":
+                completed_id = (
+                    str(call_id)
+                    if call_id
+                    else None
+                )
+
+                is_new_completion = (
+                    completed_id is None
+                    or completed_id
+                    not in self._completed_calls
+                )
+
+                if is_new_completion:
+                    if completed_id is not None:
+                        self._completed_calls.add(
+                            completed_id
+                        )
+
+                    if self._progress_guard:
+                        self._progress_guard.observe(
+                            tool,
+                            state,
+                        )
+
             if summary:
                 return (
                     f"[opencode] {tool} {summary} "
@@ -219,7 +392,10 @@ def run_opencode_agent(
     stall_timeout_seconds: int = 300,
     poll_seconds: float = 1.0,
 ) -> AgentResult:
-    parser = OpenCodeEventParser()
+    parser = OpenCodeEventParser(
+        role=role,
+        root=root,
+    )
 
     argv = build_opencode_command(
         command=command,
@@ -229,16 +405,34 @@ def run_opencode_agent(
         root=root,
     )
 
-    result = run_agent(
-        root=root,
-        command=argv,
-        log_path=log_path,
-        heartbeat=heartbeat,
-        stage_timeout_seconds=stage_timeout_seconds,
-        stall_timeout_seconds=stall_timeout_seconds,
-        poll_seconds=poll_seconds,
-        line_handler=parser.parse,
-    )
+    try:
+        result = run_agent(
+            root=root,
+            command=argv,
+            log_path=log_path,
+            heartbeat=heartbeat,
+            stage_timeout_seconds=stage_timeout_seconds,
+            stall_timeout_seconds=stall_timeout_seconds,
+            poll_seconds=poll_seconds,
+            line_handler=parser.parse,
+        )
+
+    except OpenCodePolicyViolation as exc:
+        violation = (
+            f"[opencode] policy_violation {exc}"
+        )
+
+        if log_path:
+            with log_path.open(
+                "a",
+                encoding="utf-8",
+            ) as handle:
+                handle.write(violation + "\n")
+
+        if heartbeat:
+            heartbeat(violation)
+
+        raise
 
     summary = (
         f"[opencode] summary session={parser.session_id or '-'} "

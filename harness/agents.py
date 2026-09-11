@@ -2,6 +2,7 @@ import os
 import select
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,6 +133,10 @@ class AgentResult:
     final_text: str = ""
 
 
+_ACTIVE_AGENT_PROCESSES: dict[int, subprocess.Popen] = {}
+_ACTIVE_AGENT_PROCESSES_LOCK = threading.Lock()
+
+
 def _terminate_process_group(
     process: subprocess.Popen,
 ) -> None:
@@ -169,6 +174,19 @@ def _terminate_process_group(
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         pass
+
+
+def terminate_active_agents() -> None:
+    """Terminate every agent process currently owned by this harness."""
+
+    with _ACTIVE_AGENT_PROCESSES_LOCK:
+        processes = list(
+            _ACTIVE_AGENT_PROCESSES.values()
+        )
+
+    for process in processes:
+        if process.poll() is None:
+            _terminate_process_group(process)
 
 
 def run_agent(
@@ -222,6 +240,9 @@ def run_agent(
         bufsize=1,
         start_new_session=True,
     )
+
+    with _ACTIVE_AGENT_PROCESSES_LOCK:
+        _ACTIVE_AGENT_PROCESSES[process.pid] = process
 
     try:
         while True:
@@ -284,8 +305,15 @@ def run_agent(
         )
 
     finally:
-        if process.poll() is None:
-            _terminate_process_group(process)
+        try:
+            if process.poll() is None:
+                _terminate_process_group(process)
+        finally:
+            with _ACTIVE_AGENT_PROCESSES_LOCK:
+                _ACTIVE_AGENT_PROCESSES.pop(
+                    process.pid,
+                    None,
+                )
 
-        if log_handle:
-            log_handle.close()
+            if log_handle:
+                log_handle.close()

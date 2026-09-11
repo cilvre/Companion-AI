@@ -19,7 +19,10 @@ from .artifacts import (
 from .config import HarnessConfig
 from .git import baseline, status
 from .tests import run_tests
-from harness.backends.opencode import run_opencode_agent
+from harness.backends.opencode import (
+    OpenCodePolicyViolation,
+    run_opencode_agent,
+)
 
 
 class Harness:
@@ -163,17 +166,40 @@ class Harness:
         before = snapshot(protected)
         before_worktree = worktree_snapshot(self.config.root)
 
-        result = run_opencode_agent(
-            root=self.config.root,
-            command=self.config.opencode_command,
-            model=self.config.opencode_model,
-            role=role,
-            prompt=prompt,
-            log_path=self.config.logs_dir / f"{role.lower()}.log",
-            heartbeat=self._heartbeat,
-            stage_timeout_seconds=self.config.stage_timeout_seconds,
-            stall_timeout_seconds=self.config.stall_timeout_seconds,
-        )
+        try:
+            result = run_opencode_agent(
+                root=self.config.root,
+                command=self.config.opencode_command,
+                model=self.config.opencode_model,
+                role=role,
+                prompt=prompt,
+                log_path=(
+                    self.config.logs_dir
+                    / f"{role.lower()}.log"
+                ),
+                heartbeat=self._heartbeat,
+                stage_timeout_seconds=(
+                    self.config.stage_timeout_seconds
+                ),
+                stall_timeout_seconds=(
+                    self.config.stall_timeout_seconds
+                ),
+            )
+
+        except OpenCodePolicyViolation as exc:
+            message = f"{role} aborted: {exc}"
+
+            self.state["stage_state"] = "failed"
+            self.state["stages"][role]["state"] = (
+                "failed"
+            )
+            self.state["stages"][role][
+                "completed_at"
+            ] = self._now()
+            self.state["last_output"] = message
+            self.write_status()
+
+            raise RuntimeError(message) from exc
 
         after_worktree = worktree_snapshot(self.config.root)
         changed_paths = changed_worktree_paths(

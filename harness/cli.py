@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .agents import terminate_active_agents
 from .config import HarnessConfig
 from .runner import Harness
 
@@ -266,6 +267,9 @@ def main() -> int:
             "\nStopping harness...\n"
         )
         sys.stdout.flush()
+
+        terminate_active_agents()
+        thread.join(timeout=10)
 
         return 130
 
