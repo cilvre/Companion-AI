@@ -505,6 +505,41 @@ class TestHarnessAgentExecution(unittest.TestCase):
             )
 
 
+    def test_interrupt_terminates_agent_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "child_survived_interrupt"
+
+            command = (
+                "python -c "
+                "'import subprocess,time; "
+                f"subprocess.Popen([\"python\",\"-c\","
+                f"\"import time; time.sleep(2); "
+                f"open(r\\\"{marker}\\\", \\\"w\\\").close()\"]); "
+                "print(\"ready\", flush=True); "
+                "time.sleep(30)'"
+            )
+
+            def interrupt(_line):
+                raise KeyboardInterrupt
+
+            with self.assertRaises(KeyboardInterrupt):
+                run_agent(
+                    root=root,
+                    command=command,
+                    line_handler=interrupt,
+                    stage_timeout_seconds=10,
+                    poll_seconds=0.1,
+                )
+
+            time.sleep(2.5)
+
+            self.assertFalse(
+                marker.exists(),
+                "Interrupted agent left a child process alive",
+            )
+
+
     def test_timeout_terminates_agent_process_group(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -39,7 +39,8 @@ Context discipline:
 
 CODER_PROMPT = """You are the CODER for the Ava coding harness.
 
-Read .orchestrator/task.md and .orchestrator/plan.md completely before editing.
+The authoritative task and approved implementation plan are embedded in this invocation.
+Do not read .orchestrator/task.md or .orchestrator/plan.md with tools.
 Implement the task in the repository.
 
 Authority rules:
@@ -52,7 +53,7 @@ Authority rules:
 Do not merely describe an implementation. Make the code changes.
 
 Context discipline:
-- Read task.md and plan.md only once each.
+- Do not read task.md or plan.md with tools; authoritative copies are embedded below.
 - Use grep/search to locate relevant symbols before reading source.
 - Read targeted sections rather than whole large files.
 - Keep individual source reads to roughly 160 lines or fewer when possible.
@@ -283,5 +284,8 @@ def run_agent(
         )
 
     finally:
+        if process.poll() is None:
+            _terminate_process_group(process)
+
         if log_handle:
             log_handle.close()

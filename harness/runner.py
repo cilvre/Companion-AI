@@ -120,6 +120,27 @@ class Harness:
             self.state["stages"][stage]["state"] = "failed"
             self.state["stages"][stage]["completed_at"] = self._now()
 
+    def _build_coder_prompt(self) -> str:
+        task = self.config.task_path.read_text(
+            encoding="utf-8"
+        )
+        plan = self.config.plan_path.read_text(
+            encoding="utf-8"
+        )
+
+        return (
+            CODER_PROMPT
+            + "\n\n"
+            + "AUTHORITATIVE TASK — DO NOT REREAD FROM DISK\n"
+            + "<task>\n"
+            + task
+            + "\n</task>\n\n"
+            + "APPROVED PLAN — DO NOT REREAD FROM DISK\n"
+            + "<approved_plan>\n"
+            + plan
+            + "\n</approved_plan>\n"
+        )
+
     def run_role(
         self,
         role: str,
@@ -378,7 +399,7 @@ class Harness:
 
             self.run_role(
                 "CODER",
-                CODER_PROMPT,
+                self._build_coder_prompt(),
                 [
                     self.config.task_path,
                     self.config.plan_path,
