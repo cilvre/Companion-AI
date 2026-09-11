@@ -24,6 +24,16 @@ Create .orchestrator/plan.md with:
 6. risks and edge cases.
 
 Do not implement the task. Do not claim tests passed.
+
+Context discipline:
+- Read .orchestrator/task.md only once.
+- Inspect only files relevant to the task.
+- Prefer grep/search before reading implementation files.
+- Read targeted sections rather than whole large files.
+- Keep individual source reads to roughly 160 lines or fewer when possible.
+- Do not reread unchanged files.
+- Do not issue large batches of full-file reads.
+- Once you have enough information, write the plan and stop exploring.
 """
 
 
@@ -40,6 +50,17 @@ Authority rules:
 - Write .orchestrator/implementation.md describing what you changed and how it was verified.
 
 Do not merely describe an implementation. Make the code changes.
+
+Context discipline:
+- Read task.md and plan.md only once each.
+- Use grep/search to locate relevant symbols before reading source.
+- Read targeted sections rather than whole large files.
+- Keep individual source reads to roughly 160 lines or fewer when possible.
+- Do not reread unchanged files.
+- Do not repeatedly rediscover the repository structure.
+- Do not issue large batches of full-file reads.
+- After at most 10 exploratory tool calls, begin implementation or identify a concrete blocker.
+- After editing, inspect only changed/relevant sections and run tests.
 """
 
 
@@ -61,6 +82,14 @@ VERDICT: PASS
 VERDICT: FAIL
 
 Use FAIL for any unmet acceptance criterion, regression, unsafe behavior, or inadequate verification.
+
+Context discipline:
+- Read task.md, plan.md, and implementation.md only once each.
+- Inspect the actual diff first.
+- Use grep/search and bounded reads for relevant surrounding code.
+- Do not reread unchanged files.
+- Do not bulk-read unrelated repository files.
+- Run the required tests, then produce the review and stop.
 """
 
 
@@ -75,6 +104,14 @@ A previous independent review failed. Read:
 Fix every concrete issue identified by the reviewer. Inspect the actual code rather than assuming the
 review is complete. Do not modify task.md or plan.md. Run the complete test suite. Update
 .orchestrator/implementation.md with the repair work and verification.
+
+Context discipline:
+- Read the required orchestrator artifacts only once each.
+- Start from the review findings and actual diff.
+- Use grep/search and bounded reads for relevant code.
+- Do not reread unchanged files.
+- Do not restart broad repository exploration.
+- Move to concrete repairs promptly, then run the required tests.
 """
 
 

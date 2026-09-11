@@ -22,6 +22,8 @@ def test_build_opencode_command_maps_role(tmp_path):
     )
 
     assert command == [
+        "env",
+        "OPENCODE_DISABLE_AUTOCOMPACT=true",
         "opencode",
         "run",
         "--agent",

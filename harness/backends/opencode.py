@@ -188,6 +188,8 @@ def build_opencode_command(
         ) from exc
 
     return [
+        "env",
+        "OPENCODE_DISABLE_AUTOCOMPACT=true",
         *shlex.split(command),
         "run",
         "--agent",
