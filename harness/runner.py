@@ -19,6 +19,7 @@ from .artifacts import (
 from .config import HarnessConfig
 from .git import baseline, status
 from .tests import run_tests
+from harness.backends.opencode import run_opencode_agent
 
 
 class Harness:
@@ -124,7 +125,6 @@ class Harness:
         role: str,
         prompt: str,
         protected: list[Path],
-        extra_args: str = "",
     ) -> None:
         started = self._now()
 
@@ -142,15 +142,16 @@ class Harness:
         before = snapshot(protected)
         before_worktree = worktree_snapshot(self.config.root)
 
-        result = run_agent(
-            self.config.root,
-            self.config.continue_command,
-            prompt,
-            extra_args,
-            self.config.logs_dir / f"{role.lower()}.log",
-            self._heartbeat,
-            self.config.stage_timeout_seconds,
-            self.config.stall_timeout_seconds,
+        result = run_opencode_agent(
+            root=self.config.root,
+            command=self.config.opencode_command,
+            model=self.config.opencode_model,
+            role=role,
+            prompt=prompt,
+            log_path=self.config.logs_dir / f"{role.lower()}.log",
+            heartbeat=self._heartbeat,
+            stage_timeout_seconds=self.config.stage_timeout_seconds,
+            stall_timeout_seconds=self.config.stall_timeout_seconds,
         )
 
         after_worktree = worktree_snapshot(self.config.root)
@@ -371,7 +372,6 @@ class Harness:
                 "ORCHESTRATOR",
                 ORCHESTRATOR_PROMPT,
                 [self.config.task_path],
-                "--auto --verbose",
             )
 
             require_nonempty(self.config.plan_path)
@@ -383,7 +383,6 @@ class Harness:
                     self.config.task_path,
                     self.config.plan_path,
                 ],
-                "--auto --verbose",
             )
 
             require_nonempty(
@@ -406,8 +405,7 @@ class Harness:
                     "REVIEWER",
                     REVIEWER_PROMPT,
                     protected,
-                    "--auto --verbose",
-                )
+                    )
 
                 verdict = self.parse_verdict()
 
@@ -435,8 +433,7 @@ class Harness:
                     "REPAIR_CODER",
                     REPAIR_PROMPT,
                     protected,
-                    "--auto --verbose",
-                )
+                    )
 
                 require_nonempty(
                     self.config.implementation_path

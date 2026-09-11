@@ -6,7 +6,8 @@ import os
 @dataclass(frozen=True)
 class HarnessConfig:
     root: Path
-    continue_command: str = "cn"
+    opencode_command: str = "opencode"
+    opencode_model: str = "lmstudio/google/gemma-4-31b-qat"
     test_command: str = "PYTHONPATH=. pytest tests/"
     max_repair_iterations: int = 2
     stage_timeout_seconds: int = 7200
@@ -18,7 +19,13 @@ class HarnessConfig:
         root = Path(root or os.getcwd()).resolve()
         return cls(
             root=root,
-            continue_command=os.environ.get("AVA_CONTINUE_COMMAND", "cn"),
+            opencode_command=os.environ.get(
+                "AVA_OPENCODE_COMMAND", "opencode"
+            ),
+            opencode_model=os.environ.get(
+                "AVA_OPENCODE_MODEL",
+                "lmstudio/google/gemma-4-31b-qat",
+            ),
             test_command=os.environ.get("AVA_TEST_COMMAND", "PYTHONPATH=. pytest tests/"),
             max_repair_iterations=int(os.environ.get("AVA_MAX_REPAIR_ITERATIONS", "2")),
             stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "7200")),

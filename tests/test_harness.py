@@ -398,7 +398,6 @@ class TestHarnessAgentExecution(unittest.TestCase):
                     "python -c "
                     "'import time; time.sleep(2)'"
                 ),
-                prompt="test",
                 stage_timeout_seconds=5,
                 stall_timeout_seconds=1,
                 poll_seconds=0.1,
@@ -422,7 +421,6 @@ class TestHarnessAgentExecution(unittest.TestCase):
                     "python -c "
                     "'print(\"hello\", flush=True)'"
                 ),
-                prompt="test",
                 stage_timeout_seconds=5,
                 stall_timeout_seconds=1,
                 poll_seconds=0.1,
@@ -431,6 +429,81 @@ class TestHarnessAgentExecution(unittest.TestCase):
             self.assertFalse(result.stalled)
             self.assertFalse(result.timed_out)
             self.assertEqual(result.returncode, 0)
+
+    def test_run_role_uses_opencode_backend(self):
+        from harness.agents import AgentResult
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+
+            task = orch / "task.md"
+            task.write_text("task", encoding="utf-8")
+
+            config = HarnessConfig(
+                root=root,
+                opencode_command="opencode-test",
+                opencode_model="provider/model-test",
+            )
+
+            with patch(
+                "harness.runner.baseline",
+                return_value="abc123",
+            ), patch(
+                "harness.runner.status",
+                return_value="",
+            ):
+                harness = Harness(config)
+
+            result = AgentResult(
+                returncode=0,
+                elapsed_seconds=1.0,
+                last_activity_at=1.0,
+            )
+
+            with patch(
+                "harness.runner.snapshot",
+                return_value={},
+            ), patch(
+                "harness.runner.worktree_snapshot",
+                return_value={},
+            ), patch(
+                "harness.runner.changed_worktree_paths",
+                return_value=set(),
+            ), patch(
+                "harness.runner.assert_unchanged",
+            ), patch(
+                "harness.runner.run_opencode_agent",
+                return_value=result,
+            ) as run_backend:
+                harness.run_role(
+                    "ORCHESTRATOR",
+                    "test prompt",
+                    [task],
+                )
+
+            run_backend.assert_called_once()
+
+            kwargs = run_backend.call_args.kwargs
+
+            self.assertEqual(
+                kwargs["command"],
+                "opencode-test",
+            )
+            self.assertEqual(
+                kwargs["model"],
+                "provider/model-test",
+            )
+            self.assertEqual(
+                kwargs["role"],
+                "ORCHESTRATOR",
+            )
+            self.assertEqual(
+                kwargs["prompt"],
+                "test prompt",
+            )
+
 
     def test_timeout_terminates_agent_process_group(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -449,7 +522,6 @@ class TestHarnessAgentExecution(unittest.TestCase):
             result = run_agent(
                 root=root,
                 command=command,
-                prompt="test",
                 stage_timeout_seconds=1,
                 stall_timeout_seconds=1,
                 poll_seconds=0.1,
