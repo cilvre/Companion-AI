@@ -11,7 +11,11 @@
       },
       "models": {
         "google/gemma-4-31b-qat": {
-          "name": "Gemma 4 31B QAT"
+          "name": "Gemma 4 31B QAT",
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
         }
       }
     }
