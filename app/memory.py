@@ -445,20 +445,40 @@ def get_historical_ava_memories():
     return rows
 
 
-def get_pending_memories():
-    """Returns PENDING proposals for Ava canon or Shared experiences."""
+def get_pending_memory_records():
+    """
+    Return pending Ava-canon and shared-experience proposals with
+    enough identity to operate on one exact database record.
+
+    Tuple layout:
+        (source, memory_id, category, key, value)
+    """
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
 
     cur.execute(
         """
-        SELECT category, key, value
+        SELECT source, memory_id, category, key, value
         FROM (
-            SELECT category, key, value, created_at
+            SELECT
+                'ava' AS source,
+                id AS memory_id,
+                category,
+                key,
+                value,
+                created_at
             FROM ava_memories
             WHERE status = 'PENDING'
+
             UNION ALL
-            SELECT category, key, value, created_at
+
+            SELECT
+                'shared' AS source,
+                id AS memory_id,
+                category,
+                key,
+                value,
+                created_at
             FROM shared_memories
             WHERE status = 'PENDING'
         )
@@ -470,6 +490,19 @@ def get_pending_memories():
     conn.close()
     return rows
 
+
+def get_pending_memories():
+    """
+    Backward-compatible public view of pending proposals.
+
+    Existing callers receive the historical
+    (category, key, value) tuple shape.
+    """
+    return [
+        (category, key, value)
+        for _source, _memory_id, category, key, value
+        in get_pending_memory_records()
+    ]
 
 def format_ava_memories():
     rows = get_ava_memories()
@@ -836,98 +869,240 @@ AVA RESPONSE:
 # Memory Approval / Rejection
 # ============================================================
 
-def approve_memory(category, key, value):
+def approve_memory(
+    category,
+    key,
+    value,
+    source=None,
+    memory_id=None,
+):
     """
-    Moves a PENDING memory to APPROVED.
-    If it is Ava canon, existing APPROVED records for that key are SUPERSEDED.
+    Move exactly one PENDING memory to APPROVED.
+
+    Existing three-argument callers remain supported. If the same
+    proposal identity exists in more than one pending record, approval
+    fails rather than guessing which table the caller intended.
+
+    source may be "ava" or "shared".
+    memory_id may identify one exact pending record.
     """
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
 
-    # Check if it's a pending memory
+    candidates = []
+
     cur.execute(
         """
-        SELECT id FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
-        UNION ALL
-        SELECT id FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        SELECT id
+        FROM ava_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
         """,
-        (category, key, value, category, key, value),
+        (category, key, value),
+    )
+    candidates.extend(
+        ("ava", row[0])
+        for row in cur.fetchall()
     )
 
-    if not cur.fetchone():
+    cur.execute(
+        """
+        SELECT id
+        FROM shared_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    candidates.extend(
+        ("shared", row[0])
+        for row in cur.fetchall()
+    )
+
+    if source is not None:
+        if source not in ("ava", "shared"):
+            conn.close()
+            return False
+
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate[0] == source
+        ]
+
+    if memory_id is not None:
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate[1] == memory_id
+        ]
+
+    if len(candidates) != 1:
         conn.close()
-        print(f"No pending memory found for {category}/{key} = {value}")
+        print(
+            "Pending memory approval was not uniquely identified: "
+            f"{category}/{key} = {value}"
+        )
         return False
 
-    # If it's Ava canon, we use the logic in save_ava_memory's APPROVED path
-    # but we need to actually update the record instead of just inserting a new one
-    # and superseding.
+    resolved_source, resolved_id = candidates[0]
 
-    if category in ("identity", "personality", "interest", "preference", "quirk", "trait"):
-        # Supersede existing approved
+    if resolved_source == "ava":
+        # Ava canon preserves previous approved values as history.
         cur.execute(
             """
             UPDATE ava_memories
-            SET status = 'SUPERSEDED', updated_at = CURRENT_TIMESTAMP
-            WHERE category = ? AND key = ? AND status = 'APPROVED'
+            SET status = 'SUPERSEDED',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE category = ?
+              AND key = ?
+              AND status = 'APPROVED'
             """,
             (category, key),
         )
+
         cur.execute(
             """
             UPDATE ava_memories
-            SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
-            WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+            SET status = 'APPROVED',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+              AND status = 'PENDING'
             """,
-            (category, key, value),
+            (resolved_id,),
         )
     else:
-        # Shared experience: just move to APPROVED
         cur.execute(
             """
             UPDATE shared_memories
-            SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
-            WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+            SET status = 'APPROVED',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+              AND status = 'PENDING'
             """,
-            (category, key, value),
+            (resolved_id,),
         )
+
+    approved = cur.rowcount == 1
 
     conn.commit()
     conn.close()
-    print(f"MEMORY APPROVED: {category}/{key} = {value}")
-    return True
 
+    if approved:
+        print(
+            f"MEMORY APPROVED: {category}/{key} = {value}"
+        )
 
-def reject_memory(category, key, value):
-    """Deletes a PENDING memory."""
+    return approved
+
+def reject_memory(
+    category,
+    key,
+    value,
+    source=None,
+    memory_id=None,
+):
+    """
+    Delete exactly one PENDING proposal.
+
+    Ambiguous matches fail rather than deleting records from multiple
+    memory domains.
+    """
     conn = sqlite3.connect(MEMORY_DB)
     cur = conn.cursor()
 
-    cur.execute(
-        """
-        DELETE FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
-        """,
-        (category, key, value),
-    )
-    ava_deleted = cur.rowcount > 0
+    candidates = []
 
     cur.execute(
         """
-        DELETE FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status = 'PENDING'
+        SELECT id
+        FROM ava_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
         """,
         (category, key, value),
     )
-    shared_deleted = cur.rowcount > 0
+    candidates.extend(
+        ("ava", row[0])
+        for row in cur.fetchall()
+    )
+
+    cur.execute(
+        """
+        SELECT id
+        FROM shared_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    candidates.extend(
+        ("shared", row[0])
+        for row in cur.fetchall()
+    )
+
+    if source is not None:
+        if source not in ("ava", "shared"):
+            conn.close()
+            return False
+
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate[0] == source
+        ]
+
+    if memory_id is not None:
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate[1] == memory_id
+        ]
+
+    if len(candidates) != 1:
+        conn.close()
+        print(
+            "Pending memory rejection was not uniquely identified: "
+            f"{category}/{key} = {value}"
+        )
+        return False
+
+    resolved_source, resolved_id = candidates[0]
+
+    table = (
+        "ava_memories"
+        if resolved_source == "ava"
+        else "shared_memories"
+    )
+
+    cur.execute(
+        f"""
+        DELETE FROM {table}
+        WHERE id = ?
+          AND status = 'PENDING'
+        """,
+        (resolved_id,),
+    )
+
+    deleted = cur.rowcount == 1
 
     conn.commit()
     conn.close()
 
-    if ava_deleted or shared_deleted:
-        print(f"MEMORY REJECTED: {category}/{key} = {value}")
-        return True
+    if deleted:
+        print(
+            f"MEMORY REJECTED: {category}/{key} = {value}"
+        )
 
-    return False
-
+    return deleted
 
 def delete_ava_memory(category, key, value=None):
     """
@@ -994,22 +1169,43 @@ def process_memory_command(user_text):
     ):
         return False
 
-    if "favorite food" in text:
+    target = text
 
-        delete_memory(
-            "preference",
-            "favorite_food",
-        )
+    for prefix in [
+        "forget my ",
+        "forget that ",
+        "forget ",
+    ]:
+        if target.startswith(prefix):
+            target = target[len(prefix):].strip()
+            break
 
-        return True
+    target = target.rstrip(".!?").strip()
 
-    if "favorite color" in text:
+    if not target:
+        return False
 
-        delete_memory(
-            "preference",
-            "favorite_color",
-        )
+    snake_target = target.replace(" ", "_")
 
-        return True
+    conn = sqlite3.connect(MEMORY_DB)
+    cur = conn.cursor()
 
-    return False
+    cur.execute(
+        """
+        SELECT category, key
+        FROM memories
+        WHERE lower(key) = ?
+        ORDER BY category, key
+        """,
+        (snake_target,),
+    )
+
+    matches = cur.fetchall()
+    conn.close()
+
+    # A destructive forget command must identify exactly one memory.
+    if len(matches) != 1:
+        return False
+
+    category, key = matches[0]
+    return delete_memory(category, key)
