@@ -86,6 +86,42 @@ class OpenCodeEventParser:
         event_type = event.get("type", "unknown")
         part = event.get("part") or {}
 
+        if event_type == "error":
+            error = event.get("error") or {}
+
+            if not isinstance(error, dict):
+                error = {}
+
+            data = error.get("data") or {}
+
+            if not isinstance(data, dict):
+                data = {}
+
+            metadata = data.get("metadata") or {}
+
+            if not isinstance(metadata, dict):
+                metadata = {}
+
+            name = self._short(
+                error.get("name") or "unknown",
+                80,
+            )
+            code = self._short(
+                metadata.get("code") or "unknown",
+                120,
+            )
+            message = self._short(
+                data.get("message")
+                or error.get("message")
+                or "unknown",
+                300,
+            )
+
+            return (
+                f"[opencode] error name={name} "
+                f"code={code} message={message}"
+            )
+
         if event_type == "step_start":
             self.steps += 1
             return "[opencode] step_start"

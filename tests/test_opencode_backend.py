@@ -142,3 +142,29 @@ def test_parser_counts_tool_call_once():
     parser.parse(payload)
 
     assert parser.tool_calls == 1
+
+
+def test_parser_reports_sanitized_provider_error():
+    parser = OpenCodeEventParser()
+
+    rendered = parser.parse(
+        event(
+            "error",
+            error={
+                "name": "APIError",
+                "data": {
+                    "message": "SSE read timed out",
+                    "isRetryable": True,
+                    "metadata": {
+                        "code": "ProviderResponseStreamError",
+                    },
+                },
+            },
+        )
+    )
+
+    assert rendered == (
+        "[opencode] error name=APIError "
+        "code=ProviderResponseStreamError "
+        "message=SSE read timed out"
+    )
