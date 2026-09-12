@@ -19,6 +19,10 @@ from app.memory_ava import (
     get_ava_memories as _get_ava_memories_db,
     save_ava_memory as _save_ava_memory_db,
 )
+from app.memory_shared import (
+    get_shared_memories as _get_shared_memories_db,
+    save_shared_memory as _save_shared_memory_db,
+)
 
 
 # ============================================================
@@ -296,53 +300,20 @@ def format_pending_memories():
 # ============================================================
 
 def save_shared_memory(category, key, value, status='APPROVED'):
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    if status == 'APPROVED':
-        # For shared experiences, we typically don't supersede,
-        # but we prevent duplicates.
-        cur.execute(
-            """
-            SELECT id FROM shared_memories
-            WHERE category = ? AND key = ? AND value = ? AND status = 'APPROVED'
-            """,
-            (category, key, value),
-        )
-        if cur.fetchone():
-            conn.close()
-            return
-
-    cur.execute(
-        """
-        INSERT INTO shared_memories
-        (category, key, value, status)
-        VALUES (?, ?, ?, ?)
-        """,
-        (category, key, value, status),
+    _save_shared_memory_db(
+        MEMORY_DB,
+        category,
+        key,
+        value,
+        status,
     )
-
-    conn.commit()
-    conn.close()
 
 
 def get_shared_memories():
     """Returns only APPROVED shared history."""
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        SELECT category, key, value
-        FROM shared_memories
-        WHERE status = 'APPROVED'
-        ORDER BY category, key
-        """
+    return _get_shared_memories_db(
+        MEMORY_DB,
     )
-
-    rows = cur.fetchall()
-    conn.close()
-    return rows
 
 
 def format_shared_history():
