@@ -23,6 +23,9 @@ from app.memory_shared import (
     get_shared_memories as _get_shared_memories_db,
     save_shared_memory as _save_shared_memory_db,
 )
+from app.memory_pending import (
+    get_pending_memory_records as _get_pending_memory_records_db,
+)
 
 
 # ============================================================
@@ -196,42 +199,9 @@ def get_pending_memory_records():
     Tuple layout:
         (source, memory_id, category, key, value)
     """
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        SELECT source, memory_id, category, key, value
-        FROM (
-            SELECT
-                'ava' AS source,
-                id AS memory_id,
-                category,
-                key,
-                value,
-                created_at
-            FROM ava_memories
-            WHERE status = 'PENDING'
-
-            UNION ALL
-
-            SELECT
-                'shared' AS source,
-                id AS memory_id,
-                category,
-                key,
-                value,
-                created_at
-            FROM shared_memories
-            WHERE status = 'PENDING'
-        )
-        ORDER BY created_at DESC
-        """
+    return _get_pending_memory_records_db(
+        MEMORY_DB,
     )
-
-    rows = cur.fetchall()
-    conn.close()
-    return rows
 
 
 def get_pending_memories():
