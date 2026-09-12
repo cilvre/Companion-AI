@@ -13,9 +13,14 @@ class HarnessConfig:
     stage_timeout_seconds: int = 7200
     stall_timeout_seconds: int = 300
     status_refresh_seconds: float = 2.0
+    allow_harness_changes: bool = False
 
     @classmethod
-    def from_environment(cls, root: Path | None = None):
+    def from_environment(
+        cls,
+        root: Path | None = None,
+        allow_harness_changes: bool = False,
+    ):
         root = Path(root or os.getcwd()).resolve()
         return cls(
             root=root,
@@ -31,6 +36,7 @@ class HarnessConfig:
             stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "7200")),
             stall_timeout_seconds=int(os.environ.get("AVA_STALL_TIMEOUT", "300")),
             status_refresh_seconds=float(os.environ.get("AVA_STATUS_REFRESH", "2")),
+            allow_harness_changes=allow_harness_changes,
         )
 
     @property

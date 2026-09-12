@@ -188,10 +188,20 @@ def main() -> int:
         ),
     )
 
+    parser.add_argument(
+        "--allow-harness-changes",
+        action="store_true",
+        help=(
+            "allow CODER and REPAIR_CODER to modify "
+            "harness/* for explicit harness-maintenance tasks"
+        ),
+    )
+
     args = parser.parse_args()
 
     config = HarnessConfig.from_environment(
-        args.root
+        args.root,
+        allow_harness_changes=args.allow_harness_changes,
     )
 
     harness = Harness(config)

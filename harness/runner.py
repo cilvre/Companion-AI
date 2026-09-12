@@ -63,6 +63,7 @@ class Harness:
 
         self.state = {
             "baseline": baseline(config.root),
+            "allow_harness_changes": config.allow_harness_changes,
             "started_at": now,
             "updated_at": now,
             "stage": "INIT",
@@ -333,6 +334,22 @@ class Harness:
             if is_harness_owned(path)
         }
 
+        allow_harness_changes = bool(
+            getattr(
+                getattr(self, "config", None),
+                "allow_harness_changes",
+                False,
+            )
+        )
+
+        def is_harness_path(path: str) -> bool:
+            normalized = path.rstrip("/")
+
+            return (
+                normalized == "harness"
+                or normalized.startswith("harness/")
+            )
+
         def is_control_plane_protected(path: str) -> bool:
             normalized = path.rstrip("/")
 
@@ -341,8 +358,6 @@ class Harness:
                 or normalized == ".orchestrator/status.json"
                 or normalized == ".orchestrator/logs"
                 or normalized.startswith(".orchestrator/logs/")
-                or normalized == "harness"
-                or normalized.startswith("harness/")
             )
 
         def is_allowed(role: str, path: str) -> bool:
@@ -355,6 +370,12 @@ class Harness:
                 return False
 
             if normalized == ".orchestrator/plan.md":
+                return False
+
+            if (
+                is_harness_path(path)
+                and not allow_harness_changes
+            ):
                 return False
 
             if role in {"CODER", "REPAIR_CODER"}:
