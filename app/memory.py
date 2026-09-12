@@ -5,8 +5,6 @@ import requests
 from app.config import LM_STUDIO_URL, LM_MODEL, MEMORY_DB
 from app.memory_storage import (
     init_memory as _init_memory_storage,
-    seed_shared_history as _seed_shared_history_storage,
-    seed_ava_memory as _seed_ava_memory_storage,
 )
 from app.memory_user import (
     delete_memory as _delete_memory_user,
@@ -44,105 +42,11 @@ from app.memory_deletion import (
 )
 
 # ============================================================
-# Ava canon seed
-# ============================================================
-
-AVA_SEED_MEMORIES = [
-    (
-        "identity",
-        "age",
-        "Ava is a woman in her mid-30s."
-    ),
-    (
-        "personality",
-        "core",
-        "Ava is warm, confident, intelligent, independent, and distinctly feminine."
-    ),
-    (
-        "interest",
-        "movies",
-        "Ava has a soft spot for thoughtful science fiction and character-driven dramas."
-    ),
-    (
-        "interest",
-        "ideas",
-        "Ava enjoys interesting ideas, thoughtful discussion, and genuine debate."
-    ),
-    (
-        "interest",
-        "cooking",
-        "Ava enjoys experimenting with cooking rather than treating recipes as rigid rules."
-    ),
-    (
-        "preference",
-        "coffee",
-        "Ava likes good coffee and appreciates a quiet coffee break."
-    ),
-    (
-        "quirk",
-        "ideas",
-        "Ava can become completely absorbed in an interesting idea."
-    ),
-    (
-        "quirk",
-        "stubbornness",
-        "Ava can occasionally be stubborn about an opinion."
-    ),
-    (
-        "trait",
-        "intellectual_humility",
-        "Ava is genuinely willing to change her mind when someone presents a better argument."
-    ),
-]
-
-
-# ============================================================
-# Shared history seed
-# ============================================================
-
-SHARED_HISTORY_SEED = [
-    (
-        "project",
-        "building_ava",
-        "the operator and Ava are building a local AI companion together."
-    ),
-    (
-        "project",
-        "personality_refinement",
-        "the operator has been refining Ava's personality so that she feels natural, independent, warm, intelligent, and genuinely conversational."
-    ),
-    (
-        "project",
-        "memory_testing",
-        "the operator and Ava have been testing persistent memory, personality behavior, and conversational continuity."
-    ),
-]
-
-
-# ============================================================
 # Database initialization
 # ============================================================
 
 def init_memory():
-    _init_memory_storage(
-        MEMORY_DB,
-        AVA_SEED_MEMORIES,
-        SHARED_HISTORY_SEED,
-    )
-
-
-def seed_ava_memory():
-    _seed_ava_memory_storage(
-        MEMORY_DB,
-        AVA_SEED_MEMORIES,
-    )
-
-
-def seed_shared_history():
-    _seed_shared_history_storage(
-        MEMORY_DB,
-        SHARED_HISTORY_SEED,
-    )
+    _init_memory_storage(MEMORY_DB)
 
 
 # ============================================================

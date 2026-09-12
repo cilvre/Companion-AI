@@ -1,11 +1,7 @@
 import sqlite3
 
 
-def init_memory(
-    memory_db,
-    ava_seed_memories,
-    shared_history_seed,
-):
+def init_memory(memory_db):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -183,65 +179,6 @@ def init_memory(
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
-        )
-
-    conn.commit()
-    conn.close()
-
-    seed_ava_memory(
-        memory_db,
-        ava_seed_memories,
-    )
-    seed_shared_history(
-        memory_db,
-        shared_history_seed,
-    )
-
-
-def seed_ava_memory(
-    memory_db,
-    ava_seed_memories,
-):
-    conn = sqlite3.connect(memory_db)
-    cur = conn.cursor()
-
-    for category, key, value in ava_seed_memories:
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO ava_memories
-            (category, key, value)
-            VALUES (?, ?, ?)
-            """,
-            (
-                category,
-                key,
-                value,
-            ),
-        )
-
-    conn.commit()
-    conn.close()
-
-
-def seed_shared_history(
-    memory_db,
-    shared_history_seed,
-):
-    conn = sqlite3.connect(memory_db)
-    cur = conn.cursor()
-
-    for category, key, value in shared_history_seed:
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO shared_memories
-            (category, key, value)
-            VALUES (?, ?, ?)
-            """,
-            (
-                category,
-                key,
-                value,
-            ),
         )
 
     conn.commit()

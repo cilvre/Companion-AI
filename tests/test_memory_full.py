@@ -1,5 +1,6 @@
 import unittest
 import os
+import tempfile
 import sqlite3
 import json
 from unittest.mock import patch, MagicMock
@@ -24,26 +25,25 @@ from app.memory import (
 
 class TestAvaMemoryFull(unittest.TestCase):
     def setUp(self):
-        # Use a temporary database for tests
-        self.test_db = "test_full_memory.db"
-        # Patch MEMORY_DB in all modules that use it
-        self.db_patcher = patch('app.memory.MEMORY_DB', self.test_db)
-        self.db_patcher.start()
-        init_memory()
+        self.temp_dir = tempfile.TemporaryDirectory(
+            prefix="ava-memory-full-"
+        )
+        self.test_db = os.path.join(
+            self.temp_dir.name,
+            "memory.db",
+        )
 
-        # Clear seed data to ensure tests start from a clean state
-        conn = sqlite3.connect(self.test_db)
-        cur = conn.cursor()
-        cur.execute("DELETE FROM memories")
-        cur.execute("DELETE FROM ava_memories")
-        cur.execute("DELETE FROM shared_memories")
-        conn.commit()
-        conn.close()
+        self.db_patcher = patch(
+            'app.memory.MEMORY_DB',
+            self.test_db,
+        )
+        self.db_patcher.start()
+
+        init_memory()
 
     def tearDown(self):
         self.db_patcher.stop()
-        if os.path.exists(self.test_db):
-            os.remove(self.test_db)
+        self.temp_dir.cleanup()
 
     # ============================================================
     # USER MEMORY TESTS

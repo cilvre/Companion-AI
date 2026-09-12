@@ -7,22 +7,6 @@ from app.memory import (
     delete_ava_memory, delete_shared_memory,
     approve_memory, reject_memory
 )
-from app.config import MEMORY_DB
-
-TEST_DB = "test_memory.db"
-
-def setup_test_db():
-    # Override MEMORY_DB for testing
-    import app.config
-    app.config.MEMORY_DB = TEST_DB
-    if os.path.exists(TEST_DB):
-        os.remove(TEST_DB)
-    init_memory()
-
-def teardown_test_db():
-    if os.path.exists(TEST_DB):
-        os.remove(TEST_DB)
-
 def test_user_memory_lifecycle():
     print("Testing User Memory Lifecycle...")
     save_memory("preference", "favorite_color", "blue")
@@ -96,13 +80,23 @@ def test_explicit_deletion():
     print("Explicit Deletion: PASSED")
 
 if __name__ == "__main__":
-    setup_test_db()
-    try:
+    import tempfile
+    import app.memory as memory_module
+
+    with tempfile.TemporaryDirectory(
+        prefix="ava-memory-test-"
+    ) as temp_dir:
+        memory_module.MEMORY_DB = os.path.join(
+            temp_dir,
+            "memory.db",
+        )
+
+        init_memory()
+
         test_user_memory_lifecycle()
         test_ava_memory_superseding()
         test_shared_memory_non_superseding()
         test_pending_approval_flow()
         test_explicit_deletion()
+
         print("\nALL MEMORY TESTS PASSED!")
-    finally:
-        teardown_test_db()

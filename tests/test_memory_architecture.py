@@ -1,5 +1,6 @@
 import unittest
 import os
+import tempfile
 import sqlite3
 import json
 from app.memory import (
@@ -17,14 +18,22 @@ from unittest.mock import patch, MagicMock
 
 class TestMemoryArchitecture(unittest.TestCase):
     def setUp(self):
-        # Use a temporary database for tests
-        self.test_db = "test_memory.db"
-        with patch('app.memory.MEMORY_DB', self.test_db):
+        self.temp_dir = tempfile.TemporaryDirectory(
+            prefix="ava-memory-architecture-"
+        )
+        self.test_db = os.path.join(
+            self.temp_dir.name,
+            "memory.db",
+        )
+
+        with patch(
+            'app.memory.MEMORY_DB',
+            self.test_db,
+        ):
             init_memory()
 
     def tearDown(self):
-        if os.path.exists(self.test_db):
-            os.remove(self.test_db)
+        self.temp_dir.cleanup()
 
     def test_ava_lifecycle(self):
         """Test PENDING -> APPROVED -> SUPERSEDED flow for Ava Canon."""
