@@ -26,6 +26,10 @@ from app.memory_shared import (
 from app.memory_pending import (
     get_pending_memory_records as _get_pending_memory_records_db,
 )
+from app.memory_extraction import (
+    extract_memories as _extract_memories_impl,
+    extract_user_memories as _extract_user_memories_impl,
+)
 
 
 # ============================================================
@@ -303,246 +307,26 @@ def format_shared_history():
 
 
 def extract_user_memories(user_text):
-    """
-    Extract stable, explicit facts about the USER from their message.
+    return _extract_user_memories_impl(
+        user_text,
+        LM_STUDIO_URL,
+        LM_MODEL,
+        save_memory,
+        requests.post,
+    )
 
-    These are saved directly to USER MEMORY (memories table).
-
-    The extractor must reject:
-    - information about Ava
-    - questions
-    - guesses
-    - implications
-    - temporary moods
-    - casual statements that should not persist
-    - information inferred from context
-    """
-
-    prompt = f"""
-You extract stable, explicit facts about the USER from their message.
-
-Return ONLY a JSON array.
-
-Each item must have:
-{{
-  "category": "preference|fact|bio|interest",
-  "key": "short_identifier",
-  "value": "concise factual statement"
-}}
-
-CRITICAL REJECTION RULES:
-1. REJECT: any information about Ava.
-2. REJECT: any questions.
-3. REJECT: any guesses or implications.
-4. REJECT: temporary moods ("I'm feeling sad today").
-5. REJECT: casual statements that should not persist.
-6. REJECT: information inferred from context that wasn't explicitly stated.
-7. ONLY extract explicit, stable facts or preferences.
-
-If there is nothing appropriate, return [].
-
-USER MESSAGE:
-{user_text}
-"""
-
-    payload = {
-        "model": LM_MODEL,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are a precise JSON information extractor. "
-                    "Return only valid JSON."
-                ),
-            },
-            {
-                "role": "user",
-                "content": prompt,
-            },
-        ],
-        "temperature": 0,
-        "max_tokens": 500,
-        "stream": False,
-        "chat_template_kwargs": {
-            "enable_thinking": False
-        },
-    }
-
-    try:
-        response = requests.post(
-            LM_STUDIO_URL,
-            json=payload,
-            timeout=60,
-        )
-        response.raise_for_status()
-        data = response.json()
-        raw = (
-            data.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
-        if not raw:
-            return
-
-        raw = raw.strip()
-        decoder = json.JSONDecoder()
-        try:
-            parsed, _ = decoder.raw_decode(raw)
-        except json.JSONDecodeError:
-            return
-
-        if not isinstance(parsed, list):
-            return
-
-        for item in parsed:
-            if not isinstance(item, dict):
-                continue
-
-            category = item.get("category")
-            key = item.get("key")
-            value = item.get("value")
-
-            if not category or not key or not value:
-                continue
-
-            save_memory(category, key, value)
-
-    except requests.RequestException as exc:
-        print(f"WARNING: User memory extraction failed: {exc}")
-    except (ValueError, TypeError) as exc:
-        print(f"WARNING: Could not parse user memory: {exc}")
 
 def extract_memories(user_text, ava_response):
-
-    """
-    Extract potential permanent facts about Ava's identity or events
-    that actually occurred between Ava and the user.
-
-    These are saved as PENDING and require explicit approval.
-    """
-
-    prompt = f"""
-You extract potential permanent facts about Ava's identity or events that actually occurred between Ava and the user.
-
-Return ONLY a JSON array.
-
-Each item must have:
-{{
-  "category": "identity|personality|interest|preference|quirk|trait|project|event",
-  "key": "short_identifier",
-  "value": "concise factual statement"
-}}
-
-CRITICAL GROUNDING RULES:
-1. REJECT: any future plans ("We should...", "I want to...").
-2. REJECT: any hypotheticals ("What if we...", "Imagine if...").
-3. REJECT: any imagined events, roleplay, jokes, or conversational improvisation.
-4. REJECT: any statement where Ava says "I think I might" or "Maybe we could".
-5. REJECT: any self-claimed facts about Ava that appear as conversational improvisation (e.g., Ava saying "I love hiking" during a chat does NOT make it a permanent fact).
-6. REJECT: any shared experiences that are not grounded in actual evidence (e.g., Ava saying "Remember when we went hiking?" when no such event is established).
-7. ONLY extract facts that are presented as established, completed, or inherent traits.
-8. Shared experiences must be completed events that actually happened.
-
-If there is nothing appropriate, return [].
-
-USER MESSAGE:
-{user_text}
-
-AVA RESPONSE:
-{ava_response}
-"""
-
-    payload = {
-        "model": LM_MODEL,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are a precise JSON information extractor. "
-                    "Return only valid JSON."
-                ),
-            },
-            {
-                "role": "user",
-                "content": prompt,
-            },
-        ],
-        "temperature": 0,
-        "max_tokens": 500,
-        "stream": False,
-        "chat_template_kwargs": {
-            "enable_thinking": False
-        },
-    }
-
-    try:
-        response = requests.post(
-            LM_STUDIO_URL,
-            json=payload,
-            timeout=60,
-        )
-        response.raise_for_status()
-        data = response.json()
-        raw = (
-            data.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
-        if not raw:
-            return
-
-        raw = raw.strip()
-        decoder = json.JSONDecoder()
-        try:
-            parsed, _ = decoder.raw_decode(raw)
-        except json.JSONDecodeError:
-            return
-
-        if not isinstance(parsed, list):
-            return
-
-        for item in parsed:
-            if not isinstance(item, dict):
-                continue
-
-            category = item.get("category")
-            key = item.get("key")
-            value = item.get("value")
-
-            if not category or not key or not value:
-                continue
-
-            # Collision & Update Logic
-            # 1. Deduplication: if identical to any APPROVED or PENDING, discard.
-            conn = sqlite3.connect(MEMORY_DB)
-            cur = conn.cursor()
-            cur.execute(
-                """
-                SELECT id FROM ava_memories WHERE category = ? AND key = ? AND value = ? AND status IN ('APPROVED', 'PENDING')
-                UNION ALL
-                SELECT id FROM shared_memories WHERE category = ? AND key = ? AND value = ? AND status IN ('APPROVED', 'PENDING')
-                """,
-                (category, key, value, category, key, value),
-            )
-            if cur.fetchone():
-                conn.close()
-                continue
-
-            # 2. Conflict/Update or New Proposal:
-            # If it's Ava canon, we use save_ava_memory with status='PENDING'
-            # If it's shared memory, we use save_shared_memory with status='PENDING'
-
-            if category in ("identity", "personality", "interest", "preference", "quirk", "trait"):
-                save_ava_memory(category, key, value, status='PENDING')
-            else:
-                save_shared_memory(category, key, value, status='PENDING')
-
-            conn.close()
-
-    except requests.RequestException as exc:
-        print(f"WARNING: Candidate memory extraction failed: {exc}")
-    except (ValueError, TypeError) as exc:
-        print(f"WARNING: Could not parse candidate memory: {exc}")
+    return _extract_memories_impl(
+        user_text,
+        ava_response,
+        MEMORY_DB,
+        LM_STUDIO_URL,
+        LM_MODEL,
+        save_ava_memory,
+        save_shared_memory,
+        requests.post,
+    )
 
 
 # ============================================================
