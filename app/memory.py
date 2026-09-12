@@ -14,6 +14,11 @@ from app.memory_user import (
     get_memories as _get_memories_user,
     save_memory as _save_memory_user,
 )
+from app.memory_ava import (
+    get_historical_ava_memories as _get_historical_ava_memories_db,
+    get_ava_memories as _get_ava_memories_db,
+    save_ava_memory as _save_ava_memory_db,
+)
 
 
 # ============================================================
@@ -156,75 +161,27 @@ def format_memories():
 # ============================================================
 
 def save_ava_memory(category, key, value, status='APPROVED'):
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    if status == 'APPROVED':
-        # Mark existing approved records as superseded
-        cur.execute(
-            """
-            UPDATE ava_memories
-            SET status = 'SUPERSEDED', updated_at = CURRENT_TIMESTAMP
-            WHERE category = ? AND key = ? AND status = 'APPROVED'
-            """,
-            (category, key),
-        )
-
-    cur.execute(
-        """
-        INSERT INTO ava_memories
-        (category, key, value, status)
-        VALUES (?, ?, ?, ?)
-        """,
-        (category, key, value, status),
+    _save_ava_memory_db(
+        MEMORY_DB,
+        category,
+        key,
+        value,
+        status,
     )
-
-    conn.commit()
-    conn.close()
 
 
 def get_ava_memories():
     """Returns only currently APPROVED Ava canon."""
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    # Get the newest approved record for each category/key pair
-    cur.execute(
-        """
-        SELECT category, key, value
-        FROM ava_memories
-        WHERE id IN (
-            SELECT MAX(id)
-            FROM ava_memories
-            WHERE status = 'APPROVED'
-            GROUP BY category, key
-        )
-        ORDER BY category, key
-        """
+    return _get_ava_memories_db(
+        MEMORY_DB,
     )
-
-    rows = cur.fetchall()
-    conn.close()
-    return rows
 
 
 def get_historical_ava_memories():
     """Returns SUPERSEDED Ava canon."""
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        SELECT category, key, value
-        FROM ava_memories
-        WHERE status = 'SUPERSEDED'
-        ORDER BY created_at DESC
-        """
+    return _get_historical_ava_memories_db(
+        MEMORY_DB,
     )
-
-    rows = cur.fetchall()
-    conn.close()
-    return rows
 
 
 def get_pending_memory_records():
