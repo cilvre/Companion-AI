@@ -1,0 +1,154 @@
+import sqlite3
+
+
+def delete_ava_memory(
+    memory_db,
+    category,
+    key,
+    value=None,
+):
+    """
+    Explicitly delete a Ava canon record.
+
+    If value is provided, delete that specific value.
+    Otherwise, delete all versions of that key.
+    """
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    if value:
+        cur.execute(
+            """
+            DELETE FROM ava_memories
+            WHERE category = ?
+              AND key = ?
+              AND value = ?
+            """,
+            (category, key, value),
+        )
+    else:
+        cur.execute(
+            """
+            DELETE FROM ava_memories
+            WHERE category = ?
+              AND key = ?
+            """,
+            (category, key),
+        )
+
+    deleted = cur.rowcount > 0
+
+    conn.commit()
+    conn.close()
+
+    if deleted:
+        print(
+            f"AVA MEMORY DELETED: {category}/{key}"
+        )
+
+    return deleted
+
+
+def delete_shared_memory(
+    memory_db,
+    category,
+    key,
+    value=None,
+):
+    """
+    Explicitly delete a shared experience record.
+
+    If value is provided, delete that specific value.
+    Otherwise, delete all versions of that key.
+    """
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    if value:
+        cur.execute(
+            """
+            DELETE FROM shared_memories
+            WHERE category = ?
+              AND key = ?
+              AND value = ?
+            """,
+            (category, key, value),
+        )
+    else:
+        cur.execute(
+            """
+            DELETE FROM shared_memories
+            WHERE category = ?
+              AND key = ?
+            """,
+            (category, key),
+        )
+
+    deleted = cur.rowcount > 0
+
+    conn.commit()
+    conn.close()
+
+    if deleted:
+        print(
+            f"SHARED MEMORY DELETED: {category}/{key}"
+        )
+
+    return deleted
+
+
+def process_memory_command(
+    memory_db,
+    user_text,
+    delete_memory,
+):
+    text = user_text.lower().strip()
+
+    if not (
+        text.startswith("forget ")
+        or text.startswith("forget that ")
+        or text.startswith("forget my ")
+    ):
+        return False
+
+    target = text
+
+    for prefix in [
+        "forget my ",
+        "forget that ",
+        "forget ",
+    ]:
+        if target.startswith(prefix):
+            target = target[len(prefix):].strip()
+            break
+
+    target = target.rstrip(".!?").strip()
+
+    if not target:
+        return False
+
+    snake_target = target.replace(" ", "_")
+
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT category, key
+        FROM memories
+        WHERE lower(key) = ?
+        ORDER BY category, key
+        """,
+        (snake_target,),
+    )
+
+    matches = cur.fetchall()
+    conn.close()
+
+    # A destructive forget command must identify exactly one memory.
+    if len(matches) != 1:
+        return False
+
+    category, key = matches[0]
+
+    return delete_memory(category, key)

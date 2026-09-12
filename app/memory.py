@@ -37,6 +37,12 @@ from app.memory_review import (
     reject_memory as _reject_memory_review,
 )
 
+from app.memory_deletion import (
+    delete_shared_memory as _delete_shared_memory_impl,
+    delete_ava_memory as _delete_ava_memory_impl,
+    process_memory_command as _process_memory_command_impl,
+)
+
 # ============================================================
 # Ava canon seed
 # ============================================================
@@ -373,107 +379,26 @@ def reject_memory(
 
 
 def delete_ava_memory(category, key, value=None):
-    """
-    Explicitly deletes a Ava canon record.
-    If value is provided, delete specific value. Otherwise, delete all versions of that key.
-    """
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    if value:
-        cur.execute(
-            "DELETE FROM ava_memories WHERE category = ? AND key = ? AND value = ?",
-            (category, key, value),
-        )
-    else:
-        cur.execute(
-            "DELETE FROM ava_memories WHERE category = ? AND key = ?",
-            (category, key),
-        )
-
-    deleted = cur.rowcount > 0
-    conn.commit()
-    conn.close()
-    if deleted:
-        print(f"AVA MEMORY DELETED: {category}/{key}")
-    return deleted
+    return _delete_ava_memory_impl(
+        MEMORY_DB,
+        category,
+        key,
+        value,
+    )
 
 
 def delete_shared_memory(category, key, value=None):
-    """
-    Explicitly deletes a shared experience record.
-    If value is provided, delete specific value. Otherwise, delete all versions of that key.
-    """
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    if value:
-        cur.execute(
-            "DELETE FROM shared_memories WHERE category = ? AND key = ? AND value = ?",
-            (category, key, value),
-        )
-    else:
-        cur.execute(
-            "DELETE FROM shared_memories WHERE category = ? AND key = ?",
-            (category, key),
-        )
-
-    deleted = cur.rowcount > 0
-    conn.commit()
-    conn.close()
-    if deleted:
-        print(f"SHARED MEMORY DELETED: {category}/{key}")
-    return deleted
+    return _delete_shared_memory_impl(
+        MEMORY_DB,
+        category,
+        key,
+        value,
+    )
 
 
 def process_memory_command(user_text):
-
-    text = user_text.lower().strip()
-
-    if not (
-        text.startswith("forget ")
-        or text.startswith("forget that ")
-        or text.startswith("forget my ")
-    ):
-        return False
-
-    target = text
-
-    for prefix in [
-        "forget my ",
-        "forget that ",
-        "forget ",
-    ]:
-        if target.startswith(prefix):
-            target = target[len(prefix):].strip()
-            break
-
-    target = target.rstrip(".!?").strip()
-
-    if not target:
-        return False
-
-    snake_target = target.replace(" ", "_")
-
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        SELECT category, key
-        FROM memories
-        WHERE lower(key) = ?
-        ORDER BY category, key
-        """,
-        (snake_target,),
+    return _process_memory_command_impl(
+        MEMORY_DB,
+        user_text,
+        delete_memory,
     )
-
-    matches = cur.fetchall()
-    conn.close()
-
-    # A destructive forget command must identify exactly one memory.
-    if len(matches) != 1:
-        return False
-
-    category, key = matches[0]
-    return delete_memory(category, key)
