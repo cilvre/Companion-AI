@@ -13,7 +13,7 @@
         "google/gemma-4-31b-qat": {
           "name": "Gemma 4 31B QAT",
           "limit": {
-            "context": 65536,
+            "context": 49152,
             "output": 8192
           }
         }
