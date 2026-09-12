@@ -3,9 +3,15 @@ from app.memory import (
     get_pending_memory_records,
     reject_memory,
 )
+import argparse
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Ava Memory Management Tool"
+    )
+    parser.parse_args()
+
     print("\n======================================")
     print("    Ava Memory Management Tool")
     print("======================================\n")
