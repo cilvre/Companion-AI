@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 import json
+import shutil
 from pathlib import Path
+
 
 from .agents import (
     CODER_PROMPT,
@@ -118,7 +120,47 @@ class Harness:
         self.state["last_output"] = line[-1000:]
         self.write_status()
 
+    def _backup_artifact(self, role: str, timestamp: str) -> None:
+        role_to_artifact = {
+            "ORCHESTRATOR": self.config.plan_path,
+            "CODER": self.config.implementation_path,
+            "REPAIR_CODER": self.config.implementation_path,
+            "REVIEWER": self.config.review_path,
+        }
+
+        artifact_path = role_to_artifact.get(role)
+        if artifact_path is None or not artifact_path.exists():
+            return
+
+        self.config.history_dir.mkdir(parents=True, exist_ok=True)
+
+        # Use ISO timestamp for deterministic, collision-resistant naming.
+        # We replace ':' with '-' to ensure it's a valid filename across OSes.
+        sanitized_ts = timestamp.replace(":", "-")
+        backup_path = self.config.history_dir / f"{sanitized_ts}_{artifact_path.name}"
+
+        try:
+            shutil.copy2(artifact_path, backup_path)
+        except OSError as exc:
+            raise RuntimeError(f"Failed to backup {artifact_path} to {backup_path}: {exc}") from exc
+
+        # Rolling retention: Keep 10 most recent backups for this specific artifact.
+        # We identify backups for this artifact by the suffix.
+        all_backups = sorted(
+            self.config.history_dir.glob(f"*_{artifact_path.name}"),
+            reverse=True,
+        )
+
+        for old_backup in all_backups[10:]:
+            try:
+                old_backup.unlink()
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Failed to prune old backup {old_backup}: {exc}"
+                ) from exc
+
     def _mark_stage_failed(self, stage: str) -> None:
+
         if stage in self.state["stages"]:
             self.state["stages"][stage]["state"] = "failed"
             self.state["stages"][stage]["completed_at"] = self._now()
@@ -151,8 +193,10 @@ class Harness:
         protected: list[Path],
     ) -> None:
         started = self._now()
+        self._backup_artifact(role, started)
 
         self.state["stage"] = role
+
         self.state["stage_state"] = "running"
         self.state["stage_started_at"] = started
         self.state["stages"][role]["state"] = "running"

@@ -575,5 +575,167 @@ class TestHarnessAgentExecution(unittest.TestCase):
                 "Timed-out agent left a child process alive",
             )
 
+
+class TestHarnessBackups(unittest.TestCase):
+    def test_backup_created_before_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            plan = orch / "plan.md"
+            plan.write_text("initial plan", encoding="utf-8")
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""), \
+                 patch("harness.runner.snapshot", return_value={}), \
+                 patch("harness.runner.worktree_snapshot", return_value=set()), \
+                 patch("harness.runner.changed_worktree_paths", return_value={".orchestrator/plan.md"}), \
+                 patch("harness.runner.run_opencode_agent") as mock_agent:
+                harness = Harness(config)
+                mock_agent.return_value = type('obj', (object,), {
+                    'timed_out': False, 'stalled': False, 'returncode': 0
+                })
+
+                harness.run_role("ORCHESTRATOR", "prompt", [plan])
+
+            # Check that backup exists in history
+            history_files = list(config.history_dir.glob("*_plan.md"))
+            self.assertEqual(len(history_files), 1)
+            self.assertEqual(history_files[0].read_text(encoding="utf-8"), "initial plan")
+
+    def test_first_run_no_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            # plan.md does NOT exist
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""), \
+                 patch("harness.runner.snapshot", return_value={}), \
+                 patch("harness.runner.worktree_snapshot", return_value=set()), \
+                 patch("harness.runner.changed_worktree_paths", return_value={".orchestrator/plan.md"}), \
+                 patch("harness.runner.run_opencode_agent") as mock_agent:
+                harness = Harness(config)
+                mock_agent.return_value = type('obj', (object,), {
+                    'timed_out': False, 'stalled': False, 'returncode': 0
+                })
+
+                # This should not fail just because there's nothing to back up
+                harness.run_role("ORCHESTRATOR", "prompt", [])
+
+            # No backups should be created
+            history_files = list(config.history_dir.glob("*_plan.md"))
+            self.assertEqual(len(history_files), 0)
+
+    def test_rolling_retention_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            plan = orch / "plan.md"
+            plan.write_text("initial plan", encoding="utf-8")
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""), \
+                 patch("harness.runner.snapshot", return_value={}), \
+                 patch("harness.runner.worktree_snapshot", return_value=set()), \
+                 patch("harness.runner.changed_worktree_paths", return_value={".orchestrator/plan.md"}), \
+                 patch("harness.runner.run_opencode_agent") as mock_agent:
+                harness = Harness(config)
+                mock_agent.return_value = type('obj', (object,), {
+                    'timed_out': False, 'stalled': False, 'returncode': 0
+                })
+
+                # Run 15 times to exceed the 10 backup limit
+                for i in range(15):
+                    plan.write_text(f"plan {i}", encoding="utf-8")
+                    harness.run_role("ORCHESTRATOR", "prompt", [plan])
+
+            history_files = list(config.history_dir.glob("*_plan.md"))
+            self.assertEqual(len(history_files), 10)
+
+    def test_backup_failure_prevents_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            plan = orch / "plan.md"
+            plan.write_text("original content", encoding="utf-8")
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""):
+                harness = Harness(config)
+
+            with patch("shutil.copy2", side_effect=OSError("Disk Full")):
+                with self.assertRaisesRegex(RuntimeError, "Failed to backup"):
+                    harness.run_role("ORCHESTRATOR", "prompt", [plan])
+
+            # Ensure original content is still there
+            self.assertEqual(plan.read_text(encoding="utf-8"), "original content")
+
+    def test_history_backups_do_not_satisfy_freshness(self):
+        """
+        The freshness check is based on worktree snapshots of the root.
+        Backups in .orchestrator/history/ should not count as updating the
+        canonical artifact if it wasn't actually modified.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            plan = orch / "plan.md"
+            plan.write_text("initial plan", encoding="utf-8")
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""), \
+                 patch("harness.runner.snapshot", return_value={}), \
+                 patch("harness.runner.worktree_snapshot", return_value=set()), \
+                 patch("harness.runner.changed_worktree_paths", return_value=set()), \
+                 patch("harness.runner.run_opencode_agent") as mock_agent:
+                harness = Harness(config)
+                mock_agent.return_value = type('obj', (object,), {
+                    'timed_out': False, 'stalled': False, 'returncode': 0
+                })
+
+                with self.assertRaisesRegex(RuntimeError, "did not update required artifact"):
+                    harness.run_role("ORCHESTRATOR", "prompt", [plan])
+
+            # Verify backup was created (it happens BEFORE agent run)
+            self.assertEqual(len(list(config.history_dir.glob("*_plan.md"))), 1)
+
+
+    def test_artifact_contracts_still_work(self):
+        """
+        Ensure that the normal validation logic still applies.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orch = root / ".orchestrator"
+            orch.mkdir()
+            plan = orch / "plan.md"
+            plan.write_text("plan", encoding="utf-8")
+            impl = orch / "implementation.md"
+            impl.write_text("impl", encoding="utf-8")
+
+            config = HarnessConfig(root=root)
+            with patch("harness.runner.baseline", return_value="abc"), \
+                 patch("harness.runner.status", return_value=""):
+                harness = Harness(config)
+
+            # Test CODER can update implementation but not plan
+            changed = {".orchestrator/implementation.md"}
+            harness._validate_role_changes("CODER", changed)
+
+            changed_invalid = {".orchestrator/plan.md"}
+            with self.assertRaises(RuntimeError):
+                harness._validate_role_changes("CODER", changed_invalid)
+
+
 if __name__ == "__main__":
     unittest.main()

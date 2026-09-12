@@ -38,6 +38,10 @@ class HarnessConfig:
         return self.root / ".orchestrator"
 
     @property
+    def history_dir(self) -> Path:
+        return self.orchestrator_dir / "history"
+
+    @property
     def logs_dir(self) -> Path:
         return self.orchestrator_dir / "logs"
 
