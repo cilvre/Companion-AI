@@ -10,7 +10,21 @@ def main():
     parser = argparse.ArgumentParser(
         description="Ava Memory Management Tool"
     )
-    parser.parse_args()
+    parser.add_argument(
+        "--list", action="store_true", help="List pending memory proposals and exit"
+    )
+    args = parser.parse_args()
+
+    if args.list:
+        pending = get_pending_memory_records()
+        if not pending:
+            print("No pending memory proposals found.")
+            return
+
+        print("Pending Proposals:")
+        for source, memory_id, category, key, value in pending:
+            print(f"ID: {memory_id} | Source: {source} | Category: {category} | Key: {key} | Value: {value}")
+        return
 
     print("\n======================================")
     print("    Ava Memory Management Tool")

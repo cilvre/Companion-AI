@@ -1,6 +1,10 @@
 import subprocess
 import sys
+import io
 from pathlib import Path
+from unittest.mock import patch
+from contextlib import redirect_stdout
+from manage_memory import main
 
 def run_manage_memory(args):
     # We use sys.executable to ensure we use the same python interpreter
@@ -38,8 +42,6 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
     # unless we use something like pexpect or provide input via stdin.
 
     # Let's use subprocess.Popen to provide 'q' as input to quit immediately.
-    import subprocess
-
     process = subprocess.Popen(
         [sys.executable, "manage_memory.py"],
         stdin=subprocess.PIPE,
@@ -56,3 +58,29 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
     # "No pending memory proposals found." or the list of proposals.
     # Both are acceptable as they indicate it entered the loop.
     assert "No pending memory proposals found." in stdout or "Pending Proposals:" in stdout
+
+def test_list_empty():
+    with patch("sys.argv", ["manage_memory.py", "--list"]):
+        with patch("manage_memory.get_pending_memory_records") as mock_get:
+            mock_get.return_value = []
+            f = io.StringIO()
+            with redirect_stdout(f):
+                main()
+            assert "No pending memory proposals found." in f.getvalue()
+
+def test_list_with_records():
+    records = [
+        ("ava", "1", "background", "home", "near the coast"),
+        ("shared", "2", "preference", "color", "blue"),
+    ]
+    with patch("sys.argv", ["manage_memory.py", "--list"]):
+        with patch("manage_memory.get_pending_memory_records") as mock_get:
+            mock_get.return_value = records
+            f = io.StringIO()
+            with redirect_stdout(f):
+                main()
+            output = f.getvalue()
+            assert "Pending Proposals:" in output
+            for rec in records:
+                source, mid, cat, key, val = rec
+                assert f"ID: {mid} | Source: {source} | Category: {cat} | Key: {key} | Value: {val}" in output
