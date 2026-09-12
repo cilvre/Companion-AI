@@ -53,6 +53,28 @@ Authority rules:
 
 Do not merely describe an implementation. Make the code changes.
 
+Implementation checkpoint discipline:
+
+- Treat `.orchestrator/implementation.md` as a durable progress checkpoint,
+  not only as a final report.
+- Initialize or update it once meaningful implementation work begins.
+- After EVERY test command, before performing any further read, edit, or test,
+  update `.orchestrator/implementation.md` with:
+  * current implementation status,
+  * files and behavior changed so far,
+  * the exact test command just executed,
+  * PASS or FAIL,
+  * a concise result or failure summary,
+  * the next intended action.
+- If a test fails, checkpoint the failure before attempting the fix.
+- Preserve a concise chronological verification history. Collapse repeated
+  attempts when needed so the file remains small and useful.
+- Do not reread `.orchestrator/implementation.md` during the same agent
+  session. It is a persistent recovery/checkpoint artifact, not working
+  context.
+- Before finishing successfully, rewrite or update it into the complete final
+  implementation report with all actual verification results.
+
 Context discipline:
 - Do not read task.md or plan.md with tools; authoritative copies are embedded below.
 - Use grep/search to locate relevant symbols before reading source.
@@ -106,6 +128,28 @@ A previous independent review failed. Read:
 Fix every concrete issue identified by the reviewer. Inspect the actual code rather than assuming the
 review is complete. Do not modify task.md or plan.md. Run the complete test suite. Update
 .orchestrator/implementation.md with the repair work and verification.
+
+Implementation checkpoint discipline:
+
+- Treat `.orchestrator/implementation.md` as a durable progress checkpoint,
+  not only as a final report.
+- Initialize or update it once meaningful implementation work begins.
+- After EVERY test command, before performing any further read, edit, or test,
+  update `.orchestrator/implementation.md` with:
+  * current implementation status,
+  * files and behavior changed so far,
+  * the exact test command just executed,
+  * PASS or FAIL,
+  * a concise result or failure summary,
+  * the next intended action.
+- If a test fails, checkpoint the failure before attempting the fix.
+- Preserve a concise chronological verification history. Collapse repeated
+  attempts when needed so the file remains small and useful.
+- Do not reread `.orchestrator/implementation.md` during the same agent
+  session. It is a persistent recovery/checkpoint artifact, not working
+  context.
+- Before finishing successfully, rewrite or update it into the complete final
+  implementation report with all actual verification results.
 
 Context discipline:
 - Read the required orchestrator artifacts only once each.
