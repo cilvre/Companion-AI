@@ -335,6 +335,22 @@ class Harness:
                 f"{', '.join(sorted(unauthorized))}"
             )
 
+        required_artifact = {
+            "ORCHESTRATOR": ".orchestrator/plan.md",
+            "CODER": ".orchestrator/implementation.md",
+            "REPAIR_CODER": ".orchestrator/implementation.md",
+            "REVIEWER": ".orchestrator/review.md",
+        }.get(role)
+
+        if (
+            required_artifact is not None
+            and required_artifact not in changed
+        ):
+            raise RuntimeError(
+                f"{role} did not update required artifact: "
+                f"{required_artifact}"
+            )
+
     def test_gate(self) -> bool:
         started = self._now()
 

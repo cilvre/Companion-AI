@@ -209,6 +209,7 @@ class TestHarnessArtifacts(unittest.TestCase):
         harness._validate_role_changes(
             "CODER",
             {
+                ".orchestrator/implementation.md",
                 ".orchestrator/status.json",
                 ".orchestrator/logs/coder.log",
             },
@@ -470,7 +471,9 @@ class TestHarnessAgentExecution(unittest.TestCase):
                 return_value={},
             ), patch(
                 "harness.runner.changed_worktree_paths",
-                return_value=set(),
+                return_value={
+                    ".orchestrator/plan.md",
+                },
             ), patch(
                 "harness.runner.assert_unchanged",
             ), patch(
