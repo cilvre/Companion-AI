@@ -3,6 +3,11 @@ import sqlite3
 import requests
 
 from app.config import LM_STUDIO_URL, LM_MODEL, MEMORY_DB
+from app.memory_storage import (
+    init_memory as _init_memory_storage,
+    seed_shared_history as _seed_shared_history_storage,
+    seed_ava_memory as _seed_ava_memory_storage,
+)
 
 
 # ============================================================
@@ -86,164 +91,25 @@ SHARED_HISTORY_SEED = [
 # ============================================================
 
 def init_memory():
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    # Existing user memory table.
-    #
-    # Keep this structure intact so existing memories remain
-    # compatible with the current database.
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT NOT NULL,
-            key TEXT NOT NULL,
-            value TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(category, key)
-        )
-        """
+    _init_memory_storage(
+        MEMORY_DB,
+        AVA_SEED_MEMORIES,
+        SHARED_HISTORY_SEED,
     )
 
-    # Ava canon.
-    # We use a migration strategy to remove UNIQUE constraint and add status.
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ava_memories'")
-    if cur.fetchone():
-        cur.execute("PRAGMA table_info(ava_memories)")
-        columns = [col[1] for col in cur.fetchall()]
-        if "status" not in columns:
-            cur.execute("ALTER TABLE ava_memories RENAME TO ava_memories_old")
-            cur.execute(
-                """
-                CREATE TABLE ava_memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    category TEXT NOT NULL,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    status TEXT DEFAULT 'APPROVED',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """
-            )
-            cur.execute(
-                """
-                INSERT INTO ava_memories (category, key, value, status, created_at, updated_at)
-                SELECT category, key, value, 'APPROVED', created_at, updated_at
-                FROM ava_memories_old
-                """
-            )
-            cur.execute("DROP TABLE ava_memories_old")
-    else:
-        cur.execute(
-            """
-            CREATE TABLE ava_memories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                category TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL,
-                status TEXT DEFAULT 'APPROVED',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-
-    # Actual shared history.
-    # We use a migration strategy to remove UNIQUE constraint and add status.
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shared_memories'")
-    if cur.fetchone():
-        cur.execute("PRAGMA table_info(shared_memories)")
-        columns = [col[1] for col in cur.fetchall()]
-        if "status" not in columns:
-            cur.execute("ALTER TABLE shared_memories RENAME TO shared_memories_old")
-            cur.execute(
-                """
-                CREATE TABLE shared_memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    category TEXT NOT NULL,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    status TEXT DEFAULT 'APPROVED',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """
-            )
-            cur.execute(
-                """
-                INSERT INTO shared_memories (category, key, value, status, created_at, updated_at)
-                SELECT category, key, value, 'APPROVED', created_at, updated_at
-                FROM shared_memories_old
-                """
-            )
-            cur.execute("DROP TABLE shared_memories_old")
-    else:
-        cur.execute(
-            """
-            CREATE TABLE shared_memories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                category TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL,
-                status TEXT DEFAULT 'APPROVED',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-
-    conn.commit()
-    conn.close()
-
-    seed_ava_memory()
-    seed_shared_history()
-
-
-# ============================================================
-# Seed Ava canon
-# ============================================================
 
 def seed_ava_memory():
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
+    _seed_ava_memory_storage(
+        MEMORY_DB,
+        AVA_SEED_MEMORIES,
+    )
 
-    for category, key, value in AVA_SEED_MEMORIES:
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO ava_memories
-            (category, key, value)
-            VALUES (?, ?, ?)
-            """,
-            (category, key, value),
-        )
-
-    conn.commit()
-    conn.close()
-
-
-# ============================================================
-# Seed shared history
-# ============================================================
 
 def seed_shared_history():
-    conn = sqlite3.connect(MEMORY_DB)
-    cur = conn.cursor()
-
-    for category, key, value in SHARED_HISTORY_SEED:
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO shared_memories
-            (category, key, value)
-            VALUES (?, ?, ?)
-            """,
-            (category, key, value),
-        )
-
-    conn.commit()
-    conn.close()
+    _seed_shared_history_storage(
+        MEMORY_DB,
+        SHARED_HISTORY_SEED,
+    )
 
 
 # ============================================================
