@@ -27,6 +27,9 @@ from harness.backends.opencode import (
 )
 
 
+ARTIFACT_HISTORY_LIMIT = 10
+
+
 class Harness:
     def __init__(self, config: HarnessConfig):
         self.config = config
@@ -144,14 +147,14 @@ class Harness:
         except OSError as exc:
             raise RuntimeError(f"Failed to backup {artifact_path} to {backup_path}: {exc}") from exc
 
-        # Rolling retention: Keep 10 most recent backups for this specific artifact.
+        # Rolling retention: Keep ARTIFACT_HISTORY_LIMIT most recent backups for this specific artifact.
         # We identify backups for this artifact by the suffix.
         all_backups = sorted(
             self.config.history_dir.glob(f"*_{artifact_path.name}"),
             reverse=True,
         )
 
-        for old_backup in all_backups[10:]:
+        for old_backup in all_backups[ARTIFACT_HISTORY_LIMIT:]:
             try:
                 old_backup.unlink()
             except OSError as exc:
