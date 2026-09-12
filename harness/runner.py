@@ -19,7 +19,7 @@ from .artifacts import (
     worktree_snapshot,
 )
 from .config import HarnessConfig
-from .git import baseline, status
+from .git import baseline, status, tracked_dirty_paths
 from .tests import run_tests
 from harness.backends.opencode import (
     OpenCodePolicyViolation,
@@ -39,26 +39,24 @@ class Harness:
         self.initial_status = status(config.root)
 
         if (config.root / ".git").exists():
-            import subprocess
+            dirty_paths = tracked_dirty_paths(config.root)
 
-            dirty = (
-                subprocess.run(
-                    ["git", "diff", "--quiet"],
-                    cwd=config.root,
-                ).returncode
-                != 0
-            )
-            staged = (
-                subprocess.run(
-                    ["git", "diff", "--cached", "--quiet"],
-                    cwd=config.root,
-                ).returncode
-                != 0
+            allowed_dirty_paths = {
+                config.plan_path.relative_to(config.root).as_posix(),
+                config.implementation_path.relative_to(config.root).as_posix(),
+                config.review_path.relative_to(config.root).as_posix(),
+            }
+
+            disallowed_dirty_paths = sorted(
+                dirty_paths - allowed_dirty_paths
             )
 
-            if dirty or staged:
+            if disallowed_dirty_paths:
                 raise RuntimeError(
-                    "H0 requires a clean tracked Git baseline before starting"
+                    "H0 requires tracked source, task, test, and config "
+                    "files to be clean before starting; disallowed dirty "
+                    "paths: "
+                    + ", ".join(disallowed_dirty_paths)
                 )
 
         now = self._now()

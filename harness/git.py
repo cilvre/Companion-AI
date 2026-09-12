@@ -17,3 +17,25 @@ def baseline(root: Path) -> str:
 
 def status(root: Path) -> str:
     return run_git(root, "status", "--short")
+
+
+def tracked_dirty_paths(root: Path) -> set[str]:
+    """Return tracked paths changed either unstaged or staged."""
+
+    paths: set[str] = set()
+
+    for args in (
+        ("diff", "--name-only", "--"),
+        ("diff", "--cached", "--name-only", "--"),
+    ):
+        output = run_git(root, *args)
+
+        if output:
+            paths.update(
+                line
+                for line in output.splitlines()
+                if line
+            )
+
+    return paths
+
