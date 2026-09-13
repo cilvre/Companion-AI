@@ -146,6 +146,222 @@ class CoderProgressGuard:
             )
 
 
+class ImplementationCheckpointGuard:
+    """Require a durable implementation checkpoint after every test."""
+
+    CHECKPOINT_TOOLS = {
+        "edit",
+        "write",
+        "patch",
+    }
+
+    TEST_EXECUTABLES = {
+        "pytest",
+        "py.test",
+        "unittest",
+    }
+
+    TEST_MODULES = {
+        "pytest",
+        "unittest",
+    }
+
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.implementation_path = (
+            self.root
+            / ".orchestrator"
+            / "implementation.md"
+        ).resolve()
+
+        self.checkpoint_required = False
+        self._checkpoint_digest: str | None = None
+
+    @staticmethod
+    def _digest(path: Path) -> str | None:
+        try:
+            return hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+        except OSError:
+            return None
+
+    @staticmethod
+    def _is_assignment(token: str) -> bool:
+        if "=" not in token:
+            return False
+
+        name, _ = token.split("=", 1)
+
+        if not name:
+            return False
+
+        if not (
+            name[0].isalpha()
+            or name[0] == "_"
+        ):
+            return False
+
+        return all(
+            character.isalnum()
+            or character == "_"
+            for character in name
+        )
+
+    @classmethod
+    def _is_test_command(
+        cls,
+        command: str,
+    ) -> bool:
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            return False
+
+        while (
+            tokens
+            and cls._is_assignment(tokens[0])
+        ):
+            tokens.pop(0)
+
+        if (
+            tokens
+            and Path(tokens[0]).name == "env"
+        ):
+            tokens.pop(0)
+
+            while (
+                tokens
+                and cls._is_assignment(tokens[0])
+            ):
+                tokens.pop(0)
+
+        if not tokens:
+            return False
+
+        executable = Path(tokens[0]).name
+
+        if executable in cls.TEST_EXECUTABLES:
+            return True
+
+        is_python = (
+            executable == "python"
+            or executable.startswith("python3")
+        )
+
+        if not is_python:
+            return False
+
+        for index, token in enumerate(
+            tokens[1:5],
+            start=1,
+        ):
+            if (
+                token == "-m"
+                and index + 1 < len(tokens)
+                and tokens[index + 1]
+                in cls.TEST_MODULES
+            ):
+                return True
+
+        return False
+
+    def _is_checkpoint_update(
+        self,
+        tool: str,
+        inputs: dict,
+    ) -> bool:
+        if tool not in self.CHECKPOINT_TOOLS:
+            return False
+
+        raw_path = (
+            inputs.get("filePath")
+            or inputs.get("filepath")
+            or inputs.get("path")
+        )
+
+        if not raw_path:
+            return False
+
+        candidate = Path(str(raw_path))
+
+        if not candidate.is_absolute():
+            candidate = self.root / candidate
+
+        return (
+            candidate.resolve()
+            == self.implementation_path
+        )
+
+    def observe(
+        self,
+        tool: str,
+        state: dict,
+    ) -> None:
+        inputs = state.get("input") or {}
+
+        if not isinstance(inputs, dict):
+            inputs = {}
+
+        if self.checkpoint_required:
+            if not self._is_checkpoint_update(
+                tool,
+                inputs,
+            ):
+                raise OpenCodePolicyViolation(
+                    "implementation checkpoint required "
+                    "after test command; next completed "
+                    f"tool was {tool!r}, but it must "
+                    "update "
+                    ".orchestrator/implementation.md "
+                    "before any other tool"
+                )
+
+            current_digest = self._digest(
+                self.implementation_path
+            )
+
+            if (
+                current_digest
+                == self._checkpoint_digest
+            ):
+                raise OpenCodePolicyViolation(
+                    "implementation checkpoint tool "
+                    "completed after test command but "
+                    ".orchestrator/implementation.md "
+                    "did not change"
+                )
+
+            self.checkpoint_required = False
+            self._checkpoint_digest = None
+            return
+
+        if tool != "bash":
+            return
+
+        command = inputs.get("command")
+
+        if (
+            command
+            and self._is_test_command(
+                str(command)
+            )
+        ):
+            self.checkpoint_required = True
+            self._checkpoint_digest = self._digest(
+                self.implementation_path
+            )
+
+    def assert_complete(self) -> None:
+        if self.checkpoint_required:
+            raise OpenCodePolicyViolation(
+                "implementation checkpoint required "
+                "after test command before agent "
+                "completion; update "
+                ".orchestrator/implementation.md"
+            )
+
+
 class OpenCodeEventParser:
     """Parse OpenCode JSONL without logging tool payload contents."""
 
@@ -175,6 +391,21 @@ class OpenCodeEventParser:
             if role == "CODER" and root is not None
             else None
         )
+
+        self._checkpoint_guard = (
+            ImplementationCheckpointGuard(
+                root=root,
+            )
+            if (
+                role in {"CODER", "REPAIR_CODER"}
+                and root is not None
+            )
+            else None
+        )
+
+    def assert_policy_complete(self) -> None:
+        if self._checkpoint_guard:
+            self._checkpoint_guard.assert_complete()
 
     @property
     def final_text(self) -> str:
@@ -305,6 +536,12 @@ class OpenCodeEventParser:
                             completed_id
                         )
 
+                    if self._checkpoint_guard:
+                        self._checkpoint_guard.observe(
+                            tool,
+                            state,
+                        )
+
                     if self._progress_guard:
                         self._progress_guard.observe(
                             tool,
@@ -416,6 +653,9 @@ def run_opencode_agent(
             poll_seconds=poll_seconds,
             line_handler=parser.parse,
         )
+
+        if result.returncode == 0:
+            parser.assert_policy_complete()
 
     except OpenCodePolicyViolation as exc:
         violation = (
