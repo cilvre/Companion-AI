@@ -23,6 +23,7 @@ from .git import baseline, status, tracked_dirty_paths
 from .tests import run_tests
 from harness.backends.opencode import (
     OpenCodePolicyViolation,
+    OpenCodeToolLoop,
     run_opencode_agent,
 )
 
@@ -231,6 +232,19 @@ class Harness:
                     self.config.stall_timeout_seconds
                 ),
             )
+
+        except OpenCodeToolLoop as exc:
+            message = f"{role} stalled in OpenCode tool loop: {exc}"
+
+            self.state["stage_state"] = "stalled"
+            self.state["stages"][role]["state"] = "stalled"
+            self.state["stages"][role][
+                "completed_at"
+            ] = self._now()
+            self.state["last_output"] = message
+            self.write_status()
+
+            raise RuntimeError(message) from exc
 
         except OpenCodePolicyViolation as exc:
             message = f"{role} aborted: {exc}"

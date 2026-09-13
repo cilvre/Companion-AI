@@ -381,6 +381,13 @@ class ImplementationCheckpointGuard:
         )
 
 
+EMPTY_TOOL_CALL_LOOP_LIMIT = 8
+
+
+class OpenCodeToolLoop(RuntimeError):
+    """Raised when OpenCode repeatedly requests tools without invoking one."""
+
+
 class OpenCodeEventParser:
     """Parse OpenCode JSONL without logging tool payload contents."""
 
@@ -399,6 +406,8 @@ class OpenCodeEventParser:
         self.final_text_parts: list[str] = []
         self._seen_calls: set[str] = set()
         self._completed_calls: set[str] = set()
+        self._step_saw_tool_use = False
+        self._empty_tool_call_streak = 0
 
         self._progress_guard = (
             CoderProgressGuard(
@@ -523,9 +532,11 @@ class OpenCodeEventParser:
 
         if event_type == "step_start":
             self.steps += 1
+            self._step_saw_tool_use = False
             return "[opencode] step_start"
 
         if event_type == "tool_use":
+            self._step_saw_tool_use = True
             tool = str(part.get("tool", "unknown"))
             call_id = part.get("callID")
 
@@ -596,6 +607,23 @@ class OpenCodeEventParser:
             self.reasoning_tokens += int(tokens.get("reasoning") or 0)
 
             reason = part.get("reason", "unknown")
+
+            if (
+                reason == "tool-calls"
+                and not self._step_saw_tool_use
+            ):
+                self._empty_tool_call_streak += 1
+
+                if (
+                    self._empty_tool_call_streak
+                    >= EMPTY_TOOL_CALL_LOOP_LIMIT
+                ):
+                    raise OpenCodeToolLoop(
+                        f"{self._empty_tool_call_streak} consecutive "
+                        "tool-call steps produced no tool invocation"
+                    )
+            else:
+                self._empty_tool_call_streak = 0
 
             return (
                 f"[opencode] step_finish reason={reason} "
@@ -688,6 +716,23 @@ def run_opencode_agent(
                 if heartbeat:
                     heartbeat(full_warning)
 
+
+    except OpenCodeToolLoop as exc:
+        violation = (
+            f"[opencode] tool_loop {exc}"
+        )
+
+        if log_path:
+            with log_path.open(
+                "a",
+                encoding="utf-8",
+            ) as handle:
+                handle.write(violation + "\n")
+
+        if heartbeat:
+            heartbeat(violation)
+
+        raise
 
     except OpenCodePolicyViolation as exc:
         violation = (
