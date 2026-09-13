@@ -147,7 +147,7 @@ class CoderProgressGuard:
 
 
 class ImplementationCheckpointGuard:
-    """Require a durable implementation checkpoint after every test."""
+    """Track durable implementation checkpoints after test verification."""
 
     CHECKPOINT_TOOLS = {
         "edit",
@@ -176,6 +176,8 @@ class ImplementationCheckpointGuard:
 
         self.checkpoint_required = False
         self._checkpoint_digest: str | None = None
+        self.checkpoint_misses = 0
+        self._miss_recorded = False
 
     @staticmethod
     def _digest(path: Path) -> str | None:
@@ -293,73 +295,90 @@ class ImplementationCheckpointGuard:
             == self.implementation_path
         )
 
+    def _record_miss(
+        self,
+        message: str,
+    ) -> str | None:
+        """Record and report at most one miss for the current cycle."""
+        if self._miss_recorded:
+            return None
+
+        self.checkpoint_misses += 1
+        self._miss_recorded = True
+
+        return f"checkpoint_warning: {message}"
+
     def observe(
         self,
         tool: str,
         state: dict,
-    ) -> None:
+    ) -> str | None:
         inputs = state.get("input") or {}
 
         if not isinstance(inputs, dict):
             inputs = {}
 
-        if self.checkpoint_required:
-            if not self._is_checkpoint_update(
-                tool,
-                inputs,
-            ):
-                raise OpenCodePolicyViolation(
-                    "implementation checkpoint required "
-                    "after test command; next completed "
-                    f"tool was {tool!r}, but it must "
-                    "update "
-                    ".orchestrator/implementation.md "
-                    "before any other tool"
-                )
-
-            current_digest = self._digest(
-                self.implementation_path
-            )
-
-            if (
-                current_digest
-                == self._checkpoint_digest
-            ):
-                raise OpenCodePolicyViolation(
-                    "implementation checkpoint tool "
-                    "completed after test command but "
-                    ".orchestrator/implementation.md "
-                    "did not change"
-                )
-
-            self.checkpoint_required = False
-            self._checkpoint_digest = None
-            return
-
-        if tool != "bash":
-            return
-
         command = inputs.get("command")
 
-        if (
-            command
+        is_test_command = (
+            tool == "bash"
+            and command
             and self._is_test_command(
                 str(command)
             )
-        ):
+        )
+
+        warning = None
+
+        if self.checkpoint_required:
+            if self._is_checkpoint_update(
+                tool,
+                inputs,
+            ):
+                current_digest = self._digest(
+                    self.implementation_path
+                )
+
+                if (
+                    current_digest
+                    != self._checkpoint_digest
+                ):
+                    self.checkpoint_required = False
+                    self._checkpoint_digest = None
+                    self._miss_recorded = False
+                    return None
+
+                warning = self._record_miss(
+                    "implementation checkpoint "
+                    "did not change"
+                )
+
+            else:
+                warning = self._record_miss(
+                    "implementation checkpoint "
+                    "required after test command"
+                )
+
+        if is_test_command:
+            # A completed test always begins a new verification
+            # cycle. Any previously pending cycle has already
+            # been accounted for above.
             self.checkpoint_required = True
+            self._miss_recorded = False
             self._checkpoint_digest = self._digest(
                 self.implementation_path
             )
 
-    def assert_complete(self) -> None:
-        if self.checkpoint_required:
-            raise OpenCodePolicyViolation(
-                "implementation checkpoint required "
-                "after test command before agent "
-                "completion; update "
-                ".orchestrator/implementation.md"
-            )
+        return warning
+
+    def assert_complete(self) -> str | None:
+        if not self.checkpoint_required:
+            return None
+
+        return self._record_miss(
+            "implementation checkpoint required "
+            "after test command before agent completion"
+        )
 
 
 class OpenCodeEventParser:
@@ -403,9 +422,10 @@ class OpenCodeEventParser:
             else None
         )
 
-    def assert_policy_complete(self) -> None:
+    def assert_policy_complete(self) -> str | None:
         if self._checkpoint_guard:
-            self._checkpoint_guard.assert_complete()
+            return self._checkpoint_guard.assert_complete()
+        return None
 
     @property
     def final_text(self) -> str:
@@ -536,8 +556,9 @@ class OpenCodeEventParser:
                             completed_id
                         )
 
+                    warning = None
                     if self._checkpoint_guard:
-                        self._checkpoint_guard.observe(
+                        warning = self._checkpoint_guard.observe(
                             tool,
                             state,
                         )
@@ -547,6 +568,9 @@ class OpenCodeEventParser:
                             tool,
                             state,
                         )
+
+                    if warning:
+                        return f"[opencode] {warning}"
 
             if summary:
                 return (
@@ -655,7 +679,15 @@ def run_opencode_agent(
         )
 
         if result.returncode == 0:
-            parser.assert_policy_complete()
+            warning = parser.assert_policy_complete()
+            if warning:
+                full_warning = f"[opencode] {warning}"
+                if log_path:
+                    with log_path.open("a", encoding="utf-8") as handle:
+                        handle.write(full_warning + "\n")
+                if heartbeat:
+                    heartbeat(full_warning)
+
 
     except OpenCodePolicyViolation as exc:
         violation = (
@@ -681,6 +713,7 @@ def run_opencode_agent(
         f"input={parser.input_tokens} "
         f"output={parser.output_tokens} "
         f"reasoning={parser.reasoning_tokens}"
+        f"{f' checkpoint_misses={parser._checkpoint_guard.checkpoint_misses}' if parser._checkpoint_guard else ''}"
     )
 
     if log_path:

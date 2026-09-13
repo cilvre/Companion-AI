@@ -197,7 +197,7 @@ def test_edit_ends_initial_exploration_budget(
         "python3 -m unittest tests.test_memory",
     ],
 )
-def test_checkpoint_required_after_test_command(
+def test_checkpoint_warning_after_test_command(
     tmp_path,
     command,
 ):
@@ -214,17 +214,19 @@ def test_checkpoint_required_after_test_command(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="implementation checkpoint required",
-    ):
-        parser.parse(
-            tool_event(
-                "read-1",
-                "read",
-                {"filePath": "app/example.py"},
-            )
+    warning = parser.parse(
+        tool_event(
+            "read-1",
+            "read",
+            {"filePath": "app/example.py"},
         )
+    )
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
 
 
 @pytest.mark.parametrize(
@@ -266,7 +268,7 @@ def test_checkpoint_update_allows_more_work(
         encoding="utf-8",
     )
 
-    parser.parse(
+    result = parser.parse(
         tool_event(
             "checkpoint-1",
             checkpoint_tool,
@@ -277,6 +279,8 @@ def test_checkpoint_update_allows_more_work(
         )
     )
 
+    assert "checkpoint_warning" not in result
+
     parser.parse(
         tool_event(
             "read-1",
@@ -285,10 +289,85 @@ def test_checkpoint_update_allows_more_work(
         )
     )
 
-    parser.assert_policy_complete()
+    assert parser.assert_policy_complete() is None
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 0
+    )
 
 
-def test_second_test_before_checkpoint_is_rejected(
+def test_source_edit_records_one_miss_and_continues(
+    tmp_path,
+):
+    parser = OpenCodeEventParser(
+        role="CODER",
+        root=tmp_path,
+    )
+
+    parser.parse(
+        tool_event(
+            "test-1",
+            "bash",
+            {"command": "pytest -q"},
+        )
+    )
+
+    first = parser.parse(
+        tool_event(
+            "edit-1",
+            "edit",
+            {"filePath": "app/memory.py"},
+        )
+    )
+
+    second = parser.parse(
+        tool_event(
+            "edit-2",
+            "edit",
+            {"filePath": "app/prompt.py"},
+        )
+    )
+
+    assert "checkpoint_warning" in first
+    assert "checkpoint_warning" not in second
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
+
+
+def test_bookkeeping_records_one_miss_and_continues(
+    tmp_path,
+):
+    parser = OpenCodeEventParser(
+        role="CODER",
+        root=tmp_path,
+    )
+
+    parser.parse(
+        tool_event(
+            "test-1",
+            "bash",
+            {"command": "pytest -q"},
+        )
+    )
+
+    warning = parser.parse(
+        tool_event(
+            "todo-1",
+            "todowrite",
+            {},
+        )
+    )
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
+
+
+def test_second_test_starts_new_checkpoint_cycle(
     tmp_path,
 ):
     parser = OpenCodeEventParser(
@@ -304,22 +383,48 @@ def test_second_test_before_checkpoint_is_rejected(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="implementation checkpoint required",
-    ):
-        parser.parse(
-            tool_event(
-                "test-2",
-                "bash",
-                {"command": "pytest -q"},
-            )
+    warning = parser.parse(
+        tool_event(
+            "test-2",
+            "bash",
+            {"command": "pytest -q"},
         )
+    )
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
+
+    # The second test established a fresh pending cycle.
+    warning2 = parser.parse(
+        tool_event(
+            "edit-1",
+            "edit",
+            {"filePath": "app/memory.py"},
+        )
+    )
+
+    assert "checkpoint_warning" in warning2
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 2
+    )
 
 
-def test_source_edit_before_checkpoint_is_rejected(
+def test_later_valid_checkpoint_clears_pending_state(
     tmp_path,
 ):
+    orch = tmp_path / ".orchestrator"
+    orch.mkdir()
+
+    implementation = orch / "implementation.md"
+    implementation.write_text(
+        "before\n",
+        encoding="utf-8",
+    )
+
     parser = OpenCodeEventParser(
         role="CODER",
         root=tmp_path,
@@ -333,49 +438,44 @@ def test_source_edit_before_checkpoint_is_rejected(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="implementation checkpoint required",
-    ):
-        parser.parse(
-            tool_event(
-                "edit-1",
-                "edit",
-                {"filePath": "app/memory.py"},
-            )
-        )
-
-
-def test_bookkeeping_before_checkpoint_is_rejected(
-    tmp_path,
-):
-    parser = OpenCodeEventParser(
-        role="CODER",
-        root=tmp_path,
-    )
-
     parser.parse(
         tool_event(
-            "test-1",
-            "bash",
-            {"command": "pytest -q"},
+            "edit-1",
+            "edit",
+            {"filePath": "app/memory.py"},
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="implementation checkpoint required",
-    ):
-        parser.parse(
-            tool_event(
-                "todo-1",
-                "todowrite",
-                {},
-            )
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
+
+    implementation.write_text(
+        "checkpoint after test\n",
+        encoding="utf-8",
+    )
+
+    result = parser.parse(
+        tool_event(
+            "checkpoint-1",
+            "edit",
+            {
+                "filePath":
+                    ".orchestrator/implementation.md"
+            },
         )
+    )
+
+    assert "checkpoint_warning" not in result
+    assert parser.assert_policy_complete() is None
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
 
 
-def test_checkpoint_must_actually_change_report(
+def test_noop_checkpoint_warns_without_aborting(
     tmp_path,
 ):
     orch = tmp_path / ".orchestrator"
@@ -400,23 +500,29 @@ def test_checkpoint_must_actually_change_report(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="did not change",
-    ):
-        parser.parse(
-            tool_event(
-                "checkpoint-1",
-                "write",
-                {
-                    "filePath":
-                        ".orchestrator/implementation.md"
-                },
-            )
+    warning = parser.parse(
+        tool_event(
+            "checkpoint-1",
+            "edit",
+            {
+                "filePath":
+                    ".orchestrator/implementation.md"
+            },
         )
+    )
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_required
+        is True
+    )
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
 
 
-def test_pending_checkpoint_rejected_at_agent_end(
+def test_pending_checkpoint_warns_at_agent_end(
     tmp_path,
 ):
     parser = OpenCodeEventParser(
@@ -432,14 +538,16 @@ def test_pending_checkpoint_rejected_at_agent_end(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="before agent completion",
-    ):
-        parser.assert_policy_complete()
+    warning = parser.assert_policy_complete()
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
 
 
-def test_repair_coder_uses_checkpoint_policy(
+def test_repair_coder_uses_soft_checkpoint_policy(
     tmp_path,
 ):
     parser = OpenCodeEventParser(
@@ -455,20 +563,22 @@ def test_repair_coder_uses_checkpoint_policy(
         )
     )
 
-    with pytest.raises(
-        OpenCodePolicyViolation,
-        match="implementation checkpoint required",
-    ):
-        parser.parse(
-            tool_event(
-                "read-1",
-                "read",
-                {"filePath": "app/example.py"},
-            )
+    warning = parser.parse(
+        tool_event(
+            "edit-1",
+            "edit",
+            {"filePath": "app/memory.py"},
         )
+    )
+
+    assert "checkpoint_warning" in warning
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 1
+    )
 
 
-def test_reviewer_does_not_use_checkpoint_policy(
+def test_reviewer_is_not_subject_to_checkpoint_policy(
     tmp_path,
 ):
     parser = OpenCodeEventParser(
@@ -484,18 +594,19 @@ def test_reviewer_does_not_use_checkpoint_policy(
         )
     )
 
-    parser.parse(
+    result = parser.parse(
         tool_event(
             "read-1",
             "read",
-            {"filePath": "app/example.py"},
+            {"filePath": "app/memory.py"},
         )
     )
 
-    parser.assert_policy_complete()
+    assert "checkpoint_warning" not in result
+    assert parser.assert_policy_complete() is None
 
 
-def test_non_test_bash_does_not_require_checkpoint(
+def test_non_test_bash_does_not_start_checkpoint_cycle(
     tmp_path,
 ):
     parser = OpenCodeEventParser(
@@ -507,11 +618,11 @@ def test_non_test_bash_does_not_require_checkpoint(
         tool_event(
             "bash-1",
             "bash",
-            {"command": "git diff --stat"},
+            {"command": "git status --short"},
         )
     )
 
-    parser.parse(
+    result = parser.parse(
         tool_event(
             "read-1",
             "read",
@@ -519,76 +630,8 @@ def test_non_test_bash_does_not_require_checkpoint(
         )
     )
 
-    parser.assert_policy_complete()
-
-
-def test_checkpoint_between_each_test_allows_sequence(
-    tmp_path,
-):
-    orch = tmp_path / ".orchestrator"
-    orch.mkdir()
-
-    implementation = orch / "implementation.md"
-    implementation.write_text(
-        "start\n",
-        encoding="utf-8",
+    assert "checkpoint_warning" not in result
+    assert (
+        parser._checkpoint_guard.checkpoint_misses
+        == 0
     )
-
-    parser = OpenCodeEventParser(
-        role="CODER",
-        root=tmp_path,
-    )
-
-    parser.parse(
-        tool_event(
-            "test-1",
-            "bash",
-            {
-                "command":
-                    "pytest tests/test_memory.py"
-            },
-        )
-    )
-
-    implementation.write_text(
-        "focused: PASS\n",
-        encoding="utf-8",
-    )
-
-    parser.parse(
-        tool_event(
-            "checkpoint-1",
-            "write",
-            {
-                "filePath":
-                    ".orchestrator/implementation.md"
-            },
-        )
-    )
-
-    parser.parse(
-        tool_event(
-            "test-2",
-            "bash",
-            {"command": "pytest -q"},
-        )
-    )
-
-    implementation.write_text(
-        "focused: PASS\nfull: PASS\n",
-        encoding="utf-8",
-    )
-
-    parser.parse(
-        tool_event(
-            "checkpoint-2",
-            "edit",
-            {
-                "filePath":
-                    ".orchestrator/implementation.md"
-            },
-        )
-    )
-
-    parser.assert_policy_complete()
-

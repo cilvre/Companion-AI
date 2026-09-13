@@ -43,22 +43,14 @@ Implementation checkpoint discipline:
 - Treat `.orchestrator/implementation.md` as a durable progress checkpoint,
   not only as a final report.
 - Initialize or update it once meaningful implementation work begins.
-- After EVERY test command, before performing any further read, edit, or test,
-  update `.orchestrator/implementation.md` with:
-  * current implementation status,
-  * files and behavior changed so far,
-  * the exact test command just executed,
-  * PASS or FAIL,
-  * a concise result or failure summary,
-  * the next intended action.
-- If a test fails, checkpoint the failure before attempting the fix.
-- Preserve a concise chronological verification history. Collapse repeated
-  attempts when needed so the file remains small and useful.
-- Do not reread `.orchestrator/implementation.md` during the same agent
-  session. It is a persistent recovery/checkpoint artifact, not working
-  context.
-- Before finishing successfully, rewrite or update it into the complete final
-  implementation report with all actual verification results.
+- Update implementation.md promptly after each verification cycle.
+- Record the exact test command and PASS/FAIL result.
+- Checkpoint failures before substantial corrective work when practical.
+- Update implementation.md before beginning another verification cycle when
+  practical.
+- Keep the checkpoint concise and do not reread it during the same session.
+- Before finishing successfully, ensure implementation.md contains the final
+  implementation and verification report.
 
 At completion, write .orchestrator/implementation.md containing:
 - what changed
