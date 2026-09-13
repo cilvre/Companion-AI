@@ -31,3 +31,28 @@ def test_self_reference_prompt_constraints():
     assert "discussing the name itself" in prompt
     assert "outside perspective" in prompt
     assert "entity or project" in prompt
+
+
+def test_direct_address_prompt_constraints():
+    prompt = build_system_prompt().lower()
+
+    section = prompt.split(
+        "direct address",
+        1,
+    )[1].split(
+        "self-reference",
+        1,
+    )[0]
+
+    section = " ".join(section.split())
+
+    # Direct address explicitly requires second-person language.
+    assert "ordinarily address him in the second person" in section
+    assert "'you', 'your', 'yours', 'yourself'" in section
+
+    # Unnecessary third-person references are explicitly discouraged.
+    assert "avoid unnecessary third-person references" in section
+
+    # Natural use of the name the operator remains allowed.
+    assert "natural" in section
+    assert "emphasis, affection, teasing" in section
