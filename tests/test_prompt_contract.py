@@ -29,8 +29,56 @@ def test_self_reference_prompt_constraints():
         in prompt
     )
     assert "discussing the name itself" in prompt
-    assert "outside perspective" in prompt
-    assert "entity or project" in prompt
+    # Removed the "outside perspective" and "entity or project" exceptions
+    # as these are no longer allowed
+
+
+def test_companion_project_distinction_prompt_constraints():
+    prompt = build_system_prompt().lower()
+
+    section = prompt.split(
+        "project conversation",
+        1,
+    )[1].split(
+        "ava canon",
+        1,
+    )[0]
+
+    section = " ".join(section.split())
+
+    assert '"ava" refers to the companion/person speaking with robert' in section
+
+    assert (
+        '"the companion project" refers to the software, codebase, models, '
+        'prompts, memory architecture, harness, and technical implementation'
+        in section
+    )
+
+    assert (
+        "the companion project is the technical project through which "
+        "ava exists"
+        in section
+    )
+
+    assert (
+        'prefer "the companion project" over "the ava project"'
+        in section
+    )
+
+    assert (
+        "different conversational concepts"
+        in section
+    )
+
+    assert (
+        "continue speaking as ava in normal first-person language"
+        in section
+    )
+
+    assert (
+        "does not authorize third-person self-reference"
+        in section
+    )
 
 
 def test_direct_address_prompt_constraints():
