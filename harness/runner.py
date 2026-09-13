@@ -216,7 +216,7 @@ class Harness:
             result = run_opencode_agent(
                 root=self.config.root,
                 command=self.config.opencode_command,
-                model=self.config.opencode_model,
+                model=self.config.model_for_role(role),
                 role=role,
                 prompt=prompt,
                 log_path=(

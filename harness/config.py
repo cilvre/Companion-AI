@@ -8,6 +8,10 @@ class HarnessConfig:
     root: Path
     opencode_command: str = "opencode"
     opencode_model: str = "lmstudio/google/gemma-4-31b-qat"
+    orchestrator_model: str | None = None
+    coder_model: str | None = None
+    reviewer_model: str | None = None
+    repair_coder_model: str | None = None
     test_command: str = "PYTHONPATH=. pytest tests/"
     max_repair_iterations: int = 2
     stage_timeout_seconds: int = 7200
@@ -31,6 +35,18 @@ class HarnessConfig:
                 "AVA_OPENCODE_MODEL",
                 "lmstudio/google/gemma-4-31b-qat",
             ),
+            orchestrator_model=os.environ.get(
+                "AVA_ORCHESTRATOR_MODEL"
+            ),
+            coder_model=os.environ.get(
+                "AVA_CODER_MODEL"
+            ),
+            reviewer_model=os.environ.get(
+                "AVA_REVIEWER_MODEL"
+            ),
+            repair_coder_model=os.environ.get(
+                "AVA_REPAIR_CODER_MODEL"
+            ),
             test_command=os.environ.get("AVA_TEST_COMMAND", "PYTHONPATH=. pytest tests/"),
             max_repair_iterations=int(os.environ.get("AVA_MAX_REPAIR_ITERATIONS", "2")),
             stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "7200")),
@@ -38,6 +54,23 @@ class HarnessConfig:
             status_refresh_seconds=float(os.environ.get("AVA_STATUS_REFRESH", "2")),
             allow_harness_changes=allow_harness_changes,
         )
+
+    def model_for_role(self, role: str) -> str:
+        role_models = {
+            "ORCHESTRATOR": self.orchestrator_model,
+            "CODER": self.coder_model,
+            "REVIEWER": self.reviewer_model,
+            "REPAIR_CODER": self.repair_coder_model,
+        }
+
+        try:
+            role_model = role_models[role]
+        except KeyError as exc:
+            raise ValueError(
+                f"Unsupported harness role: {role}"
+            ) from exc
+
+        return role_model or self.opencode_model
 
     @property
     def orchestrator_dir(self) -> Path:
