@@ -131,6 +131,47 @@ def test_maintenance_mode_does_not_expand_reviewer_permissions():
         )
 
 
+def test_compact_status_shows_maintenance_mode_when_enabled():
+    state = {
+        "stage": "CODER",
+        "stage_state": "running",
+        "repair_iterations": 0,
+        "result": "RUNNING",
+        "allow_harness_changes": True,
+        "stages": {},
+        "last_output": "Hello",
+    }
+    status = cli._compact_status(state)
+    assert "RESULT=RUNNING | MAINT=ON" in status
+
+
+def test_compact_status_hides_maintenance_mode_when_disabled():
+    state = {
+        "stage": "CODER",
+        "stage_state": "running",
+        "repair_iterations": 0,
+        "result": "RUNNING",
+        "allow_harness_changes": False,
+        "stages": {},
+        "last_output": "Hello",
+    }
+    status = cli._compact_status(state)
+    assert "MAINT=ON" not in status
+
+
+def test_compact_status_hides_maintenance_mode_when_missing():
+    state = {
+        "stage": "CODER",
+        "stage_state": "running",
+        "repair_iterations": 0,
+        "result": "RUNNING",
+        "stages": {},
+        "last_output": "Hello",
+    }
+    status = cli._compact_status(state)
+    assert "MAINT=ON" not in status
+
+
 def test_status_records_maintenance_mode(
     tmp_path: Path,
     monkeypatch,

@@ -118,10 +118,13 @@ def _compact_status(state):
     if len(last_output) > 80:
         last_output = last_output[-80:]
 
+    maintenance = state.get("allow_harness_changes", False)
+    m_part = " | MAINT=ON" if maintenance else ""
+
     return (
         f"CURRENT={stage}:{stage_state} | "
         f"REPAIRS={repair} | "
-        f"RESULT={result} | "
+        f"RESULT={result}{m_part} | "
         f"{' | '.join(stage_parts)}"
         f" | LAST={last_output}"
     )
