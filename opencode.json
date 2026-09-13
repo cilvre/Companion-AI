@@ -16,6 +16,13 @@
             "context": 49152,
             "output": 8192
           }
+        },
+        "qwen/qwen3.8-27b": {
+          "name": "Qwen3.8 27B",
+          "limit": {
+            "context": 49152,
+            "output": 8192
+          }
         }
       }
     }
