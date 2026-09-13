@@ -31,6 +31,34 @@ from harness.backends.opencode import (
 ARTIFACT_HISTORY_LIMIT = 10
 
 
+def reviewer_pass_fallback_text(
+    final_text: str,
+) -> str | None:
+    """Return a canonical PASS review suitable for artifact fallback."""
+    lines = [
+        line.strip()
+        for line in final_text.splitlines()
+        if line.strip()
+    ]
+
+    if len(lines) < 2:
+        return None
+
+    verdict_lines = [
+        line
+        for line in lines
+        if line.startswith("VERDICT:")
+    ]
+
+    if verdict_lines != ["VERDICT: PASS"]:
+        return None
+
+    if lines[-1] != "VERDICT: PASS":
+        return None
+
+    return final_text.rstrip() + "\n"
+
+
 class Harness:
     def __init__(self, config: HarnessConfig):
         self.config = config
@@ -266,6 +294,55 @@ class Harness:
             before_worktree,
             after_worktree,
         )
+
+        review_relative = (
+            self.config.review_path
+            .relative_to(self.config.root)
+            .as_posix()
+        )
+
+        if (
+            role == "REVIEWER"
+            and review_relative not in changed_paths
+            and not result.timed_out
+            and not result.stalled
+            and result.returncode == 0
+        ):
+            fallback_review = reviewer_pass_fallback_text(
+                result.final_text
+            )
+
+            if fallback_review is not None:
+                self.config.review_path.write_text(
+                    fallback_review,
+                    encoding="utf-8",
+                )
+
+                message = (
+                    "[harness] reviewer PASS fallback: "
+                    "promoted final text to "
+                    ".orchestrator/review.md"
+                )
+
+                log_path = (
+                    self.config.logs_dir
+                    / f"{role.lower()}.log"
+                )
+                with log_path.open(
+                    "a",
+                    encoding="utf-8",
+                ) as handle:
+                    handle.write(message + "\n")
+
+                self._heartbeat(message)
+
+                after_worktree = worktree_snapshot(
+                    self.config.root
+                )
+                changed_paths = changed_worktree_paths(
+                    before_worktree,
+                    after_worktree,
+                )
 
         if result.timed_out:
             self.state["stage_state"] = "timed_out"
