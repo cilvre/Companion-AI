@@ -23,6 +23,13 @@
             "context": 49152,
             "output": 16384
           }
+        },
+        "qwen/qwen3-30b-a3b-2507": {
+          "name": "Qwen3 30B A3B Instruct 2507",
+          "limit": {
+            "context": 49152,
+            "output": 8192
+          }
         }
       }
     }
