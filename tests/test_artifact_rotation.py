@@ -189,8 +189,8 @@ def test_history_directory_is_outside_agent_repository(tmp_path):
 
     assert config.history_dir == (
         tmp_path
-        / ".ava-harness-history"
-        / "repo"
+        / ".companion-harness-history"
+        / "companion-ai"
     )
 
 
@@ -228,3 +228,173 @@ def test_legacy_history_is_migrated_outside_repository(tmp_path):
     assert not config.history_dir.is_relative_to(
         config.root.resolve()
     )
+
+
+def test_history_directory_is_stable_across_repository_rename(tmp_path):
+    old_config = HarnessConfig(
+        root=tmp_path / "ava-companion",
+    )
+    new_config = HarnessConfig(
+        root=tmp_path / "companion-ai",
+    )
+
+    expected = (
+        tmp_path
+        / ".companion-harness-history"
+        / "companion-ai"
+    )
+
+    assert old_config.history_dir == expected
+    assert new_config.history_dir == expected
+
+
+def test_ava_external_history_is_migrated(tmp_path):
+    root = tmp_path / "ava-companion"
+    config = HarnessConfig(root=root)
+    config.orchestrator_dir.mkdir(parents=True)
+
+    harness = Harness.__new__(Harness)
+    harness.config = config
+
+    legacy = (
+        tmp_path
+        / ".ava-harness-history"
+        / "ava-companion"
+    )
+    legacy.mkdir(parents=True)
+
+    (legacy / "old_plan.md").write_text(
+        "historical plan",
+        encoding="utf-8",
+    )
+    (legacy / "old_review.md").write_text(
+        "historical review",
+        encoding="utf-8",
+    )
+
+    harness._migrate_legacy_history()
+
+    assert not legacy.exists()
+
+    assert (
+        config.history_dir / "old_plan.md"
+    ).read_text(
+        encoding="utf-8"
+    ) == "historical plan"
+
+    assert (
+        config.history_dir / "old_review.md"
+    ).read_text(
+        encoding="utf-8"
+    ) == "historical review"
+
+
+def test_old_companion_history_key_is_migrated(tmp_path):
+    root = tmp_path / "companion-ai"
+    config = HarnessConfig(root=root)
+    config.orchestrator_dir.mkdir(parents=True)
+
+    harness = Harness.__new__(Harness)
+    harness.config = config
+
+    legacy = (
+        tmp_path
+        / ".companion-harness-history"
+        / "ava-companion"
+    )
+    legacy.mkdir(parents=True)
+
+    (legacy / "old_implementation.md").write_text(
+        "historical implementation",
+        encoding="utf-8",
+    )
+
+    harness._migrate_legacy_history()
+
+    assert not legacy.exists()
+
+    assert (
+        config.history_dir / "old_implementation.md"
+    ).read_text(
+        encoding="utf-8"
+    ) == "historical implementation"
+
+
+def test_history_migration_reuses_identical_existing_artifact(tmp_path):
+    root = tmp_path / "ava-companion"
+    config = HarnessConfig(root=root)
+    config.orchestrator_dir.mkdir(parents=True)
+
+    harness = Harness.__new__(Harness)
+    harness.config = config
+
+    legacy = (
+        tmp_path
+        / ".ava-harness-history"
+        / "ava-companion"
+    )
+    legacy.mkdir(parents=True)
+
+    source = legacy / "same_plan.md"
+    source.write_text(
+        "same historical plan",
+        encoding="utf-8",
+    )
+
+    config.history_dir.mkdir(parents=True)
+    destination = config.history_dir / source.name
+    destination.write_text(
+        "same historical plan",
+        encoding="utf-8",
+    )
+
+    harness._migrate_legacy_history()
+
+    assert not legacy.exists()
+    assert destination.read_text(
+        encoding="utf-8"
+    ) == "same historical plan"
+
+
+def test_history_migration_rejects_conflicting_artifact(tmp_path):
+    root = tmp_path / "ava-companion"
+    config = HarnessConfig(root=root)
+    config.orchestrator_dir.mkdir(parents=True)
+
+    harness = Harness.__new__(Harness)
+    harness.config = config
+
+    legacy = (
+        tmp_path
+        / ".ava-harness-history"
+        / "ava-companion"
+    )
+    legacy.mkdir(parents=True)
+
+    source = legacy / "conflicting_plan.md"
+    source.write_text(
+        "old historical plan",
+        encoding="utf-8",
+    )
+
+    config.history_dir.mkdir(parents=True)
+    destination = config.history_dir / source.name
+    destination.write_text(
+        "different historical plan",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Artifact history migration collision",
+    ):
+        harness._migrate_legacy_history()
+
+    assert source.exists()
+    assert source.read_text(
+        encoding="utf-8"
+    ) == "old historical plan"
+
+    assert destination.read_text(
+        encoding="utf-8"
+    ) == "different historical plan"

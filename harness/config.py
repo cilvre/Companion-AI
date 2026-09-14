@@ -128,12 +128,40 @@ class HarnessConfig:
         resolved_root = self.root.resolve()
         return (
             resolved_root.parent
-            / ".ava-harness-history"
-            / resolved_root.name
+            / ".companion-harness-history"
+            / "companion-ai"
         )
 
     @property
+    def legacy_history_dirs(self) -> tuple[Path, ...]:
+        resolved_root = self.root.resolve()
+
+        candidates = (
+            self.orchestrator_dir / "history",
+            resolved_root.parent
+            / ".ava-harness-history"
+            / "ava-companion",
+            resolved_root.parent
+            / ".ava-harness-history"
+            / resolved_root.name,
+            resolved_root.parent
+            / ".companion-harness-history"
+            / "ava-companion",
+        )
+
+        # Preserve order while removing duplicates and the active destination.
+        unique = []
+        for candidate in candidates:
+            if candidate == self.history_dir:
+                continue
+            if candidate not in unique:
+                unique.append(candidate)
+
+        return tuple(unique)
+
+    @property
     def legacy_history_dir(self) -> Path:
+        """Compatibility alias for the original in-repository history."""
         return self.orchestrator_dir / "history"
 
     @property

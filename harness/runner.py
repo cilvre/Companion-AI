@@ -152,70 +152,80 @@ class Harness:
         self.write_status()
 
     def _migrate_legacy_history(self) -> None:
-        """Move legacy in-repository history outside the agent workspace."""
-        legacy_dir = self.config.legacy_history_dir
+        """Move legacy artifact history into the stable external location."""
+        legacy_dirs = self.config.legacy_history_dirs
 
-        if not legacy_dir.exists():
+        existing_dirs = [
+            path
+            for path in legacy_dirs
+            if path.exists()
+        ]
+
+        if not existing_dirs:
             return
-
-        if not legacy_dir.is_dir():
-            raise RuntimeError(
-                "Legacy artifact history path is not a directory: "
-                f"{legacy_dir}"
-            )
 
         self.config.history_dir.mkdir(
             parents=True,
             exist_ok=True,
         )
 
-        for source in sorted(legacy_dir.iterdir()):
-            if not source.is_file():
+        for legacy_dir in existing_dirs:
+            if not legacy_dir.is_dir():
                 raise RuntimeError(
-                    "Unexpected non-file in legacy artifact history: "
-                    f"{source}"
+                    "Legacy artifact history path is not a directory: "
+                    f"{legacy_dir}"
                 )
 
-            destination = self.config.history_dir / source.name
+            for source in sorted(legacy_dir.iterdir()):
+                if not source.is_file():
+                    raise RuntimeError(
+                        "Unexpected non-file in legacy artifact history: "
+                        f"{source}"
+                    )
 
-            if destination.exists():
-                try:
-                    if (
-                        destination.read_bytes()
-                        != source.read_bytes()
-                    ):
+                destination = (
+                    self.config.history_dir
+                    / source.name
+                )
+
+                if destination.exists():
+                    try:
+                        if (
+                            destination.read_bytes()
+                            != source.read_bytes()
+                        ):
+                            raise RuntimeError(
+                                "Artifact history migration collision for "
+                                f"{source.name}"
+                            )
+                    except OSError as exc:
                         raise RuntimeError(
-                            "Artifact history migration collision for "
-                            f"{source.name}"
-                        )
+                            "Failed to verify artifact history migration "
+                            f"for {source}: {exc}"
+                        ) from exc
+
+                    # Identical destination already exists.
+                    source.unlink()
+                    continue
+
+                try:
+                    shutil.move(
+                        str(source),
+                        str(destination),
+                    )
                 except OSError as exc:
                     raise RuntimeError(
-                        "Failed to verify artifact history migration "
-                        f"for {source}: {exc}"
+                        "Failed to migrate artifact history "
+                        f"{source} to {destination}: {exc}"
                     ) from exc
 
-                # Identical destination already exists.
-                source.unlink()
-                continue
-
             try:
-                shutil.move(
-                    str(source),
-                    str(destination),
-                )
+                legacy_dir.rmdir()
             except OSError as exc:
                 raise RuntimeError(
-                    "Failed to migrate artifact history "
-                    f"{source} to {destination}: {exc}"
+                    "Failed to remove migrated artifact history "
+                    f"directory {legacy_dir}: {exc}"
                 ) from exc
-
-        try:
-            legacy_dir.rmdir()
-        except OSError as exc:
-            raise RuntimeError(
-                "Failed to remove legacy artifact history directory "
-                f"{legacy_dir}: {exc}"
-            ) from exc
 
     def _backup_artifact(self, role: str, timestamp: str) -> None:
         role_to_artifact = {
