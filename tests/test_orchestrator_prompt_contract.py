@@ -18,11 +18,16 @@ def test_orchestrator_planning_precision_contract():
     )
 
     required = (
-        "preserve the task's distinctions, qualifiers, and enumerated cases faithfully",
+        "preserve the task's distinctions, qualifiers, exceptions, and enumerated cases faithfully",
+        "do not replace qualified requirements",
+        "unless the task itself requires an absolute rule",
         "keep actors and subjects precise",
-        "do not substitute invented behavioral examples unless behavioral evaluation is explicitly required",
-        "do not mark acceptance criteria, tests, implementation steps, or behavior as passed, complete, or verified before implementation and verification occur",
-        "prefer stable structural references such as section names, functions, symbols, and nearby text over source line numbers",
+        "do not propose model-generation scenarios",
+        "expected model responses",
+        "behavioral sampling",
+        "do not use checkmarks, pass/fail language",
+        "state what must be verified instead",
+        "never use source line numbers in plan.md",
     )
 
     for source in sources:

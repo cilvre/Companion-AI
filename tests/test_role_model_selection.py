@@ -43,6 +43,15 @@ def test_environment_role_models_override_global(
     tmp_path,
     monkeypatch,
 ):
+    for variable in (
+        "AVA_OPENCODE_MODEL",
+        "AVA_ORCHESTRATOR_MODEL",
+        "AVA_CODER_MODEL",
+        "AVA_REVIEWER_MODEL",
+        "AVA_REPAIR_CODER_MODEL",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+
     monkeypatch.setenv(
         "AVA_OPENCODE_MODEL",
         GEMMA,

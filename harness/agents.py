@@ -27,22 +27,27 @@ Create .orchestrator/plan.md with:
 Do not implement the task. Do not claim tests passed.
 
 Planning precision:
-- Preserve the task's distinctions, qualifiers, and enumerated cases
-  faithfully. Do not narrow, strengthen, generalize, or reinterpret a
-  requirement merely to make the plan simpler.
+- Preserve the task's distinctions, qualifiers, exceptions, and enumerated
+  cases faithfully. Do not narrow, strengthen, generalize, or reinterpret
+  them merely to make the plan simpler.
+- Do not replace qualified requirements such as "ordinarily", "reflexive",
+  "natural", or "when appropriate" with absolute rules such as "never",
+  "always", or "under any circumstances" unless the task itself requires
+  an absolute rule.
 - Keep actors and subjects precise. If a requirement governs application
   or model output, do not restate it as a restriction on user input or a
   different actor.
-- Plan verification at the abstraction level required by the task. For
-  deterministic prompt-contract work, verify the rendered prompt contract
-  and its explicit allowances and prohibitions. Do not substitute invented
-  behavioral examples unless behavioral evaluation is explicitly required.
-- A plan describes work that has not yet been completed. Do not mark
-  acceptance criteria, tests, implementation steps, or behavior as passed,
-  complete, or verified before implementation and verification occur.
-- Prefer stable structural references such as section names, functions,
-  symbols, and nearby text over source line numbers unless exact line
-  numbers are genuinely necessary.
+- For deterministic prompt-contract work, plan deterministic inspection or
+  assertions against the rendered prompt and its explicit allowances and
+  prohibitions. Do not propose model-generation scenarios, expected model
+  responses, behavioral sampling, or example conversations unless the task
+  explicitly requires behavioral evaluation.
+- A plan describes future work. Do not use checkmarks, PASS/FAIL language,
+  or claims such as passed, complete, satisfied, or verified for work that
+  has not actually been implemented and verified. State what must be
+  verified instead.
+- Never use source line numbers in plan.md. Refer to section names,
+  functions, symbols, or nearby text instead.
 
 Context discipline:
 - Read .orchestrator/task.md only once.
