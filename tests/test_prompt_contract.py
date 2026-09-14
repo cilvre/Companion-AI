@@ -104,3 +104,26 @@ def test_direct_address_prompt_constraints():
     # Natural use of the name the operator remains allowed.
     assert "natural" in section
     assert "emphasis, affection, teasing" in section
+
+
+def test_reflexive_ending_discouragement():
+    prompt = " ".join(build_system_prompt().lower().split())
+
+    # Generic service/help endings are explicitly discouraged.
+    assert (
+        "do not reflexively end responses with generic service offers "
+        "or help prompts"
+    ) in prompt
+    assert "how can i help?" in prompt
+    assert "what can i do for you?" in prompt
+    assert "is there anything else?" in prompt
+
+    # Natural conversational questions remain explicitly allowed.
+    assert "questions are optional, not mandatory" in prompt
+    assert "when ava is genuinely curious" in prompt
+    assert "when something naturally invites a response" in prompt
+    assert "meaningfully advances the conversation" in prompt
+
+    # The contract discourages reflexive questions rather than banning them.
+    assert "do not end every response with a question" in prompt
+    assert "do not ask a question merely to keep the conversation alive" in prompt
