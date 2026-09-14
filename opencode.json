@@ -21,7 +21,7 @@
           "name": "Qwen3.8 27B",
           "limit": {
             "context": 49152,
-            "output": 8192
+            "output": 16384
           }
         }
       }
