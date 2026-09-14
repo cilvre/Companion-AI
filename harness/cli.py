@@ -174,7 +174,7 @@ def shutil_terminal_width():
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run the Ava H0 agent harness"
+        description="Run the Companion AI H0 agent harness"
     )
 
     parser.add_argument(
@@ -211,7 +211,7 @@ def main() -> int:
 
     if not args.watch:
         print(
-            "=== Ava Harness H0 ==="
+            "=== Companion AI Harness H0 ==="
         )
 
         print(

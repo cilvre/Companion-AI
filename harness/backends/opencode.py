@@ -662,7 +662,7 @@ def build_opencode_command(
         "json",
         "--auto",
         "--title",
-        f"ava-harness-{agent}",
+        f"companion-harness-{agent}",
         "--dir",
         str(root),
         prompt,

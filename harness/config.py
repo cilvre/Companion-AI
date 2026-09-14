@@ -3,6 +3,18 @@ from pathlib import Path
 import os
 
 
+def _env(
+    name: str,
+    legacy_name: str,
+    default: str | None = None,
+) -> str | None:
+    """Read a Companion AI setting with Ava-era compatibility."""
+    return os.environ.get(
+        name,
+        os.environ.get(legacy_name, default),
+    )
+
+
 @dataclass(frozen=True)
 class HarnessConfig:
     root: Path
@@ -28,30 +40,65 @@ class HarnessConfig:
         root = Path(root or os.getcwd()).resolve()
         return cls(
             root=root,
-            opencode_command=os.environ.get(
-                "AVA_OPENCODE_COMMAND", "opencode"
+            opencode_command=_env(
+                "COMPANION_OPENCODE_COMMAND",
+                "AVA_OPENCODE_COMMAND",
+                "opencode",
             ),
-            opencode_model=os.environ.get(
+            opencode_model=_env(
+                "COMPANION_OPENCODE_MODEL",
                 "AVA_OPENCODE_MODEL",
                 "lmstudio/google/gemma-4-31b-qat",
             ),
-            orchestrator_model=os.environ.get(
-                "AVA_ORCHESTRATOR_MODEL"
+            orchestrator_model=_env(
+                "COMPANION_ORCHESTRATOR_MODEL",
+                "AVA_ORCHESTRATOR_MODEL",
             ),
-            coder_model=os.environ.get(
-                "AVA_CODER_MODEL"
+            coder_model=_env(
+                "COMPANION_CODER_MODEL",
+                "AVA_CODER_MODEL",
             ),
-            reviewer_model=os.environ.get(
-                "AVA_REVIEWER_MODEL"
+            reviewer_model=_env(
+                "COMPANION_REVIEWER_MODEL",
+                "AVA_REVIEWER_MODEL",
             ),
-            repair_coder_model=os.environ.get(
-                "AVA_REPAIR_CODER_MODEL"
+            repair_coder_model=_env(
+                "COMPANION_REPAIR_CODER_MODEL",
+                "AVA_REPAIR_CODER_MODEL",
             ),
-            test_command=os.environ.get("AVA_TEST_COMMAND", "PYTHONPATH=. pytest tests/"),
-            max_repair_iterations=int(os.environ.get("AVA_MAX_REPAIR_ITERATIONS", "2")),
-            stage_timeout_seconds=int(os.environ.get("AVA_STAGE_TIMEOUT", "7200")),
-            stall_timeout_seconds=int(os.environ.get("AVA_STALL_TIMEOUT", "300")),
-            status_refresh_seconds=float(os.environ.get("AVA_STATUS_REFRESH", "2")),
+            test_command=_env(
+                "COMPANION_TEST_COMMAND",
+                "AVA_TEST_COMMAND",
+                "PYTHONPATH=. pytest tests/",
+            ),
+            max_repair_iterations=int(
+                _env(
+                    "COMPANION_MAX_REPAIR_ITERATIONS",
+                    "AVA_MAX_REPAIR_ITERATIONS",
+                    "2",
+                )
+            ),
+            stage_timeout_seconds=int(
+                _env(
+                    "COMPANION_STAGE_TIMEOUT",
+                    "AVA_STAGE_TIMEOUT",
+                    "7200",
+                )
+            ),
+            stall_timeout_seconds=int(
+                _env(
+                    "COMPANION_STALL_TIMEOUT",
+                    "AVA_STALL_TIMEOUT",
+                    "300",
+                )
+            ),
+            status_refresh_seconds=float(
+                _env(
+                    "COMPANION_STATUS_REFRESH",
+                    "AVA_STATUS_REFRESH",
+                    "2",
+                )
+            ),
             allow_harness_changes=allow_harness_changes,
         )
 

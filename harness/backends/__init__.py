@@ -1,1 +1,1 @@
-"""Agent execution backends for the Ava coding harness."""
+"""Agent execution backends for the Companion AI coding harness."""

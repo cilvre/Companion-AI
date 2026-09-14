@@ -1,1 +1,1 @@
-"""Deterministic H0 agent harness for the Ava repository."""
+"""Deterministic H0 agent harness for the Companion AI repository."""

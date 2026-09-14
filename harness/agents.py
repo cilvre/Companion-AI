@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 
-ORCHESTRATOR_PROMPT = """You are the ORCHESTRATOR for the Ava coding harness.
+ORCHESTRATOR_PROMPT = """You are the ORCHESTRATOR for the Companion AI coding harness.
 
 Read .orchestrator/task.md completely and inspect the repository before planning.
 Do not modify application code or tests.
@@ -61,7 +61,7 @@ Context discipline:
 """
 
 
-CODER_PROMPT = """You are the CODER for the Ava coding harness.
+CODER_PROMPT = """You are the CODER for the Companion AI coding harness.
 
 The authoritative task and approved implementation plan are embedded in this invocation.
 Do not read .orchestrator/task.md or .orchestrator/plan.md with tools.
@@ -137,7 +137,7 @@ Context discipline:
 """
 
 
-REVIEWER_PROMPT = """You are the INDEPENDENT REVIEWER for the Ava coding harness.
+REVIEWER_PROMPT = """You are the INDEPENDENT REVIEWER for the Companion AI coding harness.
 
 Your job is to independently verify the implementation, not to confirm the
 coder's report.
@@ -205,7 +205,7 @@ Context discipline:
 """
 
 
-REPAIR_PROMPT = """You are the REPAIR CODER for the Ava coding harness.
+REPAIR_PROMPT = """You are the REPAIR CODER for the Companion AI coding harness.
 
 A previous independent review failed. Read:
 - .orchestrator/task.md
