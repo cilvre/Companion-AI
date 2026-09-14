@@ -579,9 +579,10 @@ class TestHarnessAgentExecution(unittest.TestCase):
 class TestHarnessBackups(unittest.TestCase):
     def test_backup_created_before_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             plan = orch / "plan.md"
             plan.write_text("initial plan", encoding="utf-8")
 
@@ -606,9 +607,10 @@ class TestHarnessBackups(unittest.TestCase):
 
     def test_first_run_no_backup(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             # plan.md does NOT exist
 
             config = HarnessConfig(root=root)
@@ -632,9 +634,10 @@ class TestHarnessBackups(unittest.TestCase):
 
     def test_rolling_retention_limit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             plan = orch / "plan.md"
             plan.write_text("initial plan", encoding="utf-8")
 
@@ -660,9 +663,10 @@ class TestHarnessBackups(unittest.TestCase):
 
     def test_backup_failure_prevents_execution(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             plan = orch / "plan.md"
             plan.write_text("original content", encoding="utf-8")
 
@@ -685,9 +689,10 @@ class TestHarnessBackups(unittest.TestCase):
         canonical artifact if it wasn't actually modified.
         """
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             plan = orch / "plan.md"
             plan.write_text("initial plan", encoding="utf-8")
 
@@ -715,9 +720,10 @@ class TestHarnessBackups(unittest.TestCase):
         Ensure that the normal validation logic still applies.
         """
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            base = Path(directory)
+            root = base / "repo"
             orch = root / ".orchestrator"
-            orch.mkdir()
+            orch.mkdir(parents=True)
             plan = orch / "plan.md"
             plan.write_text("plan", encoding="utf-8")
             impl = orch / "implementation.md"

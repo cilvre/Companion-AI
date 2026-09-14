@@ -151,6 +151,72 @@ class Harness:
         self.state["last_output"] = line[-1000:]
         self.write_status()
 
+    def _migrate_legacy_history(self) -> None:
+        """Move legacy in-repository history outside the agent workspace."""
+        legacy_dir = self.config.legacy_history_dir
+
+        if not legacy_dir.exists():
+            return
+
+        if not legacy_dir.is_dir():
+            raise RuntimeError(
+                "Legacy artifact history path is not a directory: "
+                f"{legacy_dir}"
+            )
+
+        self.config.history_dir.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        for source in sorted(legacy_dir.iterdir()):
+            if not source.is_file():
+                raise RuntimeError(
+                    "Unexpected non-file in legacy artifact history: "
+                    f"{source}"
+                )
+
+            destination = self.config.history_dir / source.name
+
+            if destination.exists():
+                try:
+                    if (
+                        destination.read_bytes()
+                        != source.read_bytes()
+                    ):
+                        raise RuntimeError(
+                            "Artifact history migration collision for "
+                            f"{source.name}"
+                        )
+                except OSError as exc:
+                    raise RuntimeError(
+                        "Failed to verify artifact history migration "
+                        f"for {source}: {exc}"
+                    ) from exc
+
+                # Identical destination already exists.
+                source.unlink()
+                continue
+
+            try:
+                shutil.move(
+                    str(source),
+                    str(destination),
+                )
+            except OSError as exc:
+                raise RuntimeError(
+                    "Failed to migrate artifact history "
+                    f"{source} to {destination}: {exc}"
+                ) from exc
+
+        try:
+            legacy_dir.rmdir()
+        except OSError as exc:
+            raise RuntimeError(
+                "Failed to remove legacy artifact history directory "
+                f"{legacy_dir}: {exc}"
+            ) from exc
+
     def _backup_artifact(self, role: str, timestamp: str) -> None:
         role_to_artifact = {
             "ORCHESTRATOR": self.config.plan_path,
@@ -200,6 +266,8 @@ class Harness:
         artifact is removed. task.md is intentionally not rotated because it
         is the authoritative input for the new run.
         """
+        self._migrate_legacy_history()
+
         artifacts = (
             ("ORCHESTRATOR", self.config.plan_path),
             ("CODER", self.config.implementation_path),

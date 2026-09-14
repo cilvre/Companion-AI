@@ -12,7 +12,8 @@ SANITIZED = TIMESTAMP.replace(":", "-")
 
 
 def make_harness(tmp_path):
-    config = HarnessConfig(root=tmp_path)
+    root = tmp_path / "repo"
+    config = HarnessConfig(root=root)
     config.orchestrator_dir.mkdir(parents=True)
 
     harness = Harness.__new__(Harness)
@@ -177,3 +178,53 @@ def test_corrupt_backup_prevents_live_artifact_removal(tmp_path):
     assert config.plan_path.read_text(
         encoding="utf-8"
     ) == "old plan"
+
+
+def test_history_directory_is_outside_agent_repository(tmp_path):
+    harness, config = make_harness(tmp_path)
+
+    assert not config.history_dir.is_relative_to(
+        config.root.resolve()
+    )
+
+    assert config.history_dir == (
+        tmp_path
+        / ".ava-harness-history"
+        / "repo"
+    )
+
+
+def test_legacy_history_is_migrated_outside_repository(tmp_path):
+    harness, config = make_harness(tmp_path)
+
+    legacy = config.legacy_history_dir
+    legacy.mkdir(parents=True)
+
+    (legacy / "old_plan.md").write_text(
+        "historical plan",
+        encoding="utf-8",
+    )
+    (legacy / "old_review.md").write_text(
+        "historical review",
+        encoding="utf-8",
+    )
+
+    harness._migrate_legacy_history()
+
+    assert not legacy.exists()
+
+    assert (
+        config.history_dir / "old_plan.md"
+    ).read_text(
+        encoding="utf-8"
+    ) == "historical plan"
+
+    assert (
+        config.history_dir / "old_review.md"
+    ).read_text(
+        encoding="utf-8"
+    ) == "historical review"
+
+    assert not config.history_dir.is_relative_to(
+        config.root.resolve()
+    )

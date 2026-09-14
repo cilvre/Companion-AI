@@ -78,6 +78,15 @@ class HarnessConfig:
 
     @property
     def history_dir(self) -> Path:
+        resolved_root = self.root.resolve()
+        return (
+            resolved_root.parent
+            / ".ava-harness-history"
+            / resolved_root.name
+        )
+
+    @property
+    def legacy_history_dir(self) -> Path:
         return self.orchestrator_dir / "history"
 
     @property
