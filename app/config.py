@@ -1,4 +1,11 @@
-import os
+from app.companion import load_active_companion
+from app.paths import runtime_data_dir
+
+
+ACTIVE_COMPANION = load_active_companion()
+
+COMPANION_ID = ACTIVE_COMPANION.id
+COMPANION_DISPLAY_NAME = ACTIVE_COMPANION.display_name
 
 
 # ============================================================
@@ -14,16 +21,14 @@ LM_MODEL = "hermes-3-llama-3.1-8b"
 # ============================================================
 
 TTS_URL = "http://127.0.0.1:7851/api/tts-generate"
-VOICE = "Ava.wav"
+VOICE = ACTIVE_COMPANION.voice_name
 
 
 # ============================================================
 # Microphone input
 # ============================================================
 
-MIC_FILE = os.path.expanduser(
-    "~/ava-companion/mic_input.wav"
-)
+MIC_FILE = runtime_data_dir() / "mic_input.wav"
 
 CAPTURE_RATE = 48000
 CHANNELS = 1
@@ -70,6 +75,4 @@ MAX_HISTORY_MESSAGES = 6
 # Persistent memory
 # ============================================================
 
-MEMORY_DB = os.path.expanduser(
-    "~/ava-companion/ava_memory.db"
-)
+MEMORY_DB = ACTIVE_COMPANION.memory_db_path

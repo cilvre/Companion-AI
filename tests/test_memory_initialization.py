@@ -59,3 +59,22 @@ def test_reinitialization_preserves_database_authority(tmp_path):
 
         assert get_ava_memories() == before_ava
         assert get_shared_memories() == before_shared
+
+
+def test_initialization_creates_companion_data_directory(tmp_path):
+    db = (
+        tmp_path
+        / "companions"
+        / "rowan"
+        / "memory.db"
+    )
+
+    assert not db.parent.exists()
+
+    with patch(
+        "app.memory.MEMORY_DB",
+        db,
+    ):
+        init_memory()
+
+    assert db.is_file()

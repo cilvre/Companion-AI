@@ -1,7 +1,14 @@
 import sqlite3
+from pathlib import Path
 
 
 def init_memory(memory_db):
+    memory_db = Path(memory_db).expanduser()
+    memory_db.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 

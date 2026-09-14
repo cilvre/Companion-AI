@@ -1,7 +1,11 @@
 import os
 import requests
 
-from app.config import TTS_URL, VOICE
+from app.config import (
+    COMPANION_ID,
+    TTS_URL,
+    VOICE,
+)
 
 
 def generate_voice(text):
