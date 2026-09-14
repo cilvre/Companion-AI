@@ -22,6 +22,7 @@ from app.config import (
     SPEECH_PAD_MS,
     PRE_ROLL_SECONDS,
     MAX_RECORD_SECONDS,
+    COMPANION_DISPLAY_NAME,
 )
 
 from app.audio import (
@@ -96,16 +97,16 @@ def transcribe():
 
 
 # ============================================================
-# Ava voice output
+# Companion voice output
 # ============================================================
 
-def speak_ava(text):
+def speak_companion(text):
 
     if not text or not text.strip():
         print("TTS skipped: empty response.")
         return
 
-    print("\nGenerating Ava's voice...")
+    print(f"\nGenerating {COMPANION_DISPLAY_NAME}'s voice...")
 
     host_output = generate_voice(text)
 
@@ -126,7 +127,7 @@ def record_microphone(vad):
     print()
     print("Automatic voice detection mode")
     print("Speak normally.")
-    print("Ava will respond automatically.")
+    print(f"{COMPANION_DISPLAY_NAME} will respond automatically.")
     print("Press Ctrl+C to quit.")
     print()
 

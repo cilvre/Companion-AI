@@ -1,3 +1,4 @@
+from app.config import COMPANION_DISPLAY_NAME
 from app.memory import (
     init_memory,
     extract_memories,
@@ -7,14 +8,15 @@ from app.memory import (
 from app.voice import (
     vad,
     transcribe,
-    speak_ava,
+    speak_companion,
     record_microphone,
 )
 
 from app.conversation import (
-    ask_ava,
+    ask_companion,
     process_conversation_command,
 )
+
 
 def main():
 
@@ -24,7 +26,7 @@ def main():
         "\n======================================"
     )
     print(
-        "        Ava Companion"
+        f"        {COMPANION_DISPLAY_NAME} Companion"
     )
     print(
         "======================================"
@@ -56,35 +58,46 @@ def main():
             # ------------------------------------------------
 
             if process_memory_command(user_text):
-                print("Ava: Okay. I'll forget that.")
+                print(
+                    f"{COMPANION_DISPLAY_NAME}: "
+                    "Okay. I'll forget that."
+                )
                 print()
                 continue
 
-            conversation_command = process_conversation_command(user_text)
+            conversation_command = process_conversation_command(
+                user_text
+            )
 
             if conversation_command == "one_sentence_mode_enabled":
-                print("Ava: One sentence mode enabled.")
+                print(
+                    f"{COMPANION_DISPLAY_NAME}: "
+                    "One sentence mode enabled."
+                )
                 print()
                 continue
 
             if conversation_command == "one_sentence_mode_disabled":
-                print("Ava: Normal mode enabled.")
+                print(
+                    f"{COMPANION_DISPLAY_NAME}: "
+                    "Normal mode enabled."
+                )
                 print()
                 continue
 
             # ------------------------------------------------
-            # Ask Ava.
+            # Ask companion.
             # ------------------------------------------------
 
-            answer = ask_ava(
+            answer = ask_companion(
                 user_text
             )
 
             if not answer:
 
                 print(
-                    "Ava did not return a response. "
-                    "Continuing to listen..."
+                    f"{COMPANION_DISPLAY_NAME} did not return "
+                    "a response. Continuing to listen..."
                 )
 
                 continue
@@ -93,25 +106,28 @@ def main():
             # Extract persistent memories.
             #
             # User memories are saved directly.
-            # Ava/Shared candidates are saved as PENDING.
-            # This occurs after Ava responds so the extraction
-            # process does not interfere with her normal response.
+            # Companion/shared candidates are saved as PENDING.
+            # This occurs after the companion responds so memory
+            # extraction does not interfere with the response.
             # ------------------------------------------------
 
-            from app.memory import extract_user_memories, extract_memories
+            from app.memory import (
+                extract_user_memories,
+                extract_memories,
+            )
+
             extract_user_memories(user_text)
             extract_memories(user_text, answer)
 
-
             print(
-                f"\nAva: {answer}"
+                f"\n{COMPANION_DISPLAY_NAME}: {answer}"
             )
 
             # ------------------------------------------------
             # Speak response through AllTalk.
             # ------------------------------------------------
 
-            speak_ava(
+            speak_companion(
                 answer
             )
 

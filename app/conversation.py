@@ -48,10 +48,10 @@ def trim_conversation_history(history, max_messages):
 
 
 # ============================================================
-# Ava conversation
+# Companion conversation
 # ============================================================
 
-def ask_ava(user_text):
+def ask_companion(user_text):
 
     global conversation_history
 
