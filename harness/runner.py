@@ -190,6 +190,97 @@ class Harness:
                     f"Failed to prune old backup {old_backup}: {exc}"
                 ) from exc
 
+    def _rotate_previous_role_artifacts(
+        self,
+        timestamp: str,
+    ) -> None:
+        """Back up and clear stale role artifacts before a new run.
+
+        All existing artifacts are backed up and verified before any live
+        artifact is removed. task.md is intentionally not rotated because it
+        is the authoritative input for the new run.
+        """
+        artifacts = (
+            ("ORCHESTRATOR", self.config.plan_path),
+            ("CODER", self.config.implementation_path),
+            ("REVIEWER", self.config.review_path),
+        )
+
+        existing = [
+            (role, artifact_path)
+            for role, artifact_path in artifacts
+            if artifact_path.exists()
+        ]
+
+        if not existing:
+            return
+
+        sanitized_ts = timestamp.replace(":", "-")
+        verified_backups = []
+
+        # Back up and verify every artifact before deleting any live copy.
+        for role, artifact_path in existing:
+            self._backup_artifact(role, timestamp)
+
+            backup_path = (
+                self.config.history_dir
+                / f"{sanitized_ts}_{artifact_path.name}"
+            )
+
+            try:
+                if not backup_path.is_file():
+                    raise RuntimeError(
+                        "Artifact backup was not created: "
+                        f"{backup_path}"
+                    )
+
+                if (
+                    backup_path.read_bytes()
+                    != artifact_path.read_bytes()
+                ):
+                    raise RuntimeError(
+                        "Artifact backup verification failed for "
+                        f"{artifact_path}"
+                    )
+            except OSError as exc:
+                raise RuntimeError(
+                    "Failed to verify artifact backup for "
+                    f"{artifact_path}: {exc}"
+                ) from exc
+
+            verified_backups.append(
+                (artifact_path, backup_path)
+            )
+
+        # At this point every existing live artifact has a verified backup.
+        # Remove the stale live copies so agents cannot consume artifacts
+        # left by a previous run.
+        removed = []
+
+        try:
+            for artifact_path, backup_path in verified_backups:
+                artifact_path.unlink()
+                removed.append(
+                    (artifact_path, backup_path)
+                )
+        except OSError as exc:
+            # Best-effort rollback of any live artifacts already removed.
+            # Verified history copies remain authoritative even if rollback
+            # itself encounters an error.
+            for artifact_path, backup_path in removed:
+                try:
+                    shutil.copy2(
+                        backup_path,
+                        artifact_path,
+                    )
+                except OSError:
+                    pass
+
+            raise RuntimeError(
+                "Failed to clear stale role artifact "
+                f"{artifact_path}: {exc}"
+            ) from exc
+
     def _mark_stage_failed(self, stage: str) -> None:
 
         if stage in self.state["stages"]:
@@ -224,7 +315,11 @@ class Harness:
         protected: list[Path],
     ) -> None:
         started = self._now()
-        self._backup_artifact(role, started)
+
+        if role == "ORCHESTRATOR":
+            self._rotate_previous_role_artifacts(started)
+        else:
+            self._backup_artifact(role, started)
 
         self.state["stage"] = role
 
