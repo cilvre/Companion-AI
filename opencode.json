@@ -30,6 +30,13 @@
             "context": 49152,
             "output": 8192
           }
+        },
+        "mistralai/devstral-small-2-2512": {
+          "name": "Devstral Small 2 2512",
+          "limit": {
+            "context": 49152,
+            "output": 8192
+          }
         }
       }
     }
