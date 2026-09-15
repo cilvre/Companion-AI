@@ -8,7 +8,7 @@ import argparse
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Ava Memory Management Tool"
+        description="Companion Memory Management Tool"
     )
     parser.add_argument(
         "--list", action="store_true", help="List pending memory proposals and exit"
@@ -27,7 +27,7 @@ def main():
         return
 
     print("\n======================================")
-    print("    Ava Memory Management Tool")
+    print("    Companion Memory Management Tool")
     print("======================================\n")
 
     while True:

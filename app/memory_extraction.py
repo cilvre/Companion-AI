@@ -6,9 +6,10 @@ import requests
 
 def extract_user_memories(
     user_text,
+    companion_display_name,
     lm_studio_url,
     lm_model,
-    save_memory,
+    save_user_memory,
     post,
 ):
     """
@@ -17,7 +18,7 @@ def extract_user_memories(
     These are saved directly to USER MEMORY (user_memories table).
 
     The extractor must reject:
-    - information about Ava
+    - information about the companion
     - questions
     - guesses
     - implications
@@ -39,7 +40,7 @@ Each item must have:
 }}
 
 CRITICAL REJECTION RULES:
-1. REJECT: any information about Ava.
+1. REJECT: any information about {companion_display_name}.
 2. REJECT: any questions.
 3. REJECT: any guesses or implications.
 4. REJECT: temporary moods ("I'm feeling sad today").
@@ -116,7 +117,7 @@ USER MESSAGE:
             if not category or not key or not value:
                 continue
 
-            save_memory(category, key, value)
+            save_user_memory(category, key, value)
 
     except requests.RequestException as exc:
         print(
@@ -130,23 +131,24 @@ USER MESSAGE:
 
 def extract_memories(
     user_text,
-    ava_response,
+    companion_response,
+    companion_display_name,
     memory_db,
     lm_studio_url,
     lm_model,
-    save_ava_memory,
+    save_companion_memory,
     save_shared_memory,
     post,
 ):
     """
-    Extract potential permanent facts about Ava's identity or events
-    that actually occurred between Ava and the user.
+    Extract potential permanent facts about the companion's identity or
+    events that actually occurred between the companion and the user.
 
     These are saved as PENDING and require explicit approval.
     """
 
     prompt = f"""
-You extract potential permanent facts about Ava's identity or events that actually occurred between Ava and the user.
+You extract potential permanent facts about {companion_display_name}'s identity or events that actually occurred between {companion_display_name} and the user.
 
 Return ONLY a JSON array.
 
@@ -161,9 +163,9 @@ CRITICAL GROUNDING RULES:
 1. REJECT: any future plans ("We should...", "I want to...").
 2. REJECT: any hypotheticals ("What if we...", "Imagine if...").
 3. REJECT: any imagined events, roleplay, jokes, or conversational improvisation.
-4. REJECT: any statement where Ava says "I think I might" or "Maybe we could".
-5. REJECT: any self-claimed facts about Ava that appear as conversational improvisation (e.g., Ava saying "I love hiking" during a chat does NOT make it a permanent fact).
-6. REJECT: any shared experiences that are not grounded in actual evidence (e.g., Ava saying "Remember when we went hiking?" when no such event is established).
+4. REJECT: any statement where {companion_display_name} says "I think I might" or "Maybe we could".
+5. REJECT: any self-claimed facts about {companion_display_name} that appear as conversational improvisation (e.g., {companion_display_name} saying "I love hiking" during a chat does NOT make it a permanent fact).
+6. REJECT: any shared experiences that are not grounded in actual evidence (e.g., {companion_display_name} saying "Remember when we went hiking?" when no such event is established).
 7. ONLY extract facts that are presented as established, completed, or inherent traits.
 8. Shared experiences must be completed events that actually happened.
 
@@ -172,8 +174,8 @@ If there is nothing appropriate, return [].
 USER MESSAGE:
 {user_text}
 
-AVA RESPONSE:
-{ava_response}
+COMPANION RESPONSE:
+{companion_response}
 """
 
     payload = {
@@ -278,7 +280,7 @@ AVA RESPONSE:
                 continue
 
             # Conflict/Update or New Proposal:
-            # Ava canon -> PENDING Ava memory.
+            # Companion canon -> PENDING companion memory.
             # Shared event/project -> PENDING shared memory.
             if category in (
                 "identity",
@@ -288,7 +290,7 @@ AVA RESPONSE:
                 "quirk",
                 "trait",
             ):
-                save_ava_memory(
+                save_companion_memory(
                     category,
                     key,
                     value,

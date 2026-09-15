@@ -1,17 +1,17 @@
 from app.memory import (
     get_shared_memories,
-    format_memories,
-    format_ava_memories,
+    format_user_memories,
+    format_companion_memories,
     format_shared_history,
-    format_historical_ava_memories,
+    format_historical_companion_memories,
     format_pending_memories,
 )
 
 def build_system_prompt(one_sentence_mode=False):
     shared_memory = get_shared_memories()
-    user_memory = format_memories()
-    ava_memory = format_ava_memories()
-    ava_historical = format_historical_ava_memories()
+    user_memory = format_user_memories()
+    ava_memory = format_companion_memories()
+    ava_historical = format_historical_companion_memories()
     ava_pending = format_pending_memories()
     shared_history = format_shared_history()
 

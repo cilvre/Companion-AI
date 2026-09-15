@@ -16,7 +16,7 @@ def approve_memory(
     proposal identity exists in more than one pending record, approval
     fails rather than guessing which table the caller intended.
 
-    source may be "ava" or "shared".
+    source may be "companion" or "shared".
     memory_id may identify one exact pending record.
     """
     conn = sqlite3.connect(memory_db)
@@ -36,7 +36,7 @@ def approve_memory(
         (category, key, value),
     )
     candidates.extend(
-        ("ava", row[0])
+        ("companion", row[0])
         for row in cur.fetchall()
     )
 
@@ -57,7 +57,7 @@ def approve_memory(
     )
 
     if source is not None:
-        if source not in ("ava", "shared"):
+        if source not in ("companion", "shared"):
             conn.close()
             return False
 
@@ -84,8 +84,8 @@ def approve_memory(
 
     resolved_source, resolved_id = candidates[0]
 
-    if resolved_source == "ava":
-        # Ava canon preserves previous approved values as history.
+    if resolved_source == "companion":
+        # Companion canon preserves previous approved values as history.
         cur.execute(
             """
             UPDATE companion_memories
@@ -164,7 +164,7 @@ def reject_memory(
         (category, key, value),
     )
     candidates.extend(
-        ("ava", row[0])
+        ("companion", row[0])
         for row in cur.fetchall()
     )
 
@@ -185,7 +185,7 @@ def reject_memory(
     )
 
     if source is not None:
-        if source not in ("ava", "shared"):
+        if source not in ("companion", "shared"):
             conn.close()
             return False
 
@@ -214,7 +214,7 @@ def reject_memory(
 
     table = (
         "companion_memories"
-        if resolved_source == "ava"
+        if resolved_source == "companion"
         else "shared_memories"
     )
 

@@ -23,14 +23,14 @@ def test_help_flag():
     # Test --help
     result = run_manage_memory(["--help"])
     assert result.returncode == 0
-    assert "Ava Memory Management Tool" in result.stdout
+    assert "Companion Memory Management Tool" in result.stdout
     assert "show this help message and exit" in result.stdout
 
 def test_short_help_flag():
     # Test -h
     result = run_manage_memory(["-h"])
     assert result.returncode == 0
-    assert "Ava Memory Management Tool" in result.stdout
+    assert "Companion Memory Management Tool" in result.stdout
     assert "show this help message and exit" in result.stdout
 
 def test_invalid_argument():
@@ -73,7 +73,7 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
     stdout, stderr = process.communicate(input="q\n")
 
     assert process.returncode == 0
-    assert "Ava Memory Management Tool" in stdout
+    assert "Companion Memory Management Tool" in stdout
     # Depending on whether there are pending memories, it will print either
     # "No pending memory proposals found." or the list of proposals.
     # Both are acceptable as they indicate it entered the loop.
@@ -90,7 +90,7 @@ def test_list_empty():
 
 def test_list_with_records():
     records = [
-        ("ava", "1", "background", "home", "near the coast"),
+        ("companion", "1", "background", "home", "near the coast"),
         ("shared", "2", "preference", "color", "blue"),
     ]
     with patch("sys.argv", ["manage_memory.py", "--list"]):

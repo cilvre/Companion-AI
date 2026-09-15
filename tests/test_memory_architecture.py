@@ -5,11 +5,11 @@ import sqlite3
 import json
 from app.memory import (
     init_memory,
-    save_ava_memory,
+    save_companion_memory,
     approve_memory,
     reject_memory,
-    get_ava_memories,
-    get_historical_ava_memories,
+    get_companion_memories,
+    get_historical_companion_memories,
     get_pending_memories,
     extract_memories,
     MEMORY_DB
@@ -44,35 +44,35 @@ class TestMemoryArchitecture(unittest.TestCase):
 
         with patch('app.memory.MEMORY_DB', self.test_db):
             # 1. Start as PENDING
-            save_ava_memory(category, key, val1, status='PENDING')
+            save_companion_memory(category, key, val1, status='PENDING')
             pending = get_pending_memories()
             self.assertTrue(any(v == val1 for c, k, v in pending))
 
             # 2. Approve the first memory
             approve_memory(category, key, val1)
-            approved = get_ava_memories()
+            approved = get_companion_memories()
             self.assertTrue(any(v == val1 for c, k, v in approved))
 
             pending = get_pending_memories()
             self.assertFalse(any(v == val1 for c, k, v in pending))
 
             # 3. Propose a new value (PENDING)
-            save_ava_memory(category, key, val2, status='PENDING')
+            save_companion_memory(category, key, val2, status='PENDING')
             pending = get_pending_memories()
             self.assertTrue(any(v == val2 for c, k, v in pending))
 
             # Ensure the first is still the current approved one
-            approved = get_ava_memories()
+            approved = get_companion_memories()
             self.assertTrue(any(v == val1 for c, k, v in approved))
 
             # 4. Approve the second memory (should supersede first)
             approve_memory(category, key, val2)
-            approved = get_ava_memories()
+            approved = get_companion_memories()
             self.assertTrue(any(v == val2 for c, k, v in approved))
             self.assertFalse(any(v == val1 for c, k, v in approved))
 
             # 5. Verify historical preservation
-            historical = get_historical_ava_memories()
+            historical = get_historical_companion_memories()
             self.assertTrue(any(v == val1 for c, k, v in historical))
 
     def test_shared_experience_lifecycle(self):
@@ -120,7 +120,7 @@ class TestMemoryArchitecture(unittest.TestCase):
             pending = get_pending_memories()
             self.assertTrue(len(pending) > 0)
 
-            approved = get_ava_memories()
+            approved = get_companion_memories()
             # Ensure the extracted memory is NOT in the approved list
             self.assertFalse(any("intellectual_challenge" in str(m) for m in approved))
 
@@ -153,7 +153,7 @@ class TestMemoryArchitecture(unittest.TestCase):
         val = "Ava likes jazz."
 
         with patch('app.memory.MEMORY_DB', self.test_db):
-            save_ava_memory(category, key, val, status='PENDING')
+            save_companion_memory(category, key, val, status='PENDING')
             self.assertTrue(len(get_pending_memories()) > 0)
 
             reject_memory(category, key, val)

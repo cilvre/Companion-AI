@@ -6,18 +6,18 @@ import json
 from unittest.mock import patch, MagicMock
 from app.memory import (
     init_memory,
-    save_memory,
-    delete_memory,
-    get_memories,
-    save_ava_memory,
-    get_ava_memories,
-    get_historical_ava_memories,
+    save_user_memory,
+    delete_user_memory,
+    get_user_memories,
+    save_companion_memory,
+    get_companion_memories,
+    get_historical_companion_memories,
     get_pending_memories,
     save_shared_memory,
     get_shared_memories,
     approve_memory,
     reject_memory,
-    delete_ava_memory,
+    delete_companion_memory,
     delete_shared_memory,
     extract_memories,
     MEMORY_DB
@@ -51,15 +51,15 @@ class TestAvaMemoryFull(unittest.TestCase):
 
     def test_user_memory_persistence(self):
         """1. Explicit user fact is saved to USER MEMORY."""
-        save_memory("preference", "favorite_color", "blue")
-        mems = get_memories()
+        save_user_memory("preference", "favorite_color", "blue")
+        mems = get_user_memories()
         self.assertTrue(any(c == "preference" and k == "favorite_color" and v == "blue" for c, k, v in mems))
 
     def test_user_memory_canonical_key(self):
         """2. Existing user-memory canonical key behavior remains intact (updates)."""
-        save_memory("preference", "favorite_color", "blue")
-        save_memory("preference", "favorite_color", "green")
-        mems = get_memories()
+        save_user_memory("preference", "favorite_color", "blue")
+        save_user_memory("preference", "favorite_color", "green")
+        mems = get_user_memories()
         self.assertEqual(len(mems), 1)
         self.assertEqual(mems[0][2], "green")
 
@@ -82,14 +82,14 @@ class TestAvaMemoryFull(unittest.TestCase):
             # Test case: Temporary mood (Should be rejected by LLM)
             extract_memories("I'm feeling kind of tired today.", "Rest is important, the operator.")
 
-        mems = get_memories()
+        mems = get_user_memories()
         self.assertEqual(len(mems), 0, "User memory should be empty after rejected extractions")
 
     def test_user_memory_deletion(self):
         """6. Deterministic USER MEMORY deletion still works."""
-        save_memory("preference", "favorite_color", "blue")
-        delete_memory("preference", "favorite_color")
-        mems = get_memories()
+        save_user_memory("preference", "favorite_color", "blue")
+        delete_user_memory("preference", "favorite_color")
+        mems = get_user_memories()
         self.assertEqual(len(mems), 0)
 
     # ============================================================
@@ -104,42 +104,42 @@ class TestAvaMemoryFull(unittest.TestCase):
         val2 = "Ava now prefers lattes."
 
         # 7. Pending -> Approved
-        save_ava_memory(category, key, val1, status='PENDING')
+        save_companion_memory(category, key, val1, status='PENDING')
         self.assertTrue(any(v == val1 for c, k, v in get_pending_memories()))
 
         approve_memory(category, key, val1)
-        approved = get_ava_memories()
+        approved = get_companion_memories()
         self.assertTrue(any(v == val1 for c, k, v in approved))
         self.assertFalse(any(v == val1 for c, k, v in get_pending_memories()))
 
         # 8-10. Approved -> Superseded
-        save_ava_memory(category, key, val2, status='PENDING')
+        save_companion_memory(category, key, val2, status='PENDING')
         approve_memory(category, key, val2)
 
-        approved = get_ava_memories()
+        approved = get_companion_memories()
         self.assertTrue(any(v == val2 for c, k, v in approved))
         self.assertFalse(any(v == val1 for c, k, v in approved))
 
-        historical = get_historical_ava_memories()
+        historical = get_historical_companion_memories()
         self.assertTrue(any(v == val1 for c, k, v in historical), "Old value should be historical")
 
     def test_ava_pending_non_authoritative(self):
-        """11. Pending Ava canon is not authoritative (not in get_ava_memories)."""
-        save_ava_memory("identity", "hobby", "Ava loves painting", status='PENDING')
-        approved = get_ava_memories()
+        """11. Pending Ava canon is not authoritative (not in get_companion_memories)."""
+        save_companion_memory("identity", "hobby", "Ava loves painting", status='PENDING')
+        approved = get_companion_memories()
         self.assertFalse(any("painting" in str(m) for m in approved))
 
     def test_ava_rejection_lifecycle(self):
         """12. Rejected Ava candidates behave according to lifecycle (deleted)."""
-        save_ava_memory("identity", "hobby", "Ava loves painting", status='PENDING')
+        save_companion_memory("identity", "hobby", "Ava loves painting", status='PENDING')
         reject_memory("identity", "hobby", "Ava loves painting")
         self.assertEqual(len(get_pending_memories()), 0)
 
     def test_ava_deletion_lifecycle(self):
         """13. Deleted Ava records behave according to lifecycle."""
-        save_ava_memory("identity", "hobby", "Ava loves painting", status='APPROVED')
-        delete_ava_memory("identity", "hobby")
-        self.assertEqual(len(get_ava_memories()), 0)
+        save_companion_memory("identity", "hobby", "Ava loves painting", status='APPROVED')
+        delete_companion_memory("identity", "hobby")
+        self.assertEqual(len(get_companion_memories()), 0)
 
     def test_no_self_approval(self):
         """14. Ava cannot self-approve through normal conversation."""
@@ -162,7 +162,7 @@ class TestAvaMemoryFull(unittest.TestCase):
             extract_memories(user_text, ava_response)
 
         self.assertTrue(len(get_pending_memories()) > 0)
-        self.assertEqual(len(get_ava_memories()), 0, "Extracted memories must be PENDING, not APPROVED")
+        self.assertEqual(len(get_companion_memories()), 0, "Extracted memories must be PENDING, not APPROVED")
 
     # ============================================================
     # SHARED EXPERIENCE TESTS

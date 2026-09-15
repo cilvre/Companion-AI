@@ -1,14 +1,14 @@
 import sqlite3
 
 
-def delete_ava_memory(
+def delete_companion_memory(
     memory_db,
     category,
     key,
     value=None,
 ):
     """
-    Explicitly delete a Ava canon record.
+    Explicitly delete a companion canon record.
 
     If value is provided, delete that specific value.
     Otherwise, delete all versions of that key.
@@ -100,7 +100,7 @@ def delete_shared_memory(
 def process_memory_command(
     memory_db,
     user_text,
-    delete_memory,
+    delete_user_memory,
 ):
     text = user_text.lower().strip()
 
@@ -151,4 +151,4 @@ def process_memory_command(
 
     category, key = matches[0]
 
-    return delete_memory(category, key)
+    return delete_user_memory(category, key)

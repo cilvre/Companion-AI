@@ -1,0 +1,88 @@
+import sqlite3
+
+
+def save_companion_memory(
+    memory_db,
+    category,
+    key,
+    value,
+    status="APPROVED",
+):
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    if status == "APPROVED":
+        # Mark existing approved records as superseded.
+        cur.execute(
+            """
+            UPDATE companion_memories
+            SET status = 'SUPERSEDED',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE category = ?
+              AND key = ?
+              AND status = 'APPROVED'
+            """,
+            (category, key),
+        )
+
+    cur.execute(
+        """
+        INSERT INTO companion_memories
+        (category, key, value, status)
+        VALUES (?, ?, ?, ?)
+        """,
+        (
+            category,
+            key,
+            value,
+            status,
+        ),
+    )
+
+    conn.commit()
+    conn.close()
+
+
+def get_companion_memories(memory_db):
+    """Return only currently APPROVED companion canon."""
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT category, key, value
+        FROM companion_memories
+        WHERE id IN (
+            SELECT MAX(id)
+            FROM companion_memories
+            WHERE status = 'APPROVED'
+            GROUP BY category, key
+        )
+        ORDER BY category, key
+        """
+    )
+
+    rows = cur.fetchall()
+    conn.close()
+
+    return rows
+
+
+def get_historical_companion_memories(memory_db):
+    """Return SUPERSEDED companion canon."""
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT category, key, value
+        FROM companion_memories
+        WHERE status = 'SUPERSEDED'
+        ORDER BY created_at DESC
+        """
+    )
+
+    rows = cur.fetchall()
+    conn.close()
+
+    return rows

@@ -2,20 +2,25 @@ import json
 import sqlite3
 import requests
 
-from app.config import LM_STUDIO_URL, LM_MODEL, MEMORY_DB
+from app.config import (
+    COMPANION_DISPLAY_NAME,
+    LM_STUDIO_URL,
+    LM_MODEL,
+    MEMORY_DB,
+)
 from app.memory_storage import (
     init_memory as _init_memory_storage,
 )
 from app.memory_user import (
-    delete_memory as _delete_memory_user,
-    format_memories as _format_memories_user,
-    get_memories as _get_memories_user,
-    save_memory as _save_memory_user,
+    delete_user_memory as _delete_user_memory_user,
+    format_user_memories as _format_user_memories_user,
+    get_user_memories as _get_user_memories_user,
+    save_user_memory as _save_user_memory_user,
 )
-from app.memory_ava import (
-    get_historical_ava_memories as _get_historical_ava_memories_db,
-    get_ava_memories as _get_ava_memories_db,
-    save_ava_memory as _save_ava_memory_db,
+from app.memory_companion import (
+    get_historical_companion_memories as _get_historical_companion_memories_db,
+    get_companion_memories as _get_companion_memories_db,
+    save_companion_memory as _save_companion_memory_db,
 )
 from app.memory_shared import (
     get_shared_memories as _get_shared_memories_db,
@@ -37,7 +42,7 @@ from app.memory_review import (
 
 from app.memory_deletion import (
     delete_shared_memory as _delete_shared_memory_impl,
-    delete_ava_memory as _delete_ava_memory_impl,
+    delete_companion_memory as _delete_companion_memory_impl,
     process_memory_command as _process_memory_command_impl,
 )
 
@@ -53,8 +58,8 @@ def init_memory():
 # User memory
 # ============================================================
 
-def save_memory(category, key, value):
-    _save_memory_user(
+def save_user_memory(category, key, value):
+    _save_user_memory_user(
         MEMORY_DB,
         category,
         key,
@@ -62,32 +67,32 @@ def save_memory(category, key, value):
     )
 
 
-def delete_memory(category, key):
-    return _delete_memory_user(
+def delete_user_memory(category, key):
+    return _delete_user_memory_user(
         MEMORY_DB,
         category,
         key,
     )
 
 
-def get_memories():
-    return _get_memories_user(
+def get_user_memories():
+    return _get_user_memories_user(
         MEMORY_DB,
     )
 
 
-def format_memories():
-    return _format_memories_user(
-        get_memories(),
+def format_user_memories():
+    return _format_user_memories_user(
+        get_user_memories(),
     )
 
 
 # ============================================================
-# Ava memory
+# Companion memory
 # ============================================================
 
-def save_ava_memory(category, key, value, status='APPROVED'):
-    _save_ava_memory_db(
+def save_companion_memory(category, key, value, status='APPROVED'):
+    _save_companion_memory_db(
         MEMORY_DB,
         category,
         key,
@@ -96,23 +101,23 @@ def save_ava_memory(category, key, value, status='APPROVED'):
     )
 
 
-def get_ava_memories():
-    """Returns only currently APPROVED Ava canon."""
-    return _get_ava_memories_db(
+def get_companion_memories():
+    """Returns only currently APPROVED companion canon."""
+    return _get_companion_memories_db(
         MEMORY_DB,
     )
 
 
-def get_historical_ava_memories():
-    """Returns SUPERSEDED Ava canon."""
-    return _get_historical_ava_memories_db(
+def get_historical_companion_memories():
+    """Returns SUPERSEDED companion canon."""
+    return _get_historical_companion_memories_db(
         MEMORY_DB,
     )
 
 
 def get_pending_memory_records():
     """
-    Return pending Ava-canon and shared-experience proposals with
+    Return pending companion-canon and shared-experience proposals with
     enough identity to operate on one exact database record.
 
     Tuple layout:
@@ -136,8 +141,8 @@ def get_pending_memories():
         in get_pending_memory_records()
     ]
 
-def format_ava_memories():
-    rows = get_ava_memories()
+def format_companion_memories():
+    rows = get_companion_memories()
 
     if not rows:
         return "None established."
@@ -152,8 +157,8 @@ def format_ava_memories():
     return "\n".join(lines)
 
 
-def format_historical_ava_memories():
-    rows = get_historical_ava_memories()
+def format_historical_companion_memories():
+    rows = get_historical_companion_memories()
 
     if not rows:
         return "None established."
@@ -224,21 +229,23 @@ def format_shared_history():
 def extract_user_memories(user_text):
     return _extract_user_memories_impl(
         user_text,
+        COMPANION_DISPLAY_NAME,
         LM_STUDIO_URL,
         LM_MODEL,
-        save_memory,
+        save_user_memory,
         requests.post,
     )
 
 
-def extract_memories(user_text, ava_response):
+def extract_memories(user_text, companion_response):
     return _extract_memories_impl(
         user_text,
-        ava_response,
+        companion_response,
+        COMPANION_DISPLAY_NAME,
         MEMORY_DB,
         LM_STUDIO_URL,
         LM_MODEL,
-        save_ava_memory,
+        save_companion_memory,
         save_shared_memory,
         requests.post,
     )
@@ -282,8 +289,8 @@ def reject_memory(
     )
 
 
-def delete_ava_memory(category, key, value=None):
-    return _delete_ava_memory_impl(
+def delete_companion_memory(category, key, value=None):
+    return _delete_companion_memory_impl(
         MEMORY_DB,
         category,
         key,
@@ -304,5 +311,5 @@ def process_memory_command(user_text):
     return _process_memory_command_impl(
         MEMORY_DB,
         user_text,
-        delete_memory,
+        delete_user_memory,
     )

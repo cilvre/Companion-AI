@@ -1,44 +1,44 @@
 import sqlite3
 import os
 from app.memory import (
-    init_memory, save_memory, get_memories, delete_memory,
-    save_ava_memory, get_ava_memories, get_historical_ava_memories,
+    init_memory, save_user_memory, get_user_memories, delete_user_memory,
+    save_companion_memory, get_companion_memories, get_historical_companion_memories,
     save_shared_memory, get_shared_memories,
-    delete_ava_memory, delete_shared_memory,
+    delete_companion_memory, delete_shared_memory,
     approve_memory, reject_memory
 )
 def test_user_memory_lifecycle():
     print("Testing User Memory Lifecycle...")
-    save_memory("preference", "favorite_color", "blue")
-    memories = get_memories()
+    save_user_memory("preference", "favorite_color", "blue")
+    memories = get_user_memories()
     assert any(m == ("preference", "favorite_color", "blue") for m in memories)
 
     # Update
-    save_memory("preference", "favorite_color", "red")
-    memories = get_memories()
+    save_user_memory("preference", "favorite_color", "red")
+    memories = get_user_memories()
     assert any(m == ("preference", "favorite_color", "red") for m in memories)
     assert not any(m == ("preference", "favorite_color", "blue") for m in memories)
 
     # Delete
-    delete_memory("preference", "favorite_color")
-    memories = get_memories()
+    delete_user_memory("preference", "favorite_color")
+    memories = get_user_memories()
     assert not any(m[1] == "favorite_color" for m in memories)
     print("User Memory Lifecycle: PASSED")
 
 def test_ava_memory_superseding():
     print("Testing Ava Memory Superseding...")
     # Initial approval
-    save_ava_memory("preference", "coffee", "Black", status='APPROVED')
-    mems = get_ava_memories()
+    save_companion_memory("preference", "coffee", "Black", status='APPROVED')
+    mems = get_companion_memories()
     assert any(m == ("preference", "coffee", "Black") for m in mems)
 
     # New approval should supersede
-    save_ava_memory("preference", "coffee", "Latte", status='APPROVED')
-    mems = get_ava_memories()
+    save_companion_memory("preference", "coffee", "Latte", status='APPROVED')
+    mems = get_companion_memories()
     assert any(m == ("preference", "coffee", "Latte") for m in mems)
     assert not any(m == ("preference", "coffee", "Black") for m in mems)
 
-    hist = get_historical_ava_memories()
+    hist = get_historical_companion_memories()
     assert any(m == ("preference", "coffee", "Black") for m in hist)
     print("Ava Memory Superseding: PASSED")
 
@@ -58,9 +58,9 @@ def test_shared_memory_non_superseding():
 def test_pending_approval_flow():
     print("Testing Pending Approval Flow...")
     # Ava
-    save_ava_memory("trait", "bravery", "Very brave", status='PENDING')
+    save_companion_memory("trait", "bravery", "Very brave", status='PENDING')
     approve_memory("trait", "bravery", "Very brave")
-    assert any(m == ("trait", "bravery", "Very brave") for m in get_ava_memories())
+    assert any(m == ("trait", "bravery", "Very brave") for m in get_companion_memories())
 
     # Shared
     save_shared_memory("project", "ai_test", "Tested the memory", status='PENDING')
@@ -70,9 +70,9 @@ def test_pending_approval_flow():
 
 def test_explicit_deletion():
     print("Testing Explicit Deletion...")
-    save_ava_memory("preference", "tea", "Green", status='APPROVED')
-    delete_ava_memory("preference", "tea")
-    assert not any(m[1] == "tea" for m in get_ava_memories())
+    save_companion_memory("preference", "tea", "Green", status='APPROVED')
+    delete_companion_memory("preference", "tea")
+    assert not any(m[1] == "tea" for m in get_companion_memories())
 
     save_shared_memory("event", "walk", "Walked in rain", status='APPROVED')
     delete_shared_memory("event", "walk")

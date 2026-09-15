@@ -1,7 +1,7 @@
 import sqlite3
 
 
-def save_memory(memory_db, category, key, value):
+def save_user_memory(memory_db, category, key, value):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -49,7 +49,7 @@ def save_memory(memory_db, category, key, value):
         )
 
 
-def delete_memory(memory_db, category, key):
+def delete_user_memory(memory_db, category, key):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -85,7 +85,7 @@ def delete_memory(memory_db, category, key):
     return deleted
 
 
-def get_memories(memory_db):
+def get_user_memories(memory_db):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -104,7 +104,7 @@ def get_memories(memory_db):
     return rows
 
 
-def format_memories(rows):
+def format_user_memories(rows):
     if not rows:
         return "None established."
 

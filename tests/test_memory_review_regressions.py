@@ -6,9 +6,9 @@ from app.memory import (
     get_pending_memory_records,
     process_memory_command,
     reject_memory,
-    save_memory,
+    save_user_memory,
     save_shared_memory,
-    save_ava_memory,
+    save_companion_memory,
     init_memory,
 )
 
@@ -71,7 +71,7 @@ def test_unknown_ava_category_uses_actual_source(tmp_path):
     db = make_db(tmp_path)
 
     with patch("app.memory.MEMORY_DB", db):
-        save_ava_memory(
+        save_companion_memory(
             "background",
             "childhood_home",
             "Ava grew up near the coast.",
@@ -111,7 +111,7 @@ def test_ambiguous_untyped_approval_fails(tmp_path):
     )
 
     with patch("app.memory.MEMORY_DB", db):
-        save_ava_memory(*args, status="PENDING")
+        save_companion_memory(*args, status="PENDING")
         save_shared_memory(*args, status="PENDING")
 
         assert approve_memory(*args) is False
@@ -120,7 +120,7 @@ def test_ambiguous_untyped_approval_fails(tmp_path):
 
     assert len(pending) == 2
     assert {row[0] for row in pending} == {
-        "ava",
+        "companion",
         "shared",
     }
 
@@ -135,7 +135,7 @@ def test_typed_rejection_deletes_only_selected_source(tmp_path):
     )
 
     with patch("app.memory.MEMORY_DB", db):
-        save_ava_memory(*args, status="PENDING")
+        save_companion_memory(*args, status="PENDING")
         save_shared_memory(*args, status="PENDING")
 
         pending = get_pending_memory_records()
@@ -165,14 +165,14 @@ def test_typed_rejection_deletes_only_selected_source(tmp_path):
         remaining = get_pending_memory_records()
 
     assert len(remaining) == 1
-    assert remaining[0][0] == "ava"
+    assert remaining[0][0] == "companion"
 
 
 def test_forget_requires_exact_normalized_key(tmp_path):
     db = make_db(tmp_path)
 
     with patch("app.memory.MEMORY_DB", db):
-        save_memory(
+        save_user_memory(
             "preference",
             "color",
             "blue",
@@ -204,7 +204,7 @@ def test_existing_favorite_food_forget_still_works(tmp_path):
     db = make_db(tmp_path)
 
     with patch("app.memory.MEMORY_DB", db):
-        save_memory(
+        save_user_memory(
             "preference",
             "favorite_food",
             "pizza",

@@ -3,7 +3,7 @@ import sqlite3
 
 def get_pending_memory_records(memory_db):
     """
-    Return pending Ava-canon and shared-experience proposals with
+    Return pending companion-canon and shared-experience proposals with
     enough identity to operate on one exact database record.
 
     Tuple layout:
@@ -17,7 +17,7 @@ def get_pending_memory_records(memory_db):
         SELECT source, memory_id, category, key, value
         FROM (
             SELECT
-                'ava' AS source,
+                'companion' AS source,
                 id AS memory_id,
                 category,
                 key,

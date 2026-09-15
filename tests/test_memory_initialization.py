@@ -3,10 +3,10 @@ from unittest.mock import patch
 
 from app.memory import (
     get_shared_memories,
-    get_ava_memories,
+    get_companion_memories,
     init_memory,
     save_shared_memory,
-    save_ava_memory,
+    save_companion_memory,
 )
 
 
@@ -38,7 +38,7 @@ def test_reinitialization_preserves_database_authority(tmp_path):
     with patch("app.memory.MEMORY_DB", db):
         init_memory()
 
-        save_ava_memory(
+        save_companion_memory(
             "identity",
             "name",
             "Test Companion",
@@ -52,12 +52,12 @@ def test_reinitialization_preserves_database_authority(tmp_path):
             status="APPROVED",
         )
 
-        before_ava = get_ava_memories()
+        before_ava = get_companion_memories()
         before_shared = get_shared_memories()
 
         init_memory()
 
-        assert get_ava_memories() == before_ava
+        assert get_companion_memories() == before_ava
         assert get_shared_memories() == before_shared
 
 
