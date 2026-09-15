@@ -240,6 +240,12 @@ def test_state_exposes_active_companion(
     assert payload["audio"] == {
         "voice_enabled": True,
         "volume": 0.8,
+        "playback": {
+            "fallback_active": False,
+            "effective_volume": None,
+            "requested_output_device_id": None,
+            "fallback_reason": None,
+        },
     }
 
 

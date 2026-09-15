@@ -64,6 +64,10 @@ const volumeValue = document.querySelector(
   "#volume-value"
 );
 
+const audioStatus = document.querySelector(
+  "#audio-status"
+);
+
 const onlineDot = document.querySelector(
   "#online-dot"
 );
@@ -107,6 +111,56 @@ function updateVolumePresentation() {
   volumeValue.textContent = `${value}%`;
 
   volumeSlider.disabled = !voiceToggle.checked;
+}
+
+
+function updateAudioPlaybackPresentation(
+  audio
+) {
+  const playback = (
+    audio ? audio.playback : null
+  );
+
+  if (
+    !playback
+    || !playback.fallback_active
+  ) {
+    audioStatus.hidden = true;
+    audioStatus.textContent = "";
+    audioStatus.removeAttribute("title");
+    return;
+  }
+
+  const effectiveVolume = Number(
+    playback.effective_volume
+  );
+
+  if (!Number.isFinite(effectiveVolume)) {
+    audioStatus.hidden = true;
+    audioStatus.textContent = "";
+    audioStatus.removeAttribute("title");
+    return;
+  }
+
+  const percent = Math.round(
+    effectiveVolume * 100
+  );
+
+  audioStatus.textContent = (
+    "Preferred output unavailable · "
+    + "using system default at "
+    + `${percent}%`
+  );
+
+  if (playback.fallback_reason) {
+    audioStatus.title = (
+      playback.fallback_reason
+    );
+  } else {
+    audioStatus.removeAttribute("title");
+  }
+
+  audioStatus.hidden = false;
 }
 
 
@@ -500,6 +554,10 @@ async function loadState() {
     );
 
     updateVolumePresentation();
+
+    updateAudioPlaybackPresentation(
+      state.audio
+    );
 
     if (state.settings) {
       microphoneMode = (

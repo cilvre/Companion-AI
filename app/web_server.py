@@ -353,6 +353,10 @@ class CompanionRequestHandler(
     def _serve_state(self):
         audio_state = AUDIO_OUTPUT.state()
 
+        playback_state = (
+            AUDIO_OUTPUT.playback_state()
+        )
+
         avatar = ACTIVE_COMPANION.avatar_for()
 
         avatar_available = bool(
@@ -380,6 +384,24 @@ class CompanionRequestHandler(
                         audio_state.voice_enabled
                     ),
                     "volume": audio_state.volume,
+                    "playback": {
+                        "fallback_active": (
+                            playback_state
+                            .fallback_active
+                        ),
+                        "effective_volume": (
+                            playback_state
+                            .effective_volume
+                        ),
+                        "requested_output_device_id": (
+                            playback_state
+                            .requested_output_device_id
+                        ),
+                        "fallback_reason": (
+                            playback_state
+                            .fallback_reason
+                        ),
+                    },
                 },
                 "settings": (
                     _serialize_application_settings()
@@ -627,6 +649,9 @@ class CompanionRequestHandler(
             self._send_json_error(str(exc))
             return
 
+        if "output_device_id" in payload:
+            AUDIO_OUTPUT.clear_playback_state()
+
         self._send_json(
             {
                 "settings": asdict(state),
@@ -654,6 +679,8 @@ class CompanionRequestHandler(
             AUDIO_OUTPUT.set_volume(
                 update["volume"]
             )
+
+        AUDIO_OUTPUT.clear_playback_state()
 
         state = AUDIO_OUTPUT.state()
 

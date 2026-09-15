@@ -10,15 +10,20 @@ class AudioOutputState:
     volume: float
 
 
+@dataclass(frozen=True)
+class AudioPlaybackState:
+    fallback_active: bool
+    effective_volume: float | None
+    requested_output_device_id: str | None
+    fallback_reason: str | None
+
+
 class CompanionAudioOutput:
     """
     Runtime companion speech-output settings.
 
     Input modality is deliberately irrelevant here. Typed and spoken
     turns may both produce TTS when voice output is enabled.
-
-    Settings are session-local for now. Persistence can be added later
-    without changing the conversation path.
     """
 
     def __init__(
@@ -29,11 +34,22 @@ class CompanionAudioOutput:
     ):
         self._lock = RLock()
         self._speech_lock = RLock()
+
         self._voice_enabled = bool(
             voice_enabled
         )
+
         self._volume = self._validate_volume(
             volume
+        )
+
+        self._playback_state = (
+            AudioPlaybackState(
+                fallback_active=False,
+                effective_volume=None,
+                requested_output_device_id=None,
+                fallback_reason=None,
+            )
         )
 
     @staticmethod
@@ -62,6 +78,23 @@ class CompanionAudioOutput:
             return AudioOutputState(
                 voice_enabled=self._voice_enabled,
                 volume=self._volume,
+            )
+
+    def playback_state(
+        self,
+    ) -> AudioPlaybackState:
+        with self._lock:
+            return self._playback_state
+
+    def clear_playback_state(self):
+        with self._lock:
+            self._playback_state = (
+                AudioPlaybackState(
+                    fallback_active=False,
+                    effective_volume=None,
+                    requested_output_device_id=None,
+                    fallback_reason=None,
+                )
             )
 
     def set_voice_enabled(
@@ -103,13 +136,30 @@ class CompanionAudioOutput:
         if not enabled:
             return False
 
-        # Keep AllTalk generation and playback serialized even if
-        # multiple future UI requests arrive close together.
         with self._speech_lock:
-            speak_companion(
+            result = speak_companion(
                 text,
                 volume=volume,
             )
+
+        if result is not None:
+            with self._lock:
+                self._playback_state = (
+                    AudioPlaybackState(
+                        fallback_active=(
+                            result.fallback
+                        ),
+                        effective_volume=(
+                            result.effective_volume
+                        ),
+                        requested_output_device_id=(
+                            result.requested_output_device_id
+                        ),
+                        fallback_reason=(
+                            result.fallback_reason
+                        ),
+                    )
+                )
 
         return True
 
