@@ -229,7 +229,7 @@ def build_questionnaire_prompt_template(
     Build the initial prompt for a newly created companion.
 
     This supplies generic memory/factuality mechanics but does not
-    impose Ava's personality on new companions.
+    impose another companion's personality on new companions.
     """
 
     sections = [
