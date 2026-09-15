@@ -111,6 +111,11 @@ function updateVolumePresentation() {
 
 
 function updateMicrophoneIdlePresentation() {
+  microphoneButton.classList.toggle(
+    "push-to-talk-mode",
+    microphoneMode === "push_to_talk"
+  );
+
   if (
     microphoneRecording
     || microphoneButton.classList.contains(
@@ -863,7 +868,13 @@ async function stopMicrophoneRecording() {
 
     updateMicrophoneIdlePresentation();
 
-    messageInput.focus();
+    if (microphoneMode === "push_to_talk") {
+      microphoneButton.focus({
+        preventScroll: true,
+      });
+    } else {
+      messageInput.focus();
+    }
   }
 }
 
@@ -895,6 +906,10 @@ microphoneButton.addEventListener(
     }
 
     event.preventDefault();
+
+    microphoneButton.focus({
+      preventScroll: true,
+    });
 
     microphonePushHeld = true;
 

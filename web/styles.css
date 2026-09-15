@@ -866,3 +866,34 @@ select {
     flex-direction: column;
   }
 }
+
+
+.microphone-button.push-to-talk-mode {
+  padding: 8px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+.microphone-button.push-to-talk-mode:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.microphone-button.push-to-talk-mode:focus-visible {
+  outline: none;
+  border-color: rgba(132, 111, 226, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(115, 95, 211, 0.16);
+}
+
+.microphone-button.push-to-talk-mode.recording {
+  border-color: rgba(229, 107, 116, 0.55);
+  background: rgba(229, 107, 116, 0.12);
+}
+
+.microphone-button.push-to-talk-mode:active:not(:disabled),
+.microphone-button.push-to-talk-mode.recording {
+  transform: translateY(1px);
+}
