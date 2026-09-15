@@ -4,6 +4,16 @@ import sqlite3
 import requests
 
 
+VALID_USER_MEMORY_CATEGORIES = frozenset(
+    {
+        "preference",
+        "fact",
+        "bio",
+        "interest",
+    }
+)
+
+
 def extract_user_memories(
     user_text,
     companion_display_name,
@@ -47,6 +57,55 @@ CRITICAL REJECTION RULES:
 5. REJECT: casual statements that should not persist.
 6. REJECT: information inferred from context that wasn't explicitly stated.
 7. ONLY extract explicit, stable facts or preferences.
+
+SUBJECT ATTRIBUTION RULES:
+1. "USER" means the person who wrote USER MESSAGE.
+2. {companion_display_name} is the person being addressed by the user.
+3. In the user's own unquoted speech, first-person terms such as
+   "I", "I'm", "I've", "me", "my", and "mine" refer to the USER.
+4. In the user's own unquoted speech, second-person terms such as
+   "you", "you're", "you've", "your", and "yours" refer to
+   {companion_display_name}.
+5. Before extracting a fact, identify whose fact, preference, trait,
+   biography, or interest it is.
+6. Extract it ONLY if the USER is clearly the subject or owner of the fact.
+7. NEVER rewrite a fact or preference about {companion_display_name}
+   as though it were a fact or preference about the USER.
+8. A request for {companion_display_name}'s opinion, preference, reaction,
+   or answer is NOT a user fact, even if the request itself contains
+   first-person wording such as "I want to know" or "that would help me".
+9. Embedded questions and indirect requests still count as questions.
+   For example, "tell me if you like blue" is asking about
+   {companion_display_name}, not establishing that the USER likes blue.
+10. If ownership or subject attribution is ambiguous, REJECT the item.
+
+Examples:
+
+USER MESSAGE:
+"I really like dark green."
+VALID:
+[
+  {{
+    "category": "preference",
+    "key": "color_preference",
+    "value": "likes dark green"
+  }}
+]
+
+USER MESSAGE:
+"Do you like dark green?"
+VALID:
+[]
+
+USER MESSAGE:
+"I'm curious whether you like blues and purples."
+VALID:
+[]
+
+USER MESSAGE:
+"If you could tell me if you are okay with blues and purples, that would help."
+VALID:
+[]
 
 If there is nothing appropriate, return [].
 
@@ -115,6 +174,9 @@ USER MESSAGE:
             value = item.get("value")
 
             if not category or not key or not value:
+                continue
+
+            if category not in VALID_USER_MEMORY_CATEGORIES:
                 continue
 
             save_user_memory(category, key, value)
