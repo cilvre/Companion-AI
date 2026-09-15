@@ -325,3 +325,6 @@ class ApplicationSettingsStore:
             temporary_path.unlink(
                 missing_ok=True
             )
+
+
+APPLICATION_SETTINGS = ApplicationSettingsStore()

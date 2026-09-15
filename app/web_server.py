@@ -10,6 +10,9 @@ from http.server import (
     ThreadingHTTPServer,
 )
 
+from app.application_settings import (
+    APPLICATION_SETTINGS,
+)
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
@@ -62,6 +65,12 @@ RUNTIME_STATE = CompanionRuntimeState()
 
 def _serialize_transcript_entry(entry):
     return asdict(entry)
+
+
+def _serialize_application_settings():
+    return asdict(
+        APPLICATION_SETTINGS.state()
+    )
 
 
 def _audio_update_from_payload(payload):
@@ -369,6 +378,18 @@ class CompanionRequestHandler(
                     ),
                     "volume": audio_state.volume,
                 },
+                "settings": (
+                    _serialize_application_settings()
+                ),
+            }
+        )
+
+    def _serve_settings(self):
+        self._send_json(
+            {
+                "settings": (
+                    _serialize_application_settings()
+                ),
             }
         )
 
@@ -560,6 +581,36 @@ class CompanionRequestHandler(
             # independently in its background thread.
             RUNTIME_STATE.end_turn()
 
+    def _handle_settings(self):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        try:
+            state = APPLICATION_SETTINGS.update(
+                **payload
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(str(exc))
+            return
+
+        self._send_json(
+            {
+                "settings": asdict(state),
+            }
+        )
+
     def _handle_audio(self):
         try:
             payload = self._read_json()
@@ -631,6 +682,10 @@ class CompanionRequestHandler(
             self._serve_state()
             return
 
+        if path == "/api/settings":
+            self._serve_settings()
+            return
+
         if path == "/api/transcript":
             self._serve_transcript(parsed)
             return
@@ -654,6 +709,10 @@ class CompanionRequestHandler(
 
         if parsed.path == "/api/audio":
             self._handle_audio()
+            return
+
+        if parsed.path == "/api/settings":
+            self._handle_settings()
             return
 
         self.send_error(404)

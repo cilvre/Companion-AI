@@ -1,0 +1,251 @@
+import http.client
+import json
+from threading import Thread
+
+import pytest
+
+from app.application_settings import (
+    ApplicationSettingsStore,
+)
+import app.web_server as web_server
+
+
+def request_json(
+    server,
+    method,
+    path,
+    payload=None,
+):
+    body = None
+    headers = {}
+
+    if payload is not None:
+        body = json.dumps(
+            payload
+        ).encode("utf-8")
+
+        headers["Content-Type"] = (
+            "application/json"
+        )
+
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_port,
+        timeout=3,
+    )
+
+    try:
+        connection.request(
+            method,
+            path,
+            body=body,
+            headers=headers,
+        )
+
+        response = connection.getresponse()
+
+        raw = response.read()
+
+        data = json.loads(
+            raw.decode("utf-8")
+        )
+
+        return response.status, data
+
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def settings_server(
+    tmp_path,
+    monkeypatch,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "APPLICATION_SETTINGS",
+        store,
+    )
+
+    server = web_server.create_server(
+        host="127.0.0.1",
+        port=0,
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        yield server, store
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+
+def test_get_settings_returns_safe_defaults(
+    settings_server,
+):
+    server, _ = settings_server
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/settings",
+    )
+
+    assert status == 200
+
+    assert payload["settings"] == {
+        "microphone_mode": "manual",
+        "microphone_device_id": None,
+        "output_device_id": None,
+        "startup_companion_mode": "choose",
+        "default_companion_id": None,
+    }
+
+
+def test_settings_can_be_updated(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "microphone_mode": (
+                "push_to_talk"
+            ),
+            "microphone_device_id": (
+                "browser-mic-1"
+            ),
+            "output_device_id": (
+                "pipewire-sink-1"
+            ),
+            "startup_companion_mode": (
+                "default"
+            ),
+            "default_companion_id": (
+                "ava"
+            ),
+        },
+    )
+
+    assert status == 200
+
+    settings = payload["settings"]
+
+    assert (
+        settings["microphone_mode"]
+        == "push_to_talk"
+    )
+
+    assert (
+        settings["default_companion_id"]
+        == "ava"
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.microphone_mode
+        == "push_to_talk"
+    )
+
+    assert (
+        reloaded.output_device_id
+        == "pipewire-sink-1"
+    )
+
+    assert (
+        reloaded.default_companion_id
+        == "ava"
+    )
+
+
+def test_invalid_update_does_not_mutate_settings(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "startup_companion_mode": (
+                "default"
+            ),
+        },
+    )
+
+    assert status == 400
+
+    assert "error" in payload
+
+    state = store.state()
+
+    assert (
+        state.startup_companion_mode
+        == "choose"
+    )
+
+    assert state.default_companion_id is None
+
+
+def test_unknown_setting_is_rejected(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "mystery_setting": True,
+        },
+    )
+
+    assert status == 400
+    assert "error" in payload
+
+    assert (
+        store.state().microphone_mode
+        == "manual"
+    )
+
+
+def test_state_includes_application_settings(
+    settings_server,
+):
+    server, _ = settings_server
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/state",
+    )
+
+    assert status == 200
+
+    assert payload["settings"] == {
+        "microphone_mode": "manual",
+        "microphone_device_id": None,
+        "output_device_id": None,
+        "startup_companion_mode": "choose",
+        "default_companion_id": None,
+    }
