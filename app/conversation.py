@@ -51,7 +51,11 @@ def trim_conversation_history(history, max_messages):
 # Companion conversation
 # ============================================================
 
-def ask_companion(user_text):
+def ask_companion(
+    user_text,
+    *,
+    turn_guidance=None,
+):
 
     global conversation_history
 
@@ -61,10 +65,21 @@ def ask_companion(user_text):
 #
 #    print(f"DEBUG: one_sentence_mode = {one_sentence_mode}")
 #
+    system_prompt = build_system_prompt(
+        one_sentence_mode
+    )
+
+    if turn_guidance:
+        system_prompt += (
+            "\n\n"
+            "TURN-SPECIFIC GUIDANCE:\n"
+            f"{turn_guidance}"
+        )
+
     messages = [
         {
             "role": "system",
-            "content": build_system_prompt(one_sentence_mode),
+            "content": system_prompt,
         }
     ]
 

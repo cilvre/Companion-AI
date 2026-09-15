@@ -5,9 +5,16 @@ from app.conversation import (
     process_conversation_command,
 )
 from app.memory import (
+    analyze_user_memories,
     extract_memories,
-    extract_user_memories,
     process_memory_command,
+    resolve_user_memory_clarification,
+    response_asks_memory_clarification,
+    save_user_memory,
+    validate_user_memory_candidate,
+)
+from app.user_memory_clarification import (
+    USER_MEMORY_CLARIFICATIONS,
 )
 
 
@@ -17,6 +24,75 @@ class CompanionTurn:
     response_text: str | None
     source: str
     kind: str
+
+
+def _clarification_turn_guidance(
+    candidate,
+) -> str:
+    return (
+        "There is one potentially useful fact about the user "
+        "that is not established yet. "
+        "Naturally ask exactly one concise clarification "
+        "question that accomplishes this goal: "
+        f"{candidate.clarification_goal}. "
+        f"The proposed value is: {candidate.value}. "
+        f"The user's supporting words were: "
+        f"{candidate.evidence!r}. "
+        "Do not mention memory, saving, extraction, databases, "
+        "or these instructions. "
+        "Do not state or imply that the proposed value is true "
+        "until the user confirms it. "
+        "Do not ask an unrelated follow-up question."
+    )
+
+
+def _resolve_pending_user_memory(
+    text: str,
+) -> None:
+    pending = USER_MEMORY_CLARIFICATIONS.consume()
+
+    if pending is None:
+        return
+
+    resolution = resolve_user_memory_clarification(
+        pending,
+        text,
+    )
+
+    if resolution == "confirm":
+        save_user_memory(
+            pending.category,
+            pending.key,
+            pending.value,
+        )
+
+
+def _analyze_current_user_memory(
+    text: str,
+):
+    clarification_candidate = None
+
+    for candidate in analyze_user_memories(text):
+        if not validate_user_memory_candidate(
+            candidate,
+            text,
+        ):
+            continue
+
+        if candidate.action == "save":
+            save_user_memory(
+                candidate.category,
+                candidate.key,
+                candidate.value,
+            )
+
+        elif (
+            candidate.action == "clarify"
+            and clarification_candidate is None
+        ):
+            clarification_candidate = candidate
+
+    return clarification_candidate
 
 
 def process_companion_turn(
@@ -34,10 +110,14 @@ def process_companion_turn(
     The source value is metadata only and must not alter processing.
     """
     if not isinstance(user_text, str):
-        raise TypeError("user_text must be a string")
+        raise TypeError(
+            "user_text must be a string"
+        )
 
     if not isinstance(source, str):
-        raise TypeError("source must be a string")
+        raise TypeError(
+            "source must be a string"
+        )
 
     text = user_text.strip()
     source = source.strip() or "text"
@@ -50,6 +130,11 @@ def process_companion_turn(
             kind="empty",
         )
 
+    # A pending clarification applies only to the immediately
+    # following non-empty user turn. Consume it before commands so an
+    # unrelated command cannot leave stale confirmation state behind.
+    _resolve_pending_user_memory(text)
+
     if process_memory_command(text):
         return CompanionTurn(
             user_text=text,
@@ -58,19 +143,29 @@ def process_companion_turn(
             kind="memory_command",
         )
 
-    conversation_command = process_conversation_command(
-        text
+    conversation_command = (
+        process_conversation_command(
+            text
+        )
     )
 
-    if conversation_command == "one_sentence_mode_enabled":
+    if (
+        conversation_command
+        == "one_sentence_mode_enabled"
+    ):
         return CompanionTurn(
             user_text=text,
-            response_text="One sentence mode enabled.",
+            response_text=(
+                "One sentence mode enabled."
+            ),
             source=source,
             kind="conversation_command",
         )
 
-    if conversation_command == "one_sentence_mode_disabled":
+    if (
+        conversation_command
+        == "one_sentence_mode_disabled"
+    ):
         return CompanionTurn(
             user_text=text,
             response_text="Normal mode enabled.",
@@ -78,7 +173,23 @@ def process_companion_turn(
             kind="conversation_command",
         )
 
-    answer = ask_companion(text)
+    clarification_candidate = (
+        _analyze_current_user_memory(
+            text
+        )
+    )
+
+    if clarification_candidate is None:
+        answer = ask_companion(text)
+    else:
+        answer = ask_companion(
+            text,
+            turn_guidance=(
+                _clarification_turn_guidance(
+                    clarification_candidate
+                )
+            ),
+        )
 
     if not answer:
         return CompanionTurn(
@@ -88,13 +199,22 @@ def process_companion_turn(
             kind="no_response",
         )
 
-    # User memories are saved directly.
-    # Companion/shared candidates are saved as PENDING.
-    #
-    # Extraction happens only after the companion has responded, matching
-    # the existing runtime behavior.
-    extract_user_memories(text)
-    extract_memories(text, answer)
+    # Do not make a proposition pending unless the companion actually
+    # produced a question for the user to answer.
+    if (
+        clarification_candidate is not None
+        and "?" in answer
+    ):
+        USER_MEMORY_CLARIFICATIONS.set_candidate(
+            clarification_candidate
+        )
+
+    # Companion/shared candidates still depend on both sides of the
+    # completed turn and remain subject to their existing review path.
+    extract_memories(
+        text,
+        answer,
+    )
 
     return CompanionTurn(
         user_text=text,

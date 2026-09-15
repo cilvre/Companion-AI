@@ -33,6 +33,19 @@ from app.memory_extraction import (
     extract_memories as _extract_memories_impl,
     extract_user_memories as _extract_user_memories_impl,
 )
+from app.user_memory_analysis import (
+    analyze_user_memories as _analyze_user_memories_impl,
+)
+from app.user_memory_clarification import (
+    resolve_user_memory_clarification
+    as _resolve_user_memory_clarification_impl,
+)
+from app.user_memory_validation import (
+    response_asks_memory_clarification
+    as _response_asks_memory_clarification_impl,
+    validate_user_memory_candidate
+    as _validate_user_memory_candidate_impl,
+)
 
 
 from app.memory_review import (
@@ -233,6 +246,57 @@ def extract_user_memories(user_text):
         LM_STUDIO_URL,
         LM_MODEL,
         save_user_memory,
+        requests.post,
+    )
+
+
+def analyze_user_memories(user_text):
+    return _analyze_user_memories_impl(
+        user_text,
+        COMPANION_DISPLAY_NAME,
+        LM_STUDIO_URL,
+        LM_MODEL,
+        requests.post,
+    )
+
+
+def resolve_user_memory_clarification(
+    pending,
+    user_text,
+):
+    return _resolve_user_memory_clarification_impl(
+        pending,
+        user_text,
+        LM_STUDIO_URL,
+        LM_MODEL,
+        requests.post,
+    )
+
+
+def validate_user_memory_candidate(
+    candidate,
+    user_text,
+):
+    return _validate_user_memory_candidate_impl(
+        candidate,
+        user_text,
+        COMPANION_DISPLAY_NAME,
+        LM_STUDIO_URL,
+        LM_MODEL,
+        requests.post,
+    )
+
+
+def response_asks_memory_clarification(
+    candidate,
+    companion_response,
+):
+    return _response_asks_memory_clarification_impl(
+        candidate,
+        companion_response,
+        COMPANION_DISPLAY_NAME,
+        LM_STUDIO_URL,
+        LM_MODEL,
         requests.post,
     )
 
