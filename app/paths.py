@@ -64,3 +64,7 @@ def companion_settings_path() -> Path:
         / "config"
         / "companion.toml"
     )
+
+
+def application_settings_path() -> Path:
+    return companion_data_home() / "settings.json"
