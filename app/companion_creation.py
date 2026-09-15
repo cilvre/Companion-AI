@@ -168,3 +168,178 @@ def validate_new_companion_identity(
         definition_dir=definition_dir,
         data_dir=data_dir,
     )
+
+
+@dataclass(frozen=True)
+class SeedMemory:
+    """
+    One approved memory supplied while creating a companion.
+
+    The memory domain is determined by which CompanionSeed
+    collection contains this record.
+    """
+
+    category: str
+    key: str
+    value: str
+
+    def __post_init__(self):
+        category = self.category.strip()
+        key = self.key.strip()
+        value = self.value.strip()
+
+        if not category:
+            raise ValueError(
+                "Seed memory category is required"
+            )
+
+        if not key:
+            raise ValueError(
+                "Seed memory key is required"
+            )
+
+        if not value:
+            raise ValueError(
+                "Seed memory value is required"
+            )
+
+        object.__setattr__(
+            self,
+            "category",
+            category,
+        )
+
+        object.__setattr__(
+            self,
+            "key",
+            key,
+        )
+
+        object.__setattr__(
+            self,
+            "value",
+            value,
+        )
+
+
+@dataclass(frozen=True)
+class CompanionSeed:
+    """
+    Structured bootstrap input for creating one companion.
+
+    This is creation input, not persistent runtime configuration.
+    """
+
+    id: str
+    display_name: str
+    prompt_template: str
+
+    voice_provider: str | None = None
+    voice_name: str | None = None
+
+    user_memories: tuple[SeedMemory, ...] = ()
+    companion_memories: tuple[SeedMemory, ...] = ()
+    shared_memories: tuple[SeedMemory, ...] = ()
+
+    def __post_init__(self):
+        normalized_id = normalize_companion_id(
+            self.id
+        )
+
+        display_name = " ".join(
+            unicodedata.normalize(
+                "NFKC",
+                self.display_name,
+            ).split()
+        )
+
+        if not display_name:
+            raise ValueError(
+                "Companion display_name is required"
+            )
+
+        prompt_template = (
+            self.prompt_template.strip()
+        )
+
+        if not prompt_template:
+            raise ValueError(
+                "Companion prompt_template is required"
+            )
+
+        voice_provider = self.voice_provider
+        voice_name = self.voice_name
+
+        if voice_provider is not None:
+            voice_provider = (
+                voice_provider.strip()
+                or None
+            )
+
+        if voice_name is not None:
+            voice_name = (
+                voice_name.strip()
+                or None
+            )
+
+        memory_fields = (
+            "user_memories",
+            "companion_memories",
+            "shared_memories",
+        )
+
+        object.__setattr__(
+            self,
+            "id",
+            normalized_id,
+        )
+
+        object.__setattr__(
+            self,
+            "display_name",
+            display_name,
+        )
+
+        object.__setattr__(
+            self,
+            "prompt_template",
+            prompt_template,
+        )
+
+        object.__setattr__(
+            self,
+            "voice_provider",
+            voice_provider,
+        )
+
+        object.__setattr__(
+            self,
+            "voice_name",
+            voice_name,
+        )
+
+        for field_name in memory_fields:
+            memories = tuple(
+                getattr(
+                    self,
+                    field_name,
+                )
+            )
+
+            if not all(
+                isinstance(
+                    memory,
+                    SeedMemory,
+                )
+                for memory in memories
+            ):
+                raise TypeError(
+                    f"{field_name} must contain "
+                    "SeedMemory records"
+                )
+
+            object.__setattr__(
+                self,
+                field_name,
+                memories,
+            )

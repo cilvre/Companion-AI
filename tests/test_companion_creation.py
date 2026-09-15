@@ -246,3 +246,154 @@ def test_preflight_conflict_creates_no_new_paths(
 
     assert not expected_definition.exists()
     assert not expected_data.exists()
+
+
+def test_seed_memory_normalizes_whitespace():
+    from app.companion_creation import SeedMemory
+
+    memory = SeedMemory(
+        "  preference ",
+        " coffee ",
+        " black ",
+    )
+
+    assert memory.category == "preference"
+    assert memory.key == "coffee"
+    assert memory.value == "black"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("category", ""),
+        ("key", "   "),
+        ("value", "\n"),
+    ],
+)
+def test_seed_memory_rejects_blank_fields(
+    field,
+    value,
+):
+    from app.companion_creation import SeedMemory
+
+    values = {
+        "category": "fact",
+        "key": "example",
+        "value": "Example value",
+    }
+
+    values[field] = value
+
+    with pytest.raises(
+        ValueError,
+        match="required",
+    ):
+        SeedMemory(**values)
+
+
+def test_companion_seed_normalizes_identity():
+    from app.companion_creation import CompanionSeed
+
+    seed = CompanionSeed(
+        id="Rowan",
+        display_name="  Rowan   Vale  ",
+        prompt_template="  You are Rowan.  ",
+    )
+
+    assert seed.id == "rowan"
+    assert seed.display_name == "Rowan Vale"
+    assert seed.prompt_template == "You are Rowan."
+
+
+def test_companion_seed_preserves_memory_domains():
+    from app.companion_creation import (
+        CompanionSeed,
+        SeedMemory,
+    )
+
+    user_memory = SeedMemory(
+        "preference",
+        "coffee",
+        "black",
+    )
+
+    companion_memory = SeedMemory(
+        "trait",
+        "curiosity",
+        "Very curious",
+    )
+
+    shared_memory = SeedMemory(
+        "event",
+        "first_meeting",
+        "We first met during setup.",
+    )
+
+    seed = CompanionSeed(
+        id="rowan",
+        display_name="Rowan",
+        prompt_template="You are Rowan.",
+        user_memories=[user_memory],
+        companion_memories=[
+            companion_memory
+        ],
+        shared_memories=[shared_memory],
+    )
+
+    assert seed.user_memories == (
+        user_memory,
+    )
+
+    assert seed.companion_memories == (
+        companion_memory,
+    )
+
+    assert seed.shared_memories == (
+        shared_memory,
+    )
+
+
+def test_companion_seed_accepts_voice_selection():
+    from app.companion_creation import CompanionSeed
+
+    seed = CompanionSeed(
+        id="rowan",
+        display_name="Rowan",
+        prompt_template="You are Rowan.",
+        voice_provider=" alltalk ",
+        voice_name=" Rowan.wav ",
+    )
+
+    assert seed.voice_provider == "alltalk"
+    assert seed.voice_name == "Rowan.wav"
+
+
+def test_companion_seed_rejects_blank_prompt():
+    from app.companion_creation import CompanionSeed
+
+    with pytest.raises(
+        ValueError,
+        match="prompt_template is required",
+    ):
+        CompanionSeed(
+            id="rowan",
+            display_name="Rowan",
+            prompt_template="   ",
+        )
+
+
+def test_companion_seed_rejects_wrong_memory_type():
+    from app.companion_creation import CompanionSeed
+
+    with pytest.raises(
+        TypeError,
+        match="user_memories",
+    ):
+        CompanionSeed(
+            id="rowan",
+            display_name="Rowan",
+            prompt_template="You are Rowan.",
+            user_memories=[
+                ("fact", "key", "value")
+            ],
+        )
