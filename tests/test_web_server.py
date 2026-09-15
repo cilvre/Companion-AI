@@ -623,3 +623,84 @@ def test_settings_javascript_is_served(
     assert "enumerateDevices" in javascript
     assert "getUserMedia" in javascript
     assert "/api/settings" in javascript
+
+
+def test_audio_devices_endpoint_returns_pipewire_sinks(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    from app.audio_devices import (
+        AudioOutputDevice,
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "discover_audio_output_devices",
+        lambda: (
+            AudioOutputDevice(
+                id="sink.usb",
+                display_name="USB Headset",
+                description="USB Headset",
+                is_virtual=False,
+            ),
+            AudioOutputDevice(
+                id="auto_null",
+                display_name="Dummy Output",
+                description="Dummy Output",
+                is_virtual=True,
+            ),
+        ),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/audio/devices",
+    )
+
+    assert status == 200
+
+    assert payload["devices"] == [
+        {
+            "id": "sink.usb",
+            "display_name": "USB Headset",
+            "description": "USB Headset",
+            "is_virtual": False,
+        },
+        {
+            "id": "auto_null",
+            "display_name": "Dummy Output",
+            "description": "Dummy Output",
+            "is_virtual": True,
+        },
+    ]
+
+
+def test_audio_device_discovery_failure_returns_503(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    def fail():
+        raise RuntimeError(
+            "PipeWire output-device discovery failed"
+        )
+
+    monkeypatch.setattr(
+        web_server,
+        "discover_audio_output_devices",
+        fail,
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/audio/devices",
+    )
+
+    assert status == 503
+
+    assert "PipeWire" in payload["error"]

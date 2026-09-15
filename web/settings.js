@@ -25,6 +25,28 @@ const settingsError = document.querySelector(
 
 
 let savedMicrophoneDeviceId = null;
+let savedOutputDeviceId = null;
+
+
+const outputForm = document.querySelector(
+  "#output-settings-form"
+);
+
+const outputDevice = document.querySelector(
+  "#output-device"
+);
+
+const detectOutputsButton = document.querySelector(
+  "#detect-outputs"
+);
+
+const outputSettingsStatus = document.querySelector(
+  "#output-settings-status"
+);
+
+const outputSettingsError = document.querySelector(
+  "#output-settings-error"
+);
 
 
 function showSettingsError(message) {
@@ -201,6 +223,96 @@ async function enumerateMicrophones({
 }
 
 
+function showOutputSettingsError(message) {
+  outputSettingsError.textContent = message;
+  outputSettingsError.hidden = false;
+}
+
+
+function clearOutputSettingsError() {
+  outputSettingsError.textContent = "";
+  outputSettingsError.hidden = true;
+}
+
+
+function setOutputSettingsStatus(message) {
+  outputSettingsStatus.textContent = message;
+}
+
+
+function populateOutputDevices(
+  devices,
+  selectedDeviceId,
+) {
+  outputDevice.replaceChildren();
+
+  const defaultOption = (
+    document.createElement("option")
+  );
+
+  defaultOption.value = "";
+  defaultOption.textContent = "System default";
+
+  outputDevice.appendChild(
+    defaultOption
+  );
+
+  devices.forEach((device) => {
+    const option = (
+      document.createElement("option")
+    );
+
+    option.value = device.id;
+
+    option.textContent = (
+      device.is_virtual
+        ? `${device.display_name} · Virtual`
+        : device.display_name
+    );
+
+    outputDevice.appendChild(option);
+  });
+
+  if (
+    selectedDeviceId
+    && !devices.some(
+      (device) => device.id === selectedDeviceId
+    )
+  ) {
+    const unavailable = (
+      document.createElement("option")
+    );
+
+    unavailable.value = selectedDeviceId;
+
+    unavailable.textContent = (
+      "Previously selected output "
+      + "(unavailable)"
+    );
+
+    outputDevice.appendChild(
+      unavailable
+    );
+  }
+
+  outputDevice.value = (
+    selectedDeviceId || ""
+  );
+}
+
+
+async function enumerateOutputs() {
+  const payload = await fetchJSON(
+    "/api/audio/devices"
+  );
+
+  populateOutputDevices(
+    payload.devices || [],
+    savedOutputDeviceId
+  );
+}
+
+
 async function loadSettings() {
   clearSettingsError();
   setSettingsStatus("");
@@ -214,6 +326,11 @@ async function loadSettings() {
 
     savedMicrophoneDeviceId = (
       settings.microphone_device_id
+      || null
+    );
+
+    savedOutputDeviceId = (
+      settings.output_device_id
       || null
     );
 
@@ -346,6 +463,89 @@ if (
     }
   );
 }
+
+
+detectOutputsButton.addEventListener(
+  "click",
+  async () => {
+    clearOutputSettingsError();
+    setOutputSettingsStatus("");
+
+    detectOutputsButton.disabled = true;
+    detectOutputsButton.textContent = (
+      "Detecting…"
+    );
+
+    try {
+      await enumerateOutputs();
+
+      setOutputSettingsStatus(
+        "Outputs detected."
+      );
+
+    } catch (error) {
+      showOutputSettingsError(
+        error.message
+        || "Output detection failed."
+      );
+
+    } finally {
+      detectOutputsButton.disabled = false;
+      detectOutputsButton.textContent = (
+        "Detect outputs"
+      );
+    }
+  }
+);
+
+
+outputForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearOutputSettingsError();
+    setOutputSettingsStatus("");
+
+    const saveButton = document.querySelector(
+      "#save-output-settings"
+    );
+
+    saveButton.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            output_device_id: (
+              outputDevice.value || null
+            ),
+          }),
+        }
+      );
+
+      savedOutputDeviceId = (
+        payload.settings.output_device_id
+        || null
+      );
+
+      setOutputSettingsStatus("Saved.");
+
+    } catch (error) {
+      showOutputSettingsError(
+        error.message
+      );
+
+    } finally {
+      saveButton.disabled = false;
+    }
+  }
+);
 
 
 loadSettings();

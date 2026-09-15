@@ -13,6 +13,9 @@ from http.server import (
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.audio_devices import (
+    discover_audio_output_devices,
+)
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
@@ -384,6 +387,25 @@ class CompanionRequestHandler(
             }
         )
 
+    def _serve_audio_devices(self):
+        try:
+            devices = discover_audio_output_devices()
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "devices": [
+                    asdict(device)
+                    for device in devices
+                ],
+            }
+        )
+
     def _serve_settings(self):
         self._send_json(
             {
@@ -693,6 +715,10 @@ class CompanionRequestHandler(
 
         if path == "/api/settings":
             self._serve_settings()
+            return
+
+        if path == "/api/audio/devices":
+            self._serve_audio_devices()
             return
 
         if path == "/api/transcript":
