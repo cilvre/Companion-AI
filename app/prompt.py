@@ -1,20 +1,12 @@
 from app.config import ACTIVE_COMPANION
+from app.prompt_template import PROMPT_MARKERS
+
 from app.memory import (
     format_companion_memories,
     format_historical_companion_memories,
     format_pending_memories,
     format_shared_history,
     format_user_memories,
-)
-
-
-PROMPT_MARKERS = (
-    "{{COMPANION_MEMORY}}",
-    "{{COMPANION_HISTORICAL}}",
-    "{{COMPANION_PENDING}}",
-    "{{SHARED_HISTORY}}",
-    "{{USER_MEMORY}}",
-    "{{MODE_INSTRUCTION}}",
 )
 
 

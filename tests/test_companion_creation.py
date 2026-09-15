@@ -397,3 +397,378 @@ def test_companion_seed_rejects_wrong_memory_type():
                 ("fact", "key", "value")
             ],
         )
+
+
+def complete_prompt_template():
+    return """
+You are Rowan.
+
+{{COMPANION_MEMORY}}
+{{COMPANION_HISTORICAL}}
+{{COMPANION_PENDING}}
+{{SHARED_HISTORY}}
+{{USER_MEMORY}}
+{{MODE_INSTRUCTION}}
+""".strip()
+
+
+def test_create_companion_builds_profile_and_database(
+    tmp_path,
+):
+    import sqlite3
+
+    from app.companion_creation import (
+        CompanionSeed,
+        SeedMemory,
+        create_companion,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    seed = CompanionSeed(
+        id="Rowan",
+        display_name="Rowan",
+        prompt_template=(
+            complete_prompt_template()
+        ),
+        voice_provider="alltalk",
+        voice_name="Rowan.wav",
+        user_memories=[
+            SeedMemory(
+                "preference",
+                "coffee",
+                "black",
+            ),
+        ],
+        companion_memories=[
+            SeedMemory(
+                "trait",
+                "curiosity",
+                "Very curious",
+            ),
+        ],
+        shared_memories=[
+            SeedMemory(
+                "event",
+                "first_setup",
+                "We completed initial setup.",
+            ),
+        ],
+    )
+
+    profile = create_companion(
+        seed,
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    assert profile.id == "rowan"
+    assert profile.display_name == "Rowan"
+    assert profile.voice_provider == "alltalk"
+    assert profile.voice_name == "Rowan.wav"
+
+    assert profile.prompt_file == (
+        definitions
+        / "rowan"
+        / "prompt.md"
+    )
+
+    assert (
+        profile.prompt_file.read_text(
+            encoding="utf-8"
+        ).strip()
+        == complete_prompt_template()
+    )
+
+    assert profile.memory_db_path == (
+        data_home
+        / "companions"
+        / "rowan"
+        / "memory.db"
+    )
+
+    conn = sqlite3.connect(
+        profile.memory_db_path
+    )
+
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                """
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table'
+                  AND name NOT LIKE 'sqlite_%'
+                """
+            )
+        }
+
+        assert tables == {
+            "user_memories",
+            "companion_memories",
+            "shared_memories",
+        }
+
+        assert conn.execute(
+            """
+            SELECT category, key, value
+            FROM user_memories
+            """
+        ).fetchall() == [
+            (
+                "preference",
+                "coffee",
+                "black",
+            ),
+        ]
+
+        assert conn.execute(
+            """
+            SELECT category, key, value, status
+            FROM companion_memories
+            """
+        ).fetchall() == [
+            (
+                "trait",
+                "curiosity",
+                "Very curious",
+                "APPROVED",
+            ),
+        ]
+
+        assert conn.execute(
+            """
+            SELECT category, key, value, status
+            FROM shared_memories
+            """
+        ).fetchall() == [
+            (
+                "event",
+                "first_setup",
+                "We completed initial setup.",
+                "APPROVED",
+            ),
+        ]
+    finally:
+        conn.close()
+
+
+def test_create_companion_writes_loadable_manifest(
+    tmp_path,
+):
+    import tomllib
+
+    from app.companion_creation import (
+        CompanionSeed,
+        create_companion,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    profile = create_companion(
+        CompanionSeed(
+            id="rowan",
+            display_name='Rowan "Vale"',
+            prompt_template=(
+                complete_prompt_template()
+            ),
+            voice_provider="alltalk",
+            voice_name='Rowan "Warm".wav',
+        ),
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    manifest_path = (
+        profile.definition_dir
+        / "companion.toml"
+    )
+
+    with manifest_path.open("rb") as handle:
+        manifest = tomllib.load(handle)
+
+    assert manifest["id"] == "rowan"
+    assert (
+        manifest["display_name"]
+        == 'Rowan "Vale"'
+    )
+
+    assert (
+        manifest["prompt"]["file"]
+        == "prompt.md"
+    )
+
+    assert (
+        manifest["voice"]["provider"]
+        == "alltalk"
+    )
+
+    assert (
+        manifest["voice"]["name"]
+        == 'Rowan "Warm".wav'
+    )
+
+
+def test_create_companion_rejects_incomplete_prompt_before_writes(
+    tmp_path,
+):
+    from app.companion_creation import (
+        CompanionSeed,
+        create_companion,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    seed = CompanionSeed(
+        id="rowan",
+        display_name="Rowan",
+        prompt_template="You are Rowan.",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="missing required runtime markers",
+    ):
+        create_companion(
+            seed,
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+    assert not (
+        definitions
+        / "rowan"
+    ).exists()
+
+    assert not (
+        data_home
+        / "companions"
+        / "rowan"
+    ).exists()
+
+
+def test_create_companion_rolls_back_partial_creation(
+    tmp_path,
+    monkeypatch,
+):
+    import app.companion_creation as creation
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    seed = creation.CompanionSeed(
+        id="rowan",
+        display_name="Rowan",
+        prompt_template=(
+            complete_prompt_template()
+        ),
+    )
+
+    def fail_initialization(memory_db):
+        raise RuntimeError(
+            "simulated initialization failure"
+        )
+
+    monkeypatch.setattr(
+        creation,
+        "init_memory",
+        fail_initialization,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="simulated initialization failure",
+    ):
+        creation.create_companion(
+            seed,
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+    assert not (
+        definitions
+        / "rowan"
+    ).exists()
+
+    assert not (
+        data_home
+        / "companions"
+        / "rowan"
+    ).exists()
+
+
+def test_create_companion_does_not_change_active_settings(
+    tmp_path,
+):
+    from app.companion_creation import (
+        CompanionSeed,
+        create_companion,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    settings = (
+        tmp_path
+        / "companion.toml"
+    )
+
+    settings.write_text(
+        'active_companion = "ava"\n',
+        encoding="utf-8",
+    )
+
+    before = settings.read_bytes()
+
+    create_companion(
+        CompanionSeed(
+            id="rowan",
+            display_name="Rowan",
+            prompt_template=(
+                complete_prompt_template()
+            ),
+        ),
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    assert settings.read_bytes() == before

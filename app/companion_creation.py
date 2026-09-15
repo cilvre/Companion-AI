@@ -1,5 +1,7 @@
 from dataclasses import dataclass
+import json
 from pathlib import Path
+import shutil
 import unicodedata
 
 from app.companion import (
@@ -9,6 +11,13 @@ from app.companion import (
 from app.paths import (
     companion_data_dir,
     companion_definitions_dir,
+)
+from app.memory_companion import save_companion_memory
+from app.memory_shared import save_shared_memory
+from app.memory_storage import init_memory
+from app.memory_user import save_user_memory
+from app.prompt_template import (
+    missing_prompt_markers,
 )
 
 
@@ -343,3 +352,212 @@ class CompanionSeed:
                 field_name,
                 memories,
             )
+
+
+def _toml_string(value: str) -> str:
+    """
+    Encode one Python string as a TOML-compatible basic string.
+
+    JSON string escaping is compatible with the subset needed by
+    companion manifests.
+    """
+
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+    )
+
+
+def _build_companion_manifest(
+    seed: CompanionSeed,
+) -> str:
+    lines = [
+        f"id = {_toml_string(seed.id)}",
+        (
+            "display_name = "
+            f"{_toml_string(seed.display_name)}"
+        ),
+        "",
+        "[prompt]",
+        'file = "prompt.md"',
+    ]
+
+    if (
+        seed.voice_provider is not None
+        or seed.voice_name is not None
+    ):
+        lines.extend(
+            [
+                "",
+                "[voice]",
+            ]
+        )
+
+        if seed.voice_provider is not None:
+            lines.append(
+                "provider = "
+                + _toml_string(
+                    seed.voice_provider
+                )
+            )
+
+        if seed.voice_name is not None:
+            lines.append(
+                "name = "
+                + _toml_string(
+                    seed.voice_name
+                )
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def _validate_creation_seed(
+    seed: CompanionSeed,
+) -> None:
+    missing = missing_prompt_markers(
+        seed.prompt_template
+    )
+
+    if missing:
+        raise ValueError(
+            "Companion prompt_template is missing "
+            "required runtime markers: "
+            + ", ".join(missing)
+        )
+
+
+def create_companion(
+    seed: CompanionSeed,
+    *,
+    definitions_dir: Path | None = None,
+    data_home: Path | None = None,
+):
+    """
+    Create one new companion from validated bootstrap input.
+
+    Creation is fail-closed:
+    - identity collisions are checked before writes;
+    - directories are created with exist_ok=False;
+    - only paths created by this invocation are removed on failure;
+    - the active-companion setting is not modified.
+    """
+
+    if not isinstance(seed, CompanionSeed):
+        raise TypeError(
+            "seed must be a CompanionSeed"
+        )
+
+    _validate_creation_seed(seed)
+
+    identity = validate_new_companion_identity(
+        seed.id,
+        seed.display_name,
+        definitions_dir=definitions_dir,
+        data_home=data_home,
+    )
+
+    created_definition_dir = False
+    created_data_dir = False
+
+    try:
+        identity.definition_dir.mkdir(
+            parents=True,
+            exist_ok=False,
+        )
+
+        created_definition_dir = True
+
+        identity.data_dir.mkdir(
+            parents=True,
+            exist_ok=False,
+        )
+
+        created_data_dir = True
+
+        manifest_path = (
+            identity.definition_dir
+            / "companion.toml"
+        )
+
+        prompt_path = (
+            identity.definition_dir
+            / "prompt.md"
+        )
+
+        with manifest_path.open(
+            "x",
+            encoding="utf-8",
+        ) as handle:
+            handle.write(
+                _build_companion_manifest(
+                    seed
+                )
+            )
+
+        with prompt_path.open(
+            "x",
+            encoding="utf-8",
+        ) as handle:
+            handle.write(
+                seed.prompt_template
+            )
+
+            if not seed.prompt_template.endswith(
+                "\n"
+            ):
+                handle.write("\n")
+
+        memory_db = (
+            identity.data_dir
+            / "memory.db"
+        )
+
+        init_memory(memory_db)
+
+        for memory in seed.user_memories:
+            save_user_memory(
+                memory_db,
+                memory.category,
+                memory.key,
+                memory.value,
+            )
+
+        for memory in seed.companion_memories:
+            save_companion_memory(
+                memory_db,
+                memory.category,
+                memory.key,
+                memory.value,
+                status="APPROVED",
+            )
+
+        for memory in seed.shared_memories:
+            save_shared_memory(
+                memory_db,
+                memory.category,
+                memory.key,
+                memory.value,
+                status="APPROVED",
+            )
+
+        return load_companion(
+            identity.id,
+            definitions_dir=(
+                identity.definition_dir.parent
+            ),
+            data_home=data_home,
+        )
+
+    except Exception:
+        if created_data_dir:
+            shutil.rmtree(
+                identity.data_dir
+            )
+
+        if created_definition_dir:
+            shutil.rmtree(
+                identity.definition_dir
+            )
+
+        raise
