@@ -1,10 +1,6 @@
 from app.config import COMPANION_DISPLAY_NAME
-from app.memory import (
-    init_memory,
-    extract_memories,
-    process_memory_command,
-)
-
+from app.memory import init_memory
+from app.interaction import process_companion_turn
 from app.voice import (
     vad,
     transcribe,
@@ -12,14 +8,8 @@ from app.voice import (
     record_microphone,
 )
 
-from app.conversation import (
-    ask_companion,
-    process_conversation_command,
-)
-
 
 def main():
-
     init_memory()
 
     print(
@@ -33,9 +23,7 @@ def main():
     )
 
     while True:
-
         try:
-
             if not record_microphone(vad):
                 continue
 
@@ -45,102 +33,42 @@ def main():
                 f"\nYou: {user_text}"
             )
 
-            if not user_text:
+            turn = process_companion_turn(
+                user_text,
+                source="voice",
+            )
 
+            if turn.kind == "empty":
                 print(
                     "I didn't hear anything."
                 )
-
                 continue
 
-            # ------------------------------------------------
-            # Explicit memory deletion.
-            # ------------------------------------------------
-
-            if process_memory_command(user_text):
-                print(
-                    f"{COMPANION_DISPLAY_NAME}: "
-                    "Okay. I'll forget that."
-                )
-                print()
-                continue
-
-            conversation_command = process_conversation_command(
-                user_text
-            )
-
-            if conversation_command == "one_sentence_mode_enabled":
-                print(
-                    f"{COMPANION_DISPLAY_NAME}: "
-                    "One sentence mode enabled."
-                )
-                print()
-                continue
-
-            if conversation_command == "one_sentence_mode_disabled":
-                print(
-                    f"{COMPANION_DISPLAY_NAME}: "
-                    "Normal mode enabled."
-                )
-                print()
-                continue
-
-            # ------------------------------------------------
-            # Ask companion.
-            # ------------------------------------------------
-
-            answer = ask_companion(
-                user_text
-            )
-
-            if not answer:
-
+            if turn.kind == "no_response":
                 print(
                     f"{COMPANION_DISPLAY_NAME} did not return "
                     "a response. Continuing to listen..."
                 )
-
                 continue
 
-            # ------------------------------------------------
-            # Extract persistent memories.
-            #
-            # User memories are saved directly.
-            # Companion/shared candidates are saved as PENDING.
-            # This occurs after the companion responds so memory
-            # extraction does not interfere with the response.
-            # ------------------------------------------------
+            if turn.response_text:
+                print(
+                    f"\n{COMPANION_DISPLAY_NAME}: "
+                    f"{turn.response_text}"
+                )
 
-            from app.memory import (
-                extract_user_memories,
-                extract_memories,
-            )
-
-            extract_user_memories(user_text)
-            extract_memories(user_text, answer)
-
-            print(
-                f"\n{COMPANION_DISPLAY_NAME}: {answer}"
-            )
-
-            # ------------------------------------------------
-            # Speak response through AllTalk.
-            # ------------------------------------------------
-
-            speak_companion(
-                answer
-            )
+            if turn.should_speak:
+                speak_companion(
+                    turn.response_text
+                )
 
         except KeyboardInterrupt:
-
             print(
                 "\nGoodbye!"
             )
-
             break
 
         except Exception as exc:
-
             print(
                 f"\nERROR: {exc}\n"
             )
