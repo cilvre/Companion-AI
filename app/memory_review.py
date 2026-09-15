@@ -27,7 +27,7 @@ def approve_memory(
     cur.execute(
         """
         SELECT id
-        FROM ava_memories
+        FROM companion_memories
         WHERE category = ?
           AND key = ?
           AND value = ?
@@ -88,7 +88,7 @@ def approve_memory(
         # Ava canon preserves previous approved values as history.
         cur.execute(
             """
-            UPDATE ava_memories
+            UPDATE companion_memories
             SET status = 'SUPERSEDED',
                 updated_at = CURRENT_TIMESTAMP
             WHERE category = ?
@@ -100,7 +100,7 @@ def approve_memory(
 
         cur.execute(
             """
-            UPDATE ava_memories
+            UPDATE companion_memories
             SET status = 'APPROVED',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
@@ -155,7 +155,7 @@ def reject_memory(
     cur.execute(
         """
         SELECT id
-        FROM ava_memories
+        FROM companion_memories
         WHERE category = ?
           AND key = ?
           AND value = ?
@@ -213,7 +213,7 @@ def reject_memory(
     resolved_source, resolved_id = candidates[0]
 
     table = (
-        "ava_memories"
+        "companion_memories"
         if resolved_source == "ava"
         else "shared_memories"
     )

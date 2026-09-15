@@ -23,7 +23,7 @@ def get_pending_memory_records(memory_db):
                 key,
                 value,
                 created_at
-            FROM ava_memories
+            FROM companion_memories
             WHERE status = 'PENDING'
 
             UNION ALL

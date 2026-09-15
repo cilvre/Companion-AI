@@ -54,7 +54,7 @@ def test_shared_preference_is_not_misrouted_to_ava(tmp_path):
     ava = conn.execute(
         """
         SELECT status
-        FROM ava_memories
+        FROM companion_memories
         WHERE category = ?
           AND key = ?
         """,
@@ -89,7 +89,7 @@ def test_unknown_ava_category_uses_actual_source(tmp_path):
     row = conn.execute(
         """
         SELECT status
-        FROM ava_memories
+        FROM companion_memories
         WHERE category = ?
           AND key = ?
         """,
@@ -189,7 +189,7 @@ def test_forget_requires_exact_normalized_key(tmp_path):
         row = conn.execute(
             """
             SELECT value
-            FROM memories
+            FROM user_memories
             WHERE category = ?
               AND key = ?
             """,
@@ -218,7 +218,7 @@ def test_existing_favorite_food_forget_still_works(tmp_path):
         row = conn.execute(
             """
             SELECT value
-            FROM memories
+            FROM user_memories
             WHERE category = ?
               AND key = ?
             """,

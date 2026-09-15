@@ -8,7 +8,7 @@ def save_memory(memory_db, category, key, value):
     cur.execute(
         """
         SELECT value
-        FROM memories
+        FROM user_memories
         WHERE category = ? AND key = ?
         """,
         (category, key),
@@ -18,7 +18,7 @@ def save_memory(memory_db, category, key, value):
 
     cur.execute(
         """
-        INSERT INTO memories
+        INSERT INTO user_memories
         (category, key, value)
         VALUES (?, ?, ?)
         ON CONFLICT(category, key)
@@ -56,7 +56,7 @@ def delete_memory(memory_db, category, key):
     cur.execute(
         """
         SELECT value
-        FROM memories
+        FROM user_memories
         WHERE category = ? AND key = ?
         """,
         (category, key),
@@ -66,7 +66,7 @@ def delete_memory(memory_db, category, key):
 
     cur.execute(
         """
-        DELETE FROM memories
+        DELETE FROM user_memories
         WHERE category = ? AND key = ?
         """,
         (category, key),
@@ -92,7 +92,7 @@ def get_memories(memory_db):
     cur.execute(
         """
         SELECT category, key, value
-        FROM memories
+        FROM user_memories
         ORDER BY category, key
         """
     )

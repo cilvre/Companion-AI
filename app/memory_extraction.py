@@ -14,7 +14,7 @@ def extract_user_memories(
     """
     Extract stable, explicit facts about the USER from their message.
 
-    These are saved directly to USER MEMORY (memories table).
+    These are saved directly to USER MEMORY (user_memories table).
 
     The extractor must reject:
     - information about Ava
@@ -248,7 +248,7 @@ AVA RESPONSE:
             cur.execute(
                 """
                 SELECT id
-                FROM ava_memories
+                FROM companion_memories
                 WHERE category = ?
                   AND key = ?
                   AND value = ?

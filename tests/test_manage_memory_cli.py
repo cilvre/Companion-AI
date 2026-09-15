@@ -1,7 +1,10 @@
+import os
 import subprocess
 import sys
 import io
 from pathlib import Path
+
+from app.memory_storage import init_memory as init_memory_storage
 from unittest.mock import patch
 from contextlib import redirect_stdout
 from manage_memory import main
@@ -37,6 +40,22 @@ def test_invalid_argument():
     assert "unrecognized arguments" in result.stderr
 
 def test_no_args_enters_interactive_loop_and_quits(tmp_path):
+    # Subprocesses do not inherit pytest monkeypatches, so give the
+    # CLI its own isolated companion data home and initialized DB.
+    data_home = tmp_path / "data"
+
+    test_db = (
+        data_home
+        / "companions"
+        / "ava"
+        / "memory.db"
+    )
+
+    init_memory_storage(test_db)
+
+    env = os.environ.copy()
+    env["COMPANION_DATA_HOME"] = str(data_home)
+
     # To test no-args, we need a way to exit the interactive loop.
     # We can't easily provide input via subprocess.run for an interactive loop
     # unless we use something like pexpect or provide input via stdin.
@@ -47,7 +66,8 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
+        env=env,
     )
 
     stdout, stderr = process.communicate(input="q\n")

@@ -2,23 +2,34 @@ import sqlite3
 from pathlib import Path
 
 
-def init_memory(memory_db):
-    memory_db = Path(memory_db).expanduser()
-    memory_db.parent.mkdir(
-        parents=True,
-        exist_ok=True,
+def _table_exists(cur, table):
+    return (
+        cur.execute(
+            """
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = ?
+            """,
+            (table,),
+        ).fetchone()
+        is not None
     )
 
-    conn = sqlite3.connect(memory_db)
-    cur = conn.cursor()
 
-    # Existing user memory table.
-    #
-    # Keep this structure intact so existing memories remain
-    # compatible with the current database.
+def _table_columns(cur, table):
+    return [
+        row[1]
+        for row in cur.execute(
+            f'PRAGMA table_info("{table}")'
+        ).fetchall()
+    ]
+
+
+def _create_user_memories(cur):
     cur.execute(
         """
-        CREATE TABLE IF NOT EXISTS memories (
+        CREATE TABLE IF NOT EXISTS user_memories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             category TEXT NOT NULL,
             key TEXT NOT NULL,
@@ -30,163 +41,195 @@ def init_memory(memory_db):
         """
     )
 
-    # Ava canon.
-    # Remove the legacy UNIQUE constraint and add lifecycle status.
+
+def _create_companion_memories(cur):
     cur.execute(
         """
-        SELECT name
-        FROM sqlite_master
-        WHERE type='table'
-          AND name='ava_memories'
+        CREATE TABLE IF NOT EXISTS companion_memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            status TEXT DEFAULT 'APPROVED',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
         """
     )
 
-    if cur.fetchone():
-        cur.execute(
-            "PRAGMA table_info(ava_memories)"
-        )
-        columns = [
-            col[1]
-            for col in cur.fetchall()
-        ]
 
-        if "status" not in columns:
+def _create_shared_memories(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS shared_memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            status TEXT DEFAULT 'APPROVED',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+
+
+def _rebuild_lifecycle_table(cur, table):
+    temporary = f"{table}_legacy"
+
+    if _table_exists(cur, temporary):
+        raise RuntimeError(
+            "Memory migration cannot continue because "
+            f"{temporary!r} already exists."
+        )
+
+    cur.execute(
+        f'ALTER TABLE "{table}" '
+        f'RENAME TO "{temporary}"'
+    )
+
+    if table == "companion_memories":
+        _create_companion_memories(cur)
+    elif table == "shared_memories":
+        _create_shared_memories(cur)
+    else:
+        raise RuntimeError(
+            f"Unsupported lifecycle table: {table}"
+        )
+
+    cur.execute(
+        f"""
+        INSERT INTO "{table}"
+        (
+            id,
+            category,
+            key,
+            value,
+            status,
+            created_at,
+            updated_at
+        )
+        SELECT
+            id,
+            category,
+            key,
+            value,
+            'APPROVED',
+            created_at,
+            updated_at
+        FROM "{temporary}"
+        """
+    )
+
+    cur.execute(
+        f'DROP TABLE "{temporary}"'
+    )
+
+
+def init_memory(memory_db):
+    memory_db = Path(memory_db).expanduser()
+    memory_db.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    conn = sqlite3.connect(memory_db)
+
+    try:
+        cur = conn.cursor()
+
+        # ----------------------------------------------------
+        # User memory
+        # ----------------------------------------------------
+
+        legacy_user = _table_exists(
+            cur,
+            "memories",
+        )
+        generic_user = _table_exists(
+            cur,
+            "user_memories",
+        )
+
+        if legacy_user and generic_user:
+            raise RuntimeError(
+                "Memory migration conflict: both "
+                "'memories' and 'user_memories' exist."
+            )
+
+        if legacy_user:
+            cur.execute(
+                """
+                ALTER TABLE memories
+                RENAME TO user_memories
+                """
+            )
+        elif not generic_user:
+            _create_user_memories(cur)
+
+        # ----------------------------------------------------
+        # Companion memory
+        # ----------------------------------------------------
+
+        legacy_companion = _table_exists(
+            cur,
+            "ava_memories",
+        )
+        generic_companion = _table_exists(
+            cur,
+            "companion_memories",
+        )
+
+        if legacy_companion and generic_companion:
+            raise RuntimeError(
+                "Memory migration conflict: both "
+                "'ava_memories' and "
+                "'companion_memories' exist."
+            )
+
+        if legacy_companion:
             cur.execute(
                 """
                 ALTER TABLE ava_memories
-                RENAME TO ava_memories_old
+                RENAME TO companion_memories
                 """
             )
-            cur.execute(
-                """
-                CREATE TABLE ava_memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    category TEXT NOT NULL,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    status TEXT DEFAULT 'APPROVED',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """
-            )
-            cur.execute(
-                """
-                INSERT INTO ava_memories
-                (
-                    category,
-                    key,
-                    value,
-                    status,
-                    created_at,
-                    updated_at
-                )
-                SELECT
-                    category,
-                    key,
-                    value,
-                    'APPROVED',
-                    created_at,
-                    updated_at
-                FROM ava_memories_old
-                """
-            )
-            cur.execute(
-                "DROP TABLE ava_memories_old"
-            )
-    else:
-        cur.execute(
-            """
-            CREATE TABLE ava_memories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                category TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL,
-                status TEXT DEFAULT 'APPROVED',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
+            generic_companion = True
 
-    # Actual shared history.
-    # Remove the legacy UNIQUE constraint and add lifecycle status.
-    cur.execute(
-        """
-        SELECT name
-        FROM sqlite_master
-        WHERE type='table'
-          AND name='shared_memories'
-        """
-    )
+        if not generic_companion:
+            _create_companion_memories(cur)
+        elif "status" not in _table_columns(
+            cur,
+            "companion_memories",
+        ):
+            _rebuild_lifecycle_table(
+                cur,
+                "companion_memories",
+            )
 
-    if cur.fetchone():
-        cur.execute(
-            "PRAGMA table_info(shared_memories)"
-        )
-        columns = [
-            col[1]
-            for col in cur.fetchall()
-        ]
+        # ----------------------------------------------------
+        # Shared history
+        # ----------------------------------------------------
 
-        if "status" not in columns:
-            cur.execute(
-                """
-                ALTER TABLE shared_memories
-                RENAME TO shared_memories_old
-                """
+        if not _table_exists(
+            cur,
+            "shared_memories",
+        ):
+            _create_shared_memories(cur)
+        elif "status" not in _table_columns(
+            cur,
+            "shared_memories",
+        ):
+            _rebuild_lifecycle_table(
+                cur,
+                "shared_memories",
             )
-            cur.execute(
-                """
-                CREATE TABLE shared_memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    category TEXT NOT NULL,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    status TEXT DEFAULT 'APPROVED',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """
-            )
-            cur.execute(
-                """
-                INSERT INTO shared_memories
-                (
-                    category,
-                    key,
-                    value,
-                    status,
-                    created_at,
-                    updated_at
-                )
-                SELECT
-                    category,
-                    key,
-                    value,
-                    'APPROVED',
-                    created_at,
-                    updated_at
-                FROM shared_memories_old
-                """
-            )
-            cur.execute(
-                "DROP TABLE shared_memories_old"
-            )
-    else:
-        cur.execute(
-            """
-            CREATE TABLE shared_memories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                category TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL,
-                status TEXT DEFAULT 'APPROVED',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()

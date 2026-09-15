@@ -19,7 +19,7 @@ def delete_ava_memory(
     if value:
         cur.execute(
             """
-            DELETE FROM ava_memories
+            DELETE FROM companion_memories
             WHERE category = ?
               AND key = ?
               AND value = ?
@@ -29,7 +29,7 @@ def delete_ava_memory(
     else:
         cur.execute(
             """
-            DELETE FROM ava_memories
+            DELETE FROM companion_memories
             WHERE category = ?
               AND key = ?
             """,
@@ -135,7 +135,7 @@ def process_memory_command(
     cur.execute(
         """
         SELECT category, key
-        FROM memories
+        FROM user_memories
         WHERE lower(key) = ?
         ORDER BY category, key
         """,
