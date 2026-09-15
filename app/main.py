@@ -1,6 +1,6 @@
 from app.config import COMPANION_DISPLAY_NAME
 from app.memory import init_memory
-from app.interaction import process_companion_turn
+from app.session import ACTIVE_SESSION
 from app.voice import (
     vad,
     transcribe,
@@ -33,7 +33,7 @@ def main():
                 f"\nYou: {user_text}"
             )
 
-            turn = process_companion_turn(
+            turn = ACTIVE_SESSION.submit(
                 user_text,
                 source="voice",
             )
