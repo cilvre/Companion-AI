@@ -14,7 +14,6 @@ from app.config import (
     CHANNELS,
     MIC_DEVICE,
     CAPTURE_BLOCK,
-    WHISPER_MODEL,
     VAD_RATE,
     VAD_CHUNK,
     VAD_THRESHOLD,
@@ -30,23 +29,9 @@ from app.audio import (
     microphone_callback,
 )
 
-from faster_whisper import WhisperModel
 from silero_vad import load_silero_vad, VADIterator
 
-
-# ============================================================
-# Load Whisper
-# ============================================================
-
-print("Loading Whisper...")
-
-whisper = WhisperModel(
-    WHISPER_MODEL,
-    device="cpu",
-    compute_type="int8",
-)
-
-print("Whisper ready.")
+from app.transcription import transcribe_audio
 
 
 # ============================================================
@@ -80,18 +65,9 @@ def transcribe():
         "\nTranscribing..."
     )
 
-    segments, info = whisper.transcribe(
-        MIC_FILE,
-        language="en",
+    return transcribe_audio(
+        MIC_FILE
     )
-
-    text = " ".join(
-        segment.text.strip()
-        for segment in segments
-        if segment.text.strip()
-    ).strip()
-
-    return text
 
 
 # ============================================================
