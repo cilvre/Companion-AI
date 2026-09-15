@@ -620,3 +620,249 @@ input {
   opacity: 0.42;
   cursor: default;
 }
+
+
+/* ==========================================================
+   Settings
+   ========================================================== */
+
+select {
+  font: inherit;
+}
+
+.settings-body {
+  min-height: 100vh;
+  overflow-y: auto;
+}
+
+.settings-page {
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding: 48px 28px 72px;
+}
+
+.settings-header {
+  margin-bottom: 30px;
+}
+
+.settings-back-link {
+  padding-left: 0;
+}
+
+.settings-heading {
+  margin-top: 32px;
+}
+
+.settings-heading h1 {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 650;
+}
+
+.settings-heading p {
+  max-width: 620px;
+  margin: 10px 0 0;
+  color: var(--text-soft);
+  line-height: 1.6;
+}
+
+.settings-form {
+  margin: 0;
+}
+
+.settings-card {
+  margin-top: 18px;
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(32, 44, 64, 0.88),
+      rgba(24, 34, 52, 0.94)
+    );
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.16);
+}
+
+.settings-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.settings-card-heading h2 {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 650;
+}
+
+.settings-card-heading p {
+  margin: 7px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.settings-section-icon {
+  font-size: 1.25rem;
+  opacity: 0.8;
+}
+
+.settings-field {
+  margin: 26px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-field > label,
+.settings-field > legend {
+  margin-bottom: 9px;
+  color: var(--text-soft);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.settings-device-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr)
+    auto;
+  gap: 10px;
+}
+
+.settings-device-row select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+  background: var(--panel-deep);
+  color: var(--text);
+}
+
+.settings-device-row select:focus {
+  border-color: rgba(132, 111, 226, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(115, 95, 211, 0.12);
+}
+
+.settings-help {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.settings-choice {
+  margin-top: 10px;
+  padding: 14px 15px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+}
+
+.settings-choice:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.settings-choice input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.settings-choice span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-choice strong {
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.settings-choice small {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.settings-actions {
+  margin-top: 26px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.primary-button,
+.secondary-button {
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-button {
+  border: 0;
+  background: var(--accent);
+  color: white;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.secondary-button {
+  border: 1px solid var(--border-strong);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+}
+
+.secondary-button:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.primary-button:disabled,
+.secondary-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-status {
+  color: var(--green);
+  font-size: 0.86rem;
+}
+
+.settings-future-card {
+  opacity: 0.62;
+}
+
+@media (max-width: 620px) {
+  .settings-page {
+    padding:
+      30px
+      18px
+      54px;
+  }
+
+  .settings-device-row {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

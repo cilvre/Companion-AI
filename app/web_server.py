@@ -678,6 +678,15 @@ class CompanionRequestHandler(
             )
             return
 
+        if path == "/settings.js":
+            self._serve_file(
+                WEB_ROOT / "settings.js",
+                content_type=(
+                    "application/javascript"
+                ),
+            )
+            return
+
         if path == "/api/state":
             self._serve_state()
             return

@@ -12,6 +12,10 @@ let microphoneChunks = [];
 let microphoneRecording = false;
 let microphoneSampleRate = 0;
 
+let microphoneMode = "manual";
+let microphoneDeviceId = null;
+let microphonePushHeld = false;
+
 const transcript = document.querySelector(
   "#transcript"
 );
@@ -103,6 +107,38 @@ function updateVolumePresentation() {
   volumeValue.textContent = `${value}%`;
 
   volumeSlider.disabled = !voiceToggle.checked;
+}
+
+
+function updateMicrophoneIdlePresentation() {
+  if (
+    microphoneRecording
+    || microphoneButton.classList.contains(
+      "processing"
+    )
+  ) {
+    return;
+  }
+
+  if (microphoneMode === "push_to_talk") {
+    microphoneLabel.textContent = (
+      "Push to talk"
+    );
+
+    microphoneButton.title = (
+      "Hold to talk"
+    );
+
+    return;
+  }
+
+  microphoneLabel.textContent = (
+    "Microphone"
+  );
+
+  microphoneButton.title = (
+    "Start microphone recording"
+  );
 }
 
 
@@ -460,6 +496,20 @@ async function loadState() {
 
     updateVolumePresentation();
 
+    if (state.settings) {
+      microphoneMode = (
+        state.settings.microphone_mode
+        || "manual"
+      );
+
+      microphoneDeviceId = (
+        state.settings.microphone_device_id
+        || null
+      );
+    }
+
+    updateMicrophoneIdlePresentation();
+
   } catch {
     onlineDot.classList.add(
       "offline"
@@ -548,14 +598,22 @@ async function startMicrophoneRecording() {
   }
 
   try {
+    const audioConstraints = {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
+    if (microphoneDeviceId) {
+      audioConstraints.deviceId = {
+        exact: microphoneDeviceId,
+      };
+    }
+
     microphoneStream = (
       await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: audioConstraints,
       })
     );
 
@@ -607,13 +665,28 @@ async function startMicrophoneRecording() {
       "recording"
     );
 
-    microphoneLabel.textContent = (
-      "Stop recording"
-    );
+    if (microphoneMode === "push_to_talk") {
+      microphoneLabel.textContent = (
+        "Release to send"
+      );
 
-    microphoneButton.title = (
-      "Stop microphone recording"
-    );
+      microphoneButton.title = (
+        "Release to transcribe and send"
+      );
+
+      if (!microphonePushHeld) {
+        await stopMicrophoneRecording();
+      }
+
+    } else {
+      microphoneLabel.textContent = (
+        "Stop recording"
+      );
+
+      microphoneButton.title = (
+        "Stop microphone recording"
+      );
+    }
 
   } catch (error) {
     showError(
@@ -788,13 +861,7 @@ async function stopMicrophoneRecording() {
 
     microphoneButton.disabled = false;
 
-    microphoneLabel.textContent = (
-      "Microphone"
-    );
-
-    microphoneButton.title = (
-      "Start microphone recording"
-    );
+    updateMicrophoneIdlePresentation();
 
     messageInput.focus();
   }
@@ -804,11 +871,110 @@ async function stopMicrophoneRecording() {
 microphoneButton.addEventListener(
   "click",
   async () => {
+    if (microphoneMode !== "manual") {
+      return;
+    }
+
     if (microphoneRecording) {
       await stopMicrophoneRecording();
     } else {
       await startMicrophoneRecording();
     }
+  }
+);
+
+
+microphoneButton.addEventListener(
+  "pointerdown",
+  async (event) => {
+    if (
+      microphoneMode !== "push_to_talk"
+      || event.button !== 0
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    microphonePushHeld = true;
+
+    try {
+      microphoneButton.setPointerCapture(
+        event.pointerId
+      );
+    } catch {
+      // Pointer capture is optional.
+    }
+
+    await startMicrophoneRecording();
+  }
+);
+
+
+async function releasePushToTalk() {
+  if (microphoneMode !== "push_to_talk") {
+    return;
+  }
+
+  microphonePushHeld = false;
+
+  if (microphoneRecording) {
+    await stopMicrophoneRecording();
+  }
+}
+
+
+microphoneButton.addEventListener(
+  "pointerup",
+  releasePushToTalk
+);
+
+
+microphoneButton.addEventListener(
+  "pointercancel",
+  releasePushToTalk
+);
+
+
+microphoneButton.addEventListener(
+  "keydown",
+  async (event) => {
+    if (
+      microphoneMode !== "push_to_talk"
+      || event.repeat
+      || (
+        event.key !== " "
+        && event.key !== "Enter"
+      )
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    microphonePushHeld = true;
+
+    await startMicrophoneRecording();
+  }
+);
+
+
+microphoneButton.addEventListener(
+  "keyup",
+  async (event) => {
+    if (
+      microphoneMode !== "push_to_talk"
+      || (
+        event.key !== " "
+        && event.key !== "Enter"
+      )
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    await releasePushToTalk();
   }
 );
 

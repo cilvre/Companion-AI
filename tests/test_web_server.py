@@ -573,3 +573,53 @@ def test_message_rejects_unknown_source(
     assert status == 400
     assert "source" in payload["error"]
     assert fake_session.entries == []
+
+
+def test_settings_page_exposes_microphone_controls(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(
+        server,
+        "GET",
+        "/settings",
+    )
+
+    assert status == 200
+
+    assert content_type.startswith(
+        "text/html"
+    )
+
+    html = content.decode("utf-8")
+
+    assert "Microphone device" in html
+    assert "Click to start / stop" in html
+    assert "Push to talk" in html
+    assert "Detect microphones" in html
+    assert "/settings.js" in html
+
+
+def test_settings_javascript_is_served(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+
+    assert status == 200
+
+    assert content_type.startswith(
+        "application/javascript"
+    )
+
+    javascript = content.decode("utf-8")
+
+    assert "enumerateDevices" in javascript
+    assert "getUserMedia" in javascript
+    assert "/api/settings" in javascript

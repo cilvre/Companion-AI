@@ -10,38 +10,174 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 
-<body>
-  <main
-    style="
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 60px 28px;
-    "
-  >
-    <a
-      href="/"
-      class="settings-link"
-      style="padding-left: 0;"
-    >
-      ← Conversation
-    </a>
+<body class="settings-body">
+  <main class="settings-page">
+    <header class="settings-header">
+      <a
+        href="/"
+        class="settings-link settings-back-link"
+      >
+        ← Conversation
+      </a>
 
-    <h1 style="margin-top: 34px;">
-      Settings
-    </h1>
+      <div class="settings-heading">
+        <h1>Settings</h1>
+        <p>
+          Choose how you talk with your companion
+          and how Companion AI behaves on this
+          device.
+        </p>
+      </div>
+    </header>
 
-    <p
-      style="
-        max-width: 580px;
-        color: var(--text-soft);
-        line-height: 1.6;
-      "
+    <form
+      id="microphone-settings-form"
+      class="settings-form"
     >
-      Less frequently used companion, microphone,
-      listening, playback-device, and interface
-      controls will live here as those capabilities
-      are added.
-    </p>
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Microphone</h2>
+            <p>
+              Choose the microphone used for spoken
+              messages.
+            </p>
+          </div>
+
+          <span class="settings-section-icon"
+                aria-hidden="true">
+            🎙
+          </span>
+        </div>
+
+        <div class="settings-field">
+          <label for="microphone-device">
+            Microphone device
+          </label>
+
+          <div class="settings-device-row">
+            <select
+              id="microphone-device"
+              name="microphone_device_id"
+            >
+              <option value="">
+                System default
+              </option>
+            </select>
+
+            <button
+              id="detect-microphones"
+              class="secondary-button"
+              type="button"
+            >
+              Detect microphones
+            </button>
+          </div>
+
+          <p class="settings-help">
+            Browser permission may be required before
+            microphone names can be shown.
+          </p>
+        </div>
+
+        <fieldset class="settings-field">
+          <legend>Input mode</legend>
+
+          <label class="settings-choice">
+            <input
+              type="radio"
+              name="microphone_mode"
+              value="manual"
+              checked
+            >
+
+            <span>
+              <strong>Click to start / stop</strong>
+              <small>
+                Click the microphone once to start
+                recording and again to send.
+              </small>
+            </span>
+          </label>
+
+          <label class="settings-choice">
+            <input
+              type="radio"
+              name="microphone_mode"
+              value="push_to_talk"
+            >
+
+            <span>
+              <strong>Push to talk</strong>
+              <small>
+                Hold the microphone button while
+                speaking and release it to send.
+              </small>
+            </span>
+          </label>
+        </fieldset>
+
+        <div class="settings-actions">
+          <button
+            id="save-microphone-settings"
+            class="primary-button"
+            type="submit"
+          >
+            Save microphone settings
+          </button>
+
+          <span
+            id="settings-status"
+            class="settings-status"
+            role="status"
+            aria-live="polite"
+          ></span>
+        </div>
+
+        <div
+          id="settings-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
+
+    <section class="settings-card settings-future-card">
+      <div class="settings-card-heading">
+        <div>
+          <h2>Voice output</h2>
+          <p>
+            Output-device selection will be available
+            here next.
+          </p>
+        </div>
+
+        <span class="settings-section-icon"
+              aria-hidden="true">
+          🔊
+        </span>
+      </div>
+    </section>
+
+    <section class="settings-card settings-future-card">
+      <div class="settings-card-heading">
+        <div>
+          <h2>Companion startup</h2>
+          <p>
+            Companion selection, defaults, and
+            “Meet someone new” will live here.
+          </p>
+        </div>
+
+        <span class="settings-section-icon"
+              aria-hidden="true">
+          ◇
+        </span>
+      </div>
+    </section>
   </main>
+
+  <script src="/settings.js"></script>
 </body>
 </html>
