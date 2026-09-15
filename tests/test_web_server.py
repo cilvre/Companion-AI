@@ -418,3 +418,158 @@ def test_root_serves_companion_interface(
     assert "Companion AI" in html
     assert "Voice output" in html
     assert "Microphone" in html
+
+
+def test_transcribe_endpoint_returns_recognized_text(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    seen = []
+
+    def fake_transcribe(path):
+        path = Path(path)
+
+        seen.append(
+            (
+                path.exists(),
+                path.read_bytes(),
+            )
+        )
+
+        return "Hello from microphone"
+
+    monkeypatch.setattr(
+        web_server,
+        "transcribe_audio",
+        fake_transcribe,
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "has_speech_signal",
+        lambda path: True,
+    )
+
+    wav = (
+        b"RIFF"
+        + b"\x00\x00\x00\x00"
+        + b"WAVE"
+        + b"fake-audio"
+    )
+
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_port,
+        timeout=2,
+    )
+
+    connection.request(
+        "POST",
+        "/api/transcribe",
+        body=wav,
+        headers={
+            "Content-Type": "audio/wav",
+        },
+    )
+
+    response = connection.getresponse()
+    content = response.read()
+    connection.close()
+
+    assert response.status == 200
+
+    assert json.loads(
+        content.decode("utf-8")
+    ) == {
+        "text": "Hello from microphone",
+    }
+
+    assert seen == [
+        (
+            True,
+            wav,
+        )
+    ]
+
+
+def test_transcribe_endpoint_rejects_non_wav(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_port,
+        timeout=2,
+    )
+
+    connection.request(
+        "POST",
+        "/api/transcribe",
+        body=b"not-a-wave-file",
+        headers={
+            "Content-Type": "audio/wav",
+        },
+    )
+
+    response = connection.getresponse()
+    content = response.read()
+    connection.close()
+
+    assert response.status == 400
+
+    payload = json.loads(
+        content.decode("utf-8")
+    )
+
+    assert "WAV" in payload["error"]
+
+
+def test_voice_message_uses_voice_source(
+    web_app,
+):
+    server, fake_session, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/message",
+        {
+            "text": "Spoken message",
+            "source": "voice",
+        },
+    )
+
+    assert status == 200
+
+    assert payload["turn"]["source"] == "voice"
+
+    assert fake_session.entries[0].turn_source == (
+        "voice"
+    )
+
+    assert fake_session.entries[1].turn_source == (
+        "voice"
+    )
+
+
+def test_message_rejects_unknown_source(
+    web_app,
+):
+    server, fake_session, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/message",
+        {
+            "text": "Hello",
+            "source": "telepathy",
+        },
+    )
+
+    assert status == 400
+    assert "source" in payload["error"]
+    assert fake_session.entries == []

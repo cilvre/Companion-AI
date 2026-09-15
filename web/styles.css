@@ -591,3 +591,32 @@ input {
     margin-left: 0;
   }
 }
+
+.microphone-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.microphone-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.microphone-button.recording {
+  color: #f0a7ad;
+}
+
+.microphone-button.processing {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.microphone-button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}

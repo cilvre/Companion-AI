@@ -2,6 +2,7 @@ from dataclasses import asdict
 import json
 import mimetypes
 from pathlib import Path
+import tempfile
 from threading import RLock, Thread
 from urllib.parse import parse_qs, urlparse
 from http.server import (
@@ -13,10 +14,15 @@ from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
 from app.session import ACTIVE_SESSION
+from app.transcription import (
+    has_speech_signal,
+    transcribe_audio,
+)
 
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
+MAX_AUDIO_REQUEST_BYTES = 5 * 1024 * 1024
 
 
 class CompanionRuntimeState:
@@ -243,6 +249,60 @@ class CompanionRequestHandler(
                 "Invalid JSON body"
             ) from exc
 
+    def _read_wav(self):
+        content_type = (
+            self.headers.get(
+                "Content-Type",
+                "",
+            )
+            .split(";", 1)[0]
+            .strip()
+            .lower()
+        )
+
+        if content_type not in {
+            "audio/wav",
+            "audio/x-wav",
+        }:
+            raise ValueError(
+                "Content-Type must be audio/wav"
+            )
+
+        raw_length = self.headers.get(
+            "Content-Length",
+            "0",
+        )
+
+        try:
+            length = int(raw_length)
+        except ValueError as exc:
+            raise ValueError(
+                "Invalid Content-Length"
+            ) from exc
+
+        if length <= 0:
+            raise ValueError(
+                "Audio body is required"
+            )
+
+        if length > MAX_AUDIO_REQUEST_BYTES:
+            raise ValueError(
+                "Audio recording is too large"
+            )
+
+        content = self.rfile.read(length)
+
+        if (
+            len(content) < 12
+            or content[:4] != b"RIFF"
+            or content[8:12] != b"WAVE"
+        ):
+            raise ValueError(
+                "Audio body is not a WAV file"
+            )
+
+        return content
+
     def _serve_file(
         self,
         path,
@@ -364,6 +424,62 @@ class CompanionRequestHandler(
 
         self._serve_file(avatar)
 
+    def _handle_transcribe(self):
+        try:
+            audio = self._read_wav()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc)
+            )
+            return
+
+        temporary_path = None
+
+        try:
+            with tempfile.NamedTemporaryFile(
+                suffix=".wav",
+                delete=False,
+            ) as handle:
+                handle.write(audio)
+                temporary_path = Path(
+                    handle.name
+                )
+
+            text = transcribe_audio(
+                temporary_path
+            ).strip()
+
+        except Exception as exc:
+            print(
+                f"\nWEB TRANSCRIPTION ERROR: {exc}\n"
+            )
+
+            self._send_json_error(
+                "The recording could not "
+                "be transcribed.",
+                status=500,
+            )
+            return
+
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(
+                    missing_ok=True
+                )
+
+        if not text:
+            self._send_json_error(
+                "No speech was recognized.",
+                status=422,
+            )
+            return
+
+        self._send_json(
+            {
+                "text": text,
+            }
+        )
+
     def _handle_message(self):
         try:
             payload = self._read_json()
@@ -378,6 +494,19 @@ class CompanionRequestHandler(
             return
 
         text = payload.get("text")
+        source = payload.get(
+            "source",
+            "text",
+        )
+
+        if source not in {
+            "text",
+            "voice",
+        }:
+            self._send_json_error(
+                "source must be text or voice"
+            )
+            return
 
         if not isinstance(text, str):
             self._send_json_error(
@@ -398,7 +527,7 @@ class CompanionRequestHandler(
         try:
             turn = ACTIVE_SESSION.submit(
                 text,
-                source="text",
+                source=source,
             )
         except Exception as exc:
             RUNTIME_STATE.end_turn()
@@ -514,6 +643,10 @@ class CompanionRequestHandler(
 
     def do_POST(self):
         parsed = urlparse(self.path)
+
+        if parsed.path == "/api/transcribe":
+            self._handle_transcribe()
+            return
 
         if parsed.path == "/api/message":
             self._handle_message()

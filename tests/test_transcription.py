@@ -144,3 +144,85 @@ def test_transcribe_audio_returns_empty_for_silent_result(
         )
         == ""
     )
+
+
+def test_silence_has_no_speech_signal(
+    monkeypatch,
+):
+    import numpy as np
+
+    monkeypatch.setattr(
+        transcription.sf,
+        "read",
+        lambda *args, **kwargs: (
+            np.zeros(
+                (16000, 1),
+                dtype=np.float32,
+            ),
+            16000,
+        ),
+    )
+
+    assert (
+        transcription.has_speech_signal(
+            "/tmp/silence.wav"
+        )
+        is False
+    )
+
+
+def test_low_level_noise_has_no_speech_signal(
+    monkeypatch,
+):
+    import numpy as np
+
+    noise = np.full(
+        (16000, 1),
+        0.0005,
+        dtype=np.float32,
+    )
+
+    monkeypatch.setattr(
+        transcription.sf,
+        "read",
+        lambda *args, **kwargs: (
+            noise,
+            16000,
+        ),
+    )
+
+    assert (
+        transcription.has_speech_signal(
+            "/tmp/noise.wav"
+        )
+        is False
+    )
+
+
+def test_clear_audio_has_speech_signal(
+    monkeypatch,
+):
+    import numpy as np
+
+    samples = np.zeros(
+        (16000, 1),
+        dtype=np.float32,
+    )
+
+    samples[4000:12000, 0] = 0.05
+
+    monkeypatch.setattr(
+        transcription.sf,
+        "read",
+        lambda *args, **kwargs: (
+            samples,
+            16000,
+        ),
+    )
+
+    assert (
+        transcription.has_speech_signal(
+            "/tmp/speech.wav"
+        )
+        is True
+    )

@@ -4,6 +4,14 @@ let lastEntryId = 0;
 let companionName = "Companion";
 let submitting = false;
 
+let microphoneStream = null;
+let microphoneContext = null;
+let microphoneSource = null;
+let microphoneProcessor = null;
+let microphoneChunks = [];
+let microphoneRecording = false;
+let microphoneSampleRate = 0;
+
 const transcript = document.querySelector(
   "#transcript"
 );
@@ -30,6 +38,14 @@ const messageInput = document.querySelector(
 
 const sendButton = document.querySelector(
   "#send-button"
+);
+
+const microphoneButton = document.querySelector(
+  "#microphone-button"
+);
+
+const microphoneLabel = document.querySelector(
+  "#microphone-label"
 );
 
 const voiceToggle = document.querySelector(
@@ -157,6 +173,187 @@ function addTemporaryUserMessage(text) {
 
   emptyState.hidden = true;
   scrollTranscript();
+}
+
+
+function combineFloat32Chunks(chunks) {
+  const totalLength = chunks.reduce(
+    (total, chunk) => total + chunk.length,
+    0
+  );
+
+  const result = new Float32Array(
+    totalLength
+  );
+
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return result;
+}
+
+
+function resampleTo16k(
+  samples,
+  sourceRate
+) {
+  const targetRate = 16000;
+
+  if (sourceRate === targetRate) {
+    return samples;
+  }
+
+  const ratio = sourceRate / targetRate;
+
+  const outputLength = Math.floor(
+    samples.length / ratio
+  );
+
+  const output = new Float32Array(
+    outputLength
+  );
+
+  for (
+    let index = 0;
+    index < outputLength;
+    index += 1
+  ) {
+    const start = Math.floor(
+      index * ratio
+    );
+
+    const end = Math.min(
+      samples.length,
+      Math.floor(
+        (index + 1) * ratio
+      )
+    );
+
+    let sum = 0;
+
+    for (
+      let sourceIndex = start;
+      sourceIndex < end;
+      sourceIndex += 1
+    ) {
+      sum += samples[sourceIndex];
+    }
+
+    output[index] = (
+      end > start
+        ? sum / (end - start)
+        : samples[start] || 0
+    );
+  }
+
+  return output;
+}
+
+
+function encodeMonoWav16k(samples) {
+  const bytesPerSample = 2;
+  const dataLength = (
+    samples.length * bytesPerSample
+  );
+
+  const buffer = new ArrayBuffer(
+    44 + dataLength
+  );
+
+  const view = new DataView(buffer);
+
+  function writeString(offset, value) {
+    for (
+      let index = 0;
+      index < value.length;
+      index += 1
+    ) {
+      view.setUint8(
+        offset + index,
+        value.charCodeAt(index)
+      );
+    }
+  }
+
+  writeString(0, "RIFF");
+  view.setUint32(
+    4,
+    36 + dataLength,
+    true
+  );
+
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+
+  view.setUint32(
+    24,
+    16000,
+    true
+  );
+
+  view.setUint32(
+    28,
+    16000 * bytesPerSample,
+    true
+  );
+
+  view.setUint16(
+    32,
+    bytesPerSample,
+    true
+  );
+
+  view.setUint16(
+    34,
+    16,
+    true
+  );
+
+  writeString(36, "data");
+
+  view.setUint32(
+    40,
+    dataLength,
+    true
+  );
+
+  let offset = 44;
+
+  for (const sample of samples) {
+    const clamped = Math.max(
+      -1,
+      Math.min(1, sample)
+    );
+
+    const value = (
+      clamped < 0
+        ? clamped * 0x8000
+        : clamped * 0x7fff
+    );
+
+    view.setInt16(
+      offset,
+      value,
+      true
+    );
+
+    offset += 2;
+  }
+
+  return new Blob(
+    [buffer],
+    {
+      type: "audio/wav",
+    }
+  );
 }
 
 
@@ -330,6 +527,292 @@ async function updateAudio(update) {
 }
 
 
+async function startMicrophoneRecording() {
+  if (
+    submitting
+    || microphoneRecording
+  ) {
+    return;
+  }
+
+  clearError();
+
+  if (
+    !navigator.mediaDevices
+    || !navigator.mediaDevices.getUserMedia
+  ) {
+    showError(
+      "Browser microphone access is not available."
+    );
+    return;
+  }
+
+  try {
+    microphoneStream = (
+      await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+    );
+
+    microphoneContext = new AudioContext();
+
+    microphoneSampleRate = (
+      microphoneContext.sampleRate
+    );
+
+    microphoneSource = (
+      microphoneContext.createMediaStreamSource(
+        microphoneStream
+      )
+    );
+
+    microphoneProcessor = (
+      microphoneContext.createScriptProcessor(
+        4096,
+        1,
+        1
+      )
+    );
+
+    microphoneChunks = [];
+
+    microphoneProcessor.onaudioprocess = (
+      event
+    ) => {
+      const input = (
+        event.inputBuffer.getChannelData(0)
+      );
+
+      microphoneChunks.push(
+        new Float32Array(input)
+      );
+    };
+
+    microphoneSource.connect(
+      microphoneProcessor
+    );
+
+    microphoneProcessor.connect(
+      microphoneContext.destination
+    );
+
+    microphoneRecording = true;
+
+    microphoneButton.classList.add(
+      "recording"
+    );
+
+    microphoneLabel.textContent = (
+      "Stop recording"
+    );
+
+    microphoneButton.title = (
+      "Stop microphone recording"
+    );
+
+  } catch (error) {
+    showError(
+      error.message
+      || "Microphone access failed."
+    );
+
+    await cleanupMicrophone();
+  }
+}
+
+
+async function cleanupMicrophone() {
+  if (microphoneProcessor) {
+    microphoneProcessor.disconnect();
+    microphoneProcessor.onaudioprocess = null;
+  }
+
+  if (microphoneSource) {
+    microphoneSource.disconnect();
+  }
+
+  if (microphoneStream) {
+    for (
+      const track
+      of microphoneStream.getTracks()
+    ) {
+      track.stop();
+    }
+  }
+
+  if (microphoneContext) {
+    try {
+      await microphoneContext.close();
+    } catch {
+      // Already closed.
+    }
+  }
+
+  microphoneStream = null;
+  microphoneContext = null;
+  microphoneSource = null;
+  microphoneProcessor = null;
+}
+
+
+async function stopMicrophoneRecording() {
+  if (!microphoneRecording) {
+    return;
+  }
+
+  microphoneRecording = false;
+
+  microphoneButton.classList.remove(
+    "recording"
+  );
+
+  microphoneButton.classList.add(
+    "processing"
+  );
+
+  microphoneButton.disabled = true;
+
+  microphoneLabel.textContent = (
+    "Transcribing…"
+  );
+
+  const chunks = microphoneChunks;
+  const sampleRate = microphoneSampleRate;
+
+  microphoneChunks = [];
+
+  await cleanupMicrophone();
+
+  try {
+    if (!chunks.length) {
+      throw new Error(
+        "No microphone audio was captured."
+      );
+    }
+
+    const combined = (
+      combineFloat32Chunks(chunks)
+    );
+
+    const samples16k = resampleTo16k(
+      combined,
+      sampleRate
+    );
+
+    const wav = encodeMonoWav16k(
+      samples16k
+    );
+
+    const transcription = await fetchJSON(
+      "/api/transcribe",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "audio/wav",
+        },
+        body: wav,
+      }
+    );
+
+    const text = (
+      transcription.text || ""
+    ).trim();
+
+    if (!text) {
+      throw new Error(
+        "No speech was recognized."
+      );
+    }
+
+    clearError();
+
+    submitting = true;
+
+    messageInput.disabled = true;
+    sendButton.disabled = true;
+
+    addTemporaryUserMessage(text);
+    setThinking(true);
+
+    try {
+      await fetchJSON(
+        "/api/message",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            text,
+            source: "voice",
+          }),
+        }
+      );
+
+      clearTemporaryMessages();
+      setThinking(false);
+
+      submitting = false;
+
+      await syncTranscript();
+
+    } catch (error) {
+      clearTemporaryMessages();
+      showError(error.message);
+      submitting = false;
+
+    } finally {
+      setThinking(false);
+
+      messageInput.disabled = false;
+      sendButton.disabled = false;
+
+      await loadState();
+    }
+
+  } catch (error) {
+    showError(
+      error.message
+      || "Microphone transcription failed."
+    );
+
+  } finally {
+    microphoneButton.classList.remove(
+      "processing"
+    );
+
+    microphoneButton.disabled = false;
+
+    microphoneLabel.textContent = (
+      "Microphone"
+    );
+
+    microphoneButton.title = (
+      "Start microphone recording"
+    );
+
+    messageInput.focus();
+  }
+}
+
+
+microphoneButton.addEventListener(
+  "click",
+  async () => {
+    if (microphoneRecording) {
+      await stopMicrophoneRecording();
+    } else {
+      await startMicrophoneRecording();
+    }
+  }
+);
+
+
 messageForm.addEventListener(
   "submit",
   async (event) => {
@@ -366,6 +849,7 @@ messageForm.addEventListener(
           },
           body: JSON.stringify({
             text,
+            source: "text",
           }),
         }
       );

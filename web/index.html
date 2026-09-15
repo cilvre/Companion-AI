@@ -130,13 +130,15 @@
 
         <div class="control-strip">
           <button
-            class="control-button disabled-control"
+            id="microphone-button"
+            class="control-button microphone-button"
             type="button"
-            disabled
-            title="Microphone input is the next interface milestone"
+            title="Start microphone recording"
           >
             <span aria-hidden="true">🎙</span>
-            Microphone
+            <span id="microphone-label">
+              Microphone
+            </span>
           </button>
 
           <label class="voice-toggle">
