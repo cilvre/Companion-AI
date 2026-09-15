@@ -1,0 +1,29 @@
+from app.config import COMPANION_DISPLAY_NAME
+from app.tts import generate_voice
+from app.audio import play_audio
+
+
+def speak_companion(
+    text: str,
+    *,
+    volume: float = 1.0,
+):
+    if not text or not text.strip():
+        print("TTS skipped: empty response.")
+        return
+
+    print(
+        f"\nGenerating "
+        f"{COMPANION_DISPLAY_NAME}'s voice..."
+    )
+
+    host_output = generate_voice(text)
+
+    if not host_output:
+        print("TTS skipped: empty response.")
+        return
+
+    play_audio(
+        host_output,
+        volume=volume,
+    )

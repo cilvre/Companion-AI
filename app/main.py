@@ -1,10 +1,10 @@
 from app.config import COMPANION_DISPLAY_NAME
 from app.memory import init_memory
 from app.session import ACTIVE_SESSION
+from app.output import AUDIO_OUTPUT
 from app.voice import (
     vad,
     transcribe,
-    speak_companion,
     record_microphone,
 )
 
@@ -57,8 +57,8 @@ def main():
                     f"{turn.response_text}"
                 )
 
-            if turn.should_speak:
-                speak_companion(
+            if turn.response_text:
+                AUDIO_OUTPUT.speak(
                     turn.response_text
                 )
 

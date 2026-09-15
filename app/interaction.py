@@ -17,7 +17,6 @@ class CompanionTurn:
     response_text: str | None
     source: str
     kind: str
-    should_speak: bool
 
 
 def process_companion_turn(
@@ -49,7 +48,6 @@ def process_companion_turn(
             response_text=None,
             source=source,
             kind="empty",
-            should_speak=False,
         )
 
     if process_memory_command(text):
@@ -58,7 +56,6 @@ def process_companion_turn(
             response_text="Okay. I'll forget that.",
             source=source,
             kind="memory_command",
-            should_speak=False,
         )
 
     conversation_command = process_conversation_command(
@@ -71,7 +68,6 @@ def process_companion_turn(
             response_text="One sentence mode enabled.",
             source=source,
             kind="conversation_command",
-            should_speak=False,
         )
 
     if conversation_command == "one_sentence_mode_disabled":
@@ -80,7 +76,6 @@ def process_companion_turn(
             response_text="Normal mode enabled.",
             source=source,
             kind="conversation_command",
-            should_speak=False,
         )
 
     answer = ask_companion(text)
@@ -91,7 +86,6 @@ def process_companion_turn(
             response_text=None,
             source=source,
             kind="no_response",
-            should_speak=False,
         )
 
     # User memories are saved directly.
@@ -107,5 +101,4 @@ def process_companion_turn(
         response_text=answer,
         source=source,
         kind="conversation",
-        should_speak=True,
     )

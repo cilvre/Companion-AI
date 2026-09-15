@@ -195,7 +195,6 @@ def test_normal_turn_runs_memory_extraction(
     )
 
     assert turn.kind == "conversation"
-    assert turn.should_speak is True
     assert turn.response_text == "Companion reply"
 
     assert extracted == [
@@ -253,7 +252,6 @@ def test_memory_command_bypasses_llm_and_extraction(
     assert turn.response_text == (
         "Okay. I'll forget that."
     )
-    assert turn.should_speak is False
 
 
 def test_conversation_mode_command_bypasses_llm(
@@ -281,7 +279,6 @@ def test_conversation_mode_command_bypasses_llm(
     assert turn.response_text == (
         "One sentence mode enabled."
     )
-    assert turn.should_speak is False
 
     assert conversation.is_conversation_mode_enabled(
         "one_sentence_mode"
@@ -324,7 +321,6 @@ def test_no_response_does_not_extract_memories(
 
     assert turn.kind == "no_response"
     assert turn.response_text is None
-    assert turn.should_speak is False
 
 
 def test_empty_turn_does_nothing(
@@ -355,4 +351,3 @@ def test_empty_turn_does_nothing(
     assert turn.user_text == ""
     assert turn.kind == "empty"
     assert turn.response_text is None
-    assert turn.should_speak is False

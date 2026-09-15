@@ -19,10 +19,6 @@ def make_turn(
         response_text=response_text,
         source=source,
         kind=kind,
-        should_speak=(
-            kind == "conversation"
-            and response_text is not None
-        ),
     )
 
 

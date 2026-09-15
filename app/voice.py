@@ -33,8 +33,6 @@ from app.audio import (
 from faster_whisper import WhisperModel
 from silero_vad import load_silero_vad, VADIterator
 
-from app.tts import generate_voice
-from app.audio import play_audio
 
 # ============================================================
 # Load Whisper
@@ -95,26 +93,6 @@ def transcribe():
 
     return text
 
-
-# ============================================================
-# Companion voice output
-# ============================================================
-
-def speak_companion(text):
-
-    if not text or not text.strip():
-        print("TTS skipped: empty response.")
-        return
-
-    print(f"\nGenerating {COMPANION_DISPLAY_NAME}'s voice...")
-
-    host_output = generate_voice(text)
-
-    if not host_output:
-        print("TTS skipped: empty response.")
-        return
-
-    play_audio(host_output)
 
 # ============================================================
 # Microphone recording

@@ -19,7 +19,7 @@ def generate_voice(text):
             "text_filtering": "standard",
             "character_voice_gen": VOICE,
             "language": "en",
-            "output_file_name": "ava_conversation",
+            "output_file_name": f"{COMPANION_ID}_conversation",
         },
         timeout=180,
     )
