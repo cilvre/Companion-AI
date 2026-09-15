@@ -1,0 +1,420 @@
+import http.client
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from threading import Thread
+
+import pytest
+
+import app.web_server as web_server
+from app.interaction import CompanionTurn
+from app.output import CompanionAudioOutput
+from app.session import TranscriptEntry
+
+
+class FakeSession:
+    def __init__(self):
+        self.entries = []
+        self.next_id = 1
+
+    def _append(
+        self,
+        *,
+        role,
+        text,
+        source,
+        kind,
+    ):
+        entry = TranscriptEntry(
+            id=self.next_id,
+            role=role,
+            text=text,
+            turn_source=source,
+            kind=kind,
+        )
+
+        self.next_id += 1
+        self.entries.append(entry)
+
+    def submit(
+        self,
+        text,
+        *,
+        source="text",
+    ):
+        response = f"Reply to {text}"
+
+        self._append(
+            role="user",
+            text=text,
+            source=source,
+            kind="conversation",
+        )
+
+        self._append(
+            role="companion",
+            text=response,
+            source=source,
+            kind="conversation",
+        )
+
+        return CompanionTurn(
+            user_text=text,
+            response_text=response,
+            source=source,
+            kind="conversation",
+        )
+
+    def entries_after(self, entry_id):
+        return tuple(
+            entry
+            for entry in self.entries
+            if entry.id > entry_id
+        )
+
+
+@pytest.fixture
+def web_app(
+    monkeypatch,
+    tmp_path,
+):
+    avatar = tmp_path / "default.png"
+    avatar.write_bytes(b"avatar-bytes")
+
+    profile = SimpleNamespace(
+        id="rowan",
+        display_name="Rowan",
+        avatar_for=lambda state=None: avatar,
+    )
+
+    fake_session = FakeSession()
+
+    audio_output = CompanionAudioOutput(
+        voice_enabled=True,
+        volume=0.8,
+    )
+
+    spoken = []
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_COMPANION",
+        profile,
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        fake_session,
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "AUDIO_OUTPUT",
+        audio_output,
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "_start_speech_background",
+        lambda text: spoken.append(text),
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "RUNTIME_STATE",
+        web_server.CompanionRuntimeState(),
+    )
+
+    server = web_server.create_server(
+        host="127.0.0.1",
+        port=0,
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+    thread.start()
+
+    yield (
+        server,
+        fake_session,
+        audio_output,
+        spoken,
+    )
+
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+
+
+def request(
+    server,
+    method,
+    path,
+    payload=None,
+):
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_port,
+        timeout=2,
+    )
+
+    body = None
+    headers = {}
+
+    if payload is not None:
+        body = json.dumps(payload)
+        headers["Content-Type"] = (
+            "application/json"
+        )
+
+    connection.request(
+        method,
+        path,
+        body=body,
+        headers=headers,
+    )
+
+    response = connection.getresponse()
+    content = response.read()
+
+    connection.close()
+
+    return (
+        response.status,
+        response.getheader(
+            "Content-Type"
+        ),
+        content,
+    )
+
+
+def json_request(
+    server,
+    method,
+    path,
+    payload=None,
+):
+    status, content_type, content = request(
+        server,
+        method,
+        path,
+        payload,
+    )
+
+    assert content_type.startswith(
+        "application/json"
+    )
+
+    return (
+        status,
+        json.loads(
+            content.decode("utf-8")
+        ),
+    )
+
+
+def test_state_exposes_active_companion(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/state",
+    )
+
+    assert status == 200
+    assert payload["online"] is True
+    assert payload["status"] == "ready"
+
+    assert payload["companion"] == {
+        "id": "rowan",
+        "display_name": "Rowan",
+        "avatar_url": "/api/avatar",
+    }
+
+    assert payload["audio"] == {
+        "voice_enabled": True,
+        "volume": 0.8,
+    }
+
+
+def test_avatar_endpoint_serves_profile_asset(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, _, content = request(
+        server,
+        "GET",
+        "/api/avatar",
+    )
+
+    assert status == 200
+    assert content == b"avatar-bytes"
+
+
+def test_message_uses_shared_session_and_schedules_tts(
+    web_app,
+):
+    (
+        server,
+        fake_session,
+        _,
+        spoken,
+    ) = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/message",
+        {
+            "text": "Hello Rowan",
+        },
+    )
+
+    assert status == 200
+
+    assert payload["turn"] == {
+        "user_text": "Hello Rowan",
+        "response_text": (
+            "Reply to Hello Rowan"
+        ),
+        "source": "text",
+        "kind": "conversation",
+    }
+
+    assert len(fake_session.entries) == 2
+
+    assert spoken == [
+        "Reply to Hello Rowan"
+    ]
+
+
+def test_transcript_supports_incremental_reads(
+    web_app,
+):
+    server, fake_session, _, _ = web_app
+
+    fake_session.submit(
+        "First",
+        source="voice",
+    )
+
+    fake_session.submit(
+        "Second",
+        source="text",
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript?after=2",
+    )
+
+    assert status == 200
+
+    assert [
+        entry["id"]
+        for entry in payload["entries"]
+    ] == [
+        3,
+        4,
+    ]
+
+
+def test_audio_settings_are_independent(
+    web_app,
+):
+    server, _, audio_output, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/audio",
+        {
+            "voice_enabled": False,
+            "volume": 0.35,
+        },
+    )
+
+    assert status == 200
+
+    assert payload["audio"] == {
+        "voice_enabled": False,
+        "volume": 0.35,
+    }
+
+    state = audio_output.state()
+
+    assert state.voice_enabled is False
+    assert state.volume == 0.35
+
+
+def test_invalid_audio_update_is_atomic(
+    web_app,
+):
+    server, _, audio_output, _ = web_app
+
+    status, _ = json_request(
+        server,
+        "POST",
+        "/api/audio",
+        {
+            "voice_enabled": False,
+            "volume": 2.0,
+        },
+    )
+
+    assert status == 400
+
+    state = audio_output.state()
+
+    assert state.voice_enabled is True
+    assert state.volume == 0.8
+
+
+def test_blank_message_is_rejected(
+    web_app,
+):
+    server, fake_session, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/message",
+        {
+            "text": "   ",
+        },
+    )
+
+    assert status == 400
+    assert "error" in payload
+    assert fake_session.entries == []
+
+
+def test_root_serves_companion_interface(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(
+        server,
+        "GET",
+        "/",
+    )
+
+    assert status == 200
+    assert content_type.startswith(
+        "text/html"
+    )
+
+    html = content.decode("utf-8")
+
+    assert "Companion AI" in html
+    assert "Voice output" in html
+    assert "Microphone" in html

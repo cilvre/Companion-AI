@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+  <title>Companion AI</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+  <main class="app-shell">
+    <aside class="companion-panel">
+      <div class="brand">Companion AI</div>
+
+      <div class="portrait-frame">
+        <img
+          id="companion-avatar"
+          alt=""
+          hidden
+        >
+        <div
+          id="avatar-placeholder"
+          class="avatar-placeholder"
+        >
+          C
+        </div>
+      </div>
+
+      <div class="profile-block">
+        <h1 id="sidebar-name">Companion</h1>
+        <p class="profile-subtitle">
+          Local companion
+        </p>
+      </div>
+
+      <div class="privacy-note">
+        <span class="privacy-dot"></span>
+        Local · Private
+      </div>
+    </aside>
+
+    <section class="conversation-panel">
+      <header class="conversation-header">
+        <div class="presence">
+          <span
+            id="online-dot"
+            class="online-dot"
+            aria-label="Companion online"
+          ></span>
+
+          <span
+            id="header-name"
+            class="header-name"
+          >
+            Companion
+          </span>
+        </div>
+
+        <a
+          class="settings-link"
+          href="/settings"
+        >
+          Settings
+          <span aria-hidden="true">⚙</span>
+        </a>
+      </header>
+
+      <div
+        id="transcript"
+        class="transcript"
+        aria-live="polite"
+      >
+        <div
+          id="empty-state"
+          class="empty-state"
+        >
+          <span>Start a conversation.</span>
+        </div>
+
+        <div
+          id="thinking-row"
+          class="message-row companion thinking-row"
+          hidden
+        >
+          <div class="message-column">
+            <div
+              id="thinking-name"
+              class="message-name"
+            >
+              Companion
+            </div>
+
+            <div
+              class="message-bubble companion-bubble typing-bubble"
+              aria-label="Companion is thinking"
+            >
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-area">
+        <form
+          id="message-form"
+          class="composer"
+        >
+          <textarea
+            id="message-input"
+            rows="1"
+            maxlength="10000"
+            autocomplete="off"
+            placeholder="Type a message…"
+            aria-label="Message"
+          ></textarea>
+
+          <button
+            id="send-button"
+            class="send-button"
+            type="submit"
+          >
+            Send
+          </button>
+        </form>
+
+        <div class="control-strip">
+          <button
+            class="control-button disabled-control"
+            type="button"
+            disabled
+            title="Microphone input is the next interface milestone"
+          >
+            <span aria-hidden="true">🎙</span>
+            Microphone
+          </button>
+
+          <label class="voice-toggle">
+            <span aria-hidden="true">🔊</span>
+            <span>Voice output</span>
+
+            <input
+              id="voice-toggle"
+              type="checkbox"
+            >
+
+            <span
+              class="toggle-switch"
+              aria-hidden="true"
+            ></span>
+          </label>
+
+          <label class="volume-control">
+            <span aria-hidden="true">🔉</span>
+
+            <input
+              id="volume-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="100"
+              aria-label="Companion voice volume"
+            >
+
+            <span
+              id="volume-value"
+              class="volume-value"
+            >
+              100%
+            </span>
+          </label>
+        </div>
+
+        <div
+          id="ui-error"
+          class="ui-error"
+          hidden
+          role="alert"
+        ></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,543 @@
+from dataclasses import asdict
+import json
+import mimetypes
+from pathlib import Path
+from threading import RLock, Thread
+from urllib.parse import parse_qs, urlparse
+from http.server import (
+    BaseHTTPRequestHandler,
+    ThreadingHTTPServer,
+)
+
+from app.config import ACTIVE_COMPANION
+from app.output import AUDIO_OUTPUT
+from app.paths import PROJECT_ROOT
+from app.session import ACTIVE_SESSION
+
+
+WEB_ROOT = PROJECT_ROOT / "web"
+MAX_REQUEST_BYTES = 64 * 1024
+
+
+class CompanionRuntimeState:
+    """
+    Small presentation/runtime state for the web interface.
+
+    This is not companion emotion or conversation state. It exists only
+    to tell presentation layers whether a turn is currently being
+    generated.
+    """
+
+    def __init__(self):
+        self._lock = RLock()
+        self._active_turns = 0
+
+    def begin_turn(self):
+        with self._lock:
+            self._active_turns += 1
+
+    def end_turn(self):
+        with self._lock:
+            self._active_turns = max(
+                0,
+                self._active_turns - 1,
+            )
+
+    def status(self) -> str:
+        with self._lock:
+            if self._active_turns:
+                return "thinking"
+
+            return "ready"
+
+
+RUNTIME_STATE = CompanionRuntimeState()
+
+
+def _serialize_transcript_entry(entry):
+    return asdict(entry)
+
+
+def _audio_update_from_payload(payload):
+    if not isinstance(payload, dict):
+        raise ValueError(
+            "JSON body must be an object"
+        )
+
+    allowed = {
+        "voice_enabled",
+        "volume",
+    }
+
+    unknown = set(payload) - allowed
+
+    if unknown:
+        raise ValueError(
+            "Unsupported audio setting: "
+            + ", ".join(sorted(unknown))
+        )
+
+    if not payload:
+        raise ValueError(
+            "No audio setting was provided"
+        )
+
+    update = {}
+
+    if "voice_enabled" in payload:
+        enabled = payload["voice_enabled"]
+
+        if not isinstance(enabled, bool):
+            raise ValueError(
+                "voice_enabled must be a boolean"
+            )
+
+        update["voice_enabled"] = enabled
+
+    if "volume" in payload:
+        volume = payload["volume"]
+
+        if (
+            isinstance(volume, bool)
+            or not isinstance(
+                volume,
+                (int, float),
+            )
+        ):
+            raise ValueError(
+                "volume must be a number"
+            )
+
+        volume = float(volume)
+
+        if not 0.0 <= volume <= 1.0:
+            raise ValueError(
+                "volume must be between 0.0 and 1.0"
+            )
+
+        update["volume"] = volume
+
+    return update
+
+
+def _speak_background_worker(text):
+    try:
+        AUDIO_OUTPUT.speak(text)
+    except Exception as exc:
+        print(
+            f"\nTTS ERROR: {exc}\n"
+        )
+
+
+def _start_speech_background(text):
+    thread = Thread(
+        target=_speak_background_worker,
+        args=(text,),
+        daemon=True,
+        name="companion-tts",
+    )
+    thread.start()
+
+
+class CompanionRequestHandler(
+    BaseHTTPRequestHandler
+):
+    server_version = "CompanionAI/0.1"
+
+    def log_message(
+        self,
+        format,
+        *args,
+    ):
+        # Keep the local companion console quiet.
+        return
+
+    def _send_bytes(
+        self,
+        content,
+        *,
+        content_type,
+        status=200,
+    ):
+        self.send_response(status)
+        self.send_header(
+            "Content-Type",
+            content_type,
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(content)),
+        )
+        self.send_header(
+            "Cache-Control",
+            "no-store",
+        )
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _send_json(
+        self,
+        payload,
+        *,
+        status=200,
+    ):
+        content = json.dumps(
+            payload,
+        ).encode("utf-8")
+
+        self._send_bytes(
+            content,
+            content_type=(
+                "application/json; charset=utf-8"
+            ),
+            status=status,
+        )
+
+    def _send_json_error(
+        self,
+        message,
+        *,
+        status=400,
+    ):
+        self._send_json(
+            {
+                "error": message,
+            },
+            status=status,
+        )
+
+    def _read_json(self):
+        raw_length = self.headers.get(
+            "Content-Length",
+            "0",
+        )
+
+        try:
+            length = int(raw_length)
+        except ValueError as exc:
+            raise ValueError(
+                "Invalid Content-Length"
+            ) from exc
+
+        if length <= 0:
+            raise ValueError(
+                "Request body is required"
+            )
+
+        if length > MAX_REQUEST_BYTES:
+            raise ValueError(
+                "Request body is too large"
+            )
+
+        raw = self.rfile.read(length)
+
+        try:
+            return json.loads(
+                raw.decode("utf-8")
+            )
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise ValueError(
+                "Invalid JSON body"
+            ) from exc
+
+    def _serve_file(
+        self,
+        path,
+        *,
+        content_type=None,
+    ):
+        path = Path(path)
+
+        if not path.is_file():
+            self.send_error(404)
+            return
+
+        content = path.read_bytes()
+
+        if content_type is None:
+            content_type = (
+                mimetypes.guess_type(path.name)[0]
+                or "application/octet-stream"
+            )
+
+        if (
+            content_type.startswith("text/")
+            or content_type
+            in {
+                "application/javascript",
+                "application/json",
+            }
+        ):
+            content_type += "; charset=utf-8"
+
+        self._send_bytes(
+            content,
+            content_type=content_type,
+        )
+
+    def _serve_state(self):
+        audio_state = AUDIO_OUTPUT.state()
+
+        avatar = ACTIVE_COMPANION.avatar_for()
+
+        avatar_available = bool(
+            avatar is not None
+            and avatar.is_file()
+        )
+
+        self._send_json(
+            {
+                "online": True,
+                "status": RUNTIME_STATE.status(),
+                "companion": {
+                    "id": ACTIVE_COMPANION.id,
+                    "display_name": (
+                        ACTIVE_COMPANION.display_name
+                    ),
+                    "avatar_url": (
+                        "/api/avatar"
+                        if avatar_available
+                        else None
+                    ),
+                },
+                "audio": {
+                    "voice_enabled": (
+                        audio_state.voice_enabled
+                    ),
+                    "volume": audio_state.volume,
+                },
+            }
+        )
+
+    def _serve_transcript(
+        self,
+        parsed,
+    ):
+        query = parse_qs(parsed.query)
+
+        raw_after = query.get(
+            "after",
+            ["0"],
+        )[0]
+
+        try:
+            after = int(raw_after)
+        except ValueError:
+            self._send_json_error(
+                "after must be an integer"
+            )
+            return
+
+        if after < 0:
+            self._send_json_error(
+                "after must not be negative"
+            )
+            return
+
+        entries = ACTIVE_SESSION.entries_after(
+            after
+        )
+
+        self._send_json(
+            {
+                "entries": [
+                    _serialize_transcript_entry(
+                        entry
+                    )
+                    for entry in entries
+                ]
+            }
+        )
+
+    def _serve_avatar(self):
+        avatar = ACTIVE_COMPANION.avatar_for()
+
+        if (
+            avatar is None
+            or not avatar.is_file()
+        ):
+            self.send_error(404)
+            return
+
+        self._serve_file(avatar)
+
+    def _handle_message(self):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        text = payload.get("text")
+
+        if not isinstance(text, str):
+            self._send_json_error(
+                "text must be a string"
+            )
+            return
+
+        text = text.strip()
+
+        if not text:
+            self._send_json_error(
+                "text must not be empty"
+            )
+            return
+
+        RUNTIME_STATE.begin_turn()
+
+        try:
+            turn = ACTIVE_SESSION.submit(
+                text,
+                source="text",
+            )
+        except Exception as exc:
+            RUNTIME_STATE.end_turn()
+
+            print(
+                f"\nWEB TURN ERROR: {exc}\n"
+            )
+
+            self._send_json_error(
+                "The companion could not "
+                "complete that turn.",
+                status=500,
+            )
+            return
+
+        if turn.response_text:
+            _start_speech_background(
+                turn.response_text
+            )
+
+        try:
+            self._send_json(
+                {
+                    "turn": asdict(turn),
+                }
+            )
+        finally:
+            # Keep "thinking" true until the textual response has
+            # actually been sent back to the browser. TTS continues
+            # independently in its background thread.
+            RUNTIME_STATE.end_turn()
+
+    def _handle_audio(self):
+        try:
+            payload = self._read_json()
+            update = _audio_update_from_payload(
+                payload
+            )
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        # Validation completed before any setting is changed, so a bad
+        # request can never partially mutate output state.
+        if "voice_enabled" in update:
+            AUDIO_OUTPUT.set_voice_enabled(
+                update["voice_enabled"]
+            )
+
+        if "volume" in update:
+            AUDIO_OUTPUT.set_volume(
+                update["volume"]
+            )
+
+        state = AUDIO_OUTPUT.state()
+
+        self._send_json(
+            {
+                "audio": {
+                    "voice_enabled": (
+                        state.voice_enabled
+                    ),
+                    "volume": state.volume,
+                }
+            }
+        )
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/":
+            self._serve_file(
+                WEB_ROOT / "index.html"
+            )
+            return
+
+        if path == "/settings":
+            self._serve_file(
+                WEB_ROOT / "settings.html"
+            )
+            return
+
+        if path == "/styles.css":
+            self._serve_file(
+                WEB_ROOT / "styles.css",
+                content_type="text/css",
+            )
+            return
+
+        if path == "/app.js":
+            self._serve_file(
+                WEB_ROOT / "app.js",
+                content_type=(
+                    "application/javascript"
+                ),
+            )
+            return
+
+        if path == "/api/state":
+            self._serve_state()
+            return
+
+        if path == "/api/transcript":
+            self._serve_transcript(parsed)
+            return
+
+        if path == "/api/avatar":
+            self._serve_avatar()
+            return
+
+        self.send_error(404)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+
+        if parsed.path == "/api/message":
+            self._handle_message()
+            return
+
+        if parsed.path == "/api/audio":
+            self._handle_audio()
+            return
+
+        self.send_error(404)
+
+
+class CompanionHTTPServer(
+    ThreadingHTTPServer
+):
+    daemon_threads = True
+
+
+def create_server(
+    *,
+    host="127.0.0.1",
+    port=8765,
+):
+    return CompanionHTTPServer(
+        (host, port),
+        CompanionRequestHandler,
+    )
