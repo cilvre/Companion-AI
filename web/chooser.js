@@ -55,6 +55,55 @@ function companionInitial(name) {
 }
 
 
+function wait(milliseconds) {
+  return new Promise(
+    (resolve) => {
+      window.setTimeout(
+        resolve,
+        milliseconds
+      );
+    }
+  );
+}
+
+
+async function waitForCompanionRuntime() {
+  /*
+   * Selection causes the bootstrap chooser server to stop and the
+   * companion runtime to bind the same address. During that brief
+   * handoff requests may fail or still reach the chooser.
+   */
+  for (
+    let attempt = 0;
+    attempt < 60;
+    attempt += 1
+  ) {
+    await wait(150);
+
+    try {
+      const response = await fetch(
+        "/api/state",
+        {
+          cache: "no-store",
+        }
+      );
+
+      if (response.ok) {
+        window.location.replace("/");
+        return;
+      }
+    } catch (_error) {
+      // Expected while the chooser socket is being replaced.
+    }
+  }
+
+  throw new Error(
+    "The companion was selected, but the "
+    + "conversation interface did not start."
+  );
+}
+
+
 async function selectCompanion(companion) {
   clearChooserError();
   setChooserBusy(true);
@@ -89,8 +138,10 @@ async function selectCompanion(companion) {
     }
 
     chooserStatus.textContent = (
-      `${payload.selected.display_name} selected.`
+      `Starting ${payload.selected.display_name}…`
     );
+
+    await waitForCompanionRuntime();
   } catch (error) {
     chooserStatus.textContent = "";
     showChooserError(

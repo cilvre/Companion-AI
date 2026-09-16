@@ -1,12 +1,116 @@
+import importlib
 import os
+from threading import Thread
 
-from app.memory import init_memory
-from app.web_server import create_server
+from app.application_settings import (
+    APPLICATION_SETTINGS,
+)
+from app.companion import discover_companions
+from app.companion_chooser import (
+    create_companion_chooser_server,
+)
+from app.startup_selection import (
+    resolve_startup_companion,
+)
+
+
+def _choose_companion(
+    companions,
+    *,
+    host,
+    port,
+):
+    """
+    Run the bootstrap-safe chooser until a companion is selected.
+
+    No active-companion runtime modules have been imported yet.
+    """
+    server = create_companion_chooser_server(
+        companions,
+        host=host,
+        port=port,
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+        name="companion-chooser",
+    )
+
+    thread.start()
+
+    print()
+    print("Companion AI companion chooser")
+    print(
+        f"http://{host}:{server.server_port}"
+    )
+    print("Choose a companion to continue.")
+    print("Press Ctrl+C to stop.")
+    print()
+
+    try:
+        companion = (
+            server
+            .chooser_state
+            .wait_for_selection()
+        )
+
+        if companion is None:
+            raise RuntimeError(
+                "Companion chooser ended without "
+                "a selection."
+            )
+
+        # When port=0 is used, preserve the chooser's actual
+        # assigned port for the runtime server so the browser
+        # stays on one address.
+        runtime_port = server.server_port
+
+        return companion, runtime_port
+
+    finally:
+        server.shutdown()
+        server.server_close()
+
+        thread.join(
+            timeout=2,
+        )
+
+
+def _create_runtime_server(
+    companion,
+    *,
+    host,
+    port,
+):
+    """
+    Activate one companion before importing runtime modules.
+
+    app.config resolves ACTIVE_COMPANION at import time, so the
+    environment must be established before app.memory or
+    app.web_server can be imported.
+    """
+    os.environ[
+        "COMPANION_ACTIVE_ID"
+    ] = companion.id
+
+    memory = importlib.import_module(
+        "app.memory"
+    )
+
+    web_server = importlib.import_module(
+        "app.web_server"
+    )
+
+    memory.init_memory()
+
+    return web_server.create_server(
+        host=host,
+        port=port,
+    )
 
 
 def main():
-    init_memory()
-
     host = os.environ.get(
         "COMPANION_WEB_HOST",
         "127.0.0.1",
@@ -19,13 +123,36 @@ def main():
         )
     )
 
-    server = create_server(
+    companions = discover_companions()
+
+    selection = resolve_startup_companion(
+        APPLICATION_SETTINGS.state(),
+        companions,
+    )
+
+    companion = selection.companion
+
+    if companion is None:
+        companion, port = _choose_companion(
+            companions,
+            host=host,
+            port=port,
+        )
+
+    server = _create_runtime_server(
+        companion,
         host=host,
         port=port,
     )
 
     print()
-    print("Companion AI web interface")
+    print(
+        "Companion AI web interface"
+    )
+    print(
+        f"Active companion: "
+        f"{companion.display_name}"
+    )
     print(
         f"http://{host}:{server.server_port}"
     )
@@ -34,8 +161,12 @@ def main():
 
     try:
         server.serve_forever()
+
     except KeyboardInterrupt:
-        print("\nStopping Companion AI...")
+        print(
+            "\nStopping Companion AI..."
+        )
+
     finally:
         server.server_close()
 
