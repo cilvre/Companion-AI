@@ -396,22 +396,117 @@
       ></div>
     </section>
 
-    <section class="settings-card settings-future-card">
-      <div class="settings-card-heading">
-        <div>
-          <h2>Companion startup</h2>
-          <p>
-            Companion selection, defaults, and
-            “Meet someone new” will live here.
+    <form
+      id="startup-settings-form"
+      class="settings-form"
+    >
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Companion startup</h2>
+            <p>
+              Choose what Companion AI does when the
+              application starts.
+            </p>
+          </div>
+
+          <span
+            class="settings-section-icon"
+            aria-hidden="true"
+          >
+            ◇
+          </span>
+        </div>
+
+        <fieldset class="settings-field">
+          <legend>When Companion AI starts</legend>
+
+          <label class="settings-choice">
+            <input
+              type="radio"
+              name="startup_companion_mode"
+              value="choose"
+              checked
+            >
+
+            <span>
+              <strong>Ask every time</strong>
+              <small>
+                Show the companion chooser whenever
+                Companion AI starts.
+              </small>
+            </span>
+          </label>
+
+          <label class="settings-choice">
+            <input
+              type="radio"
+              name="startup_companion_mode"
+              value="default"
+            >
+
+            <span>
+              <strong>
+                Start with a default companion
+              </strong>
+              <small>
+                Open one companion directly instead
+                of showing the chooser.
+              </small>
+            </span>
+          </label>
+        </fieldset>
+
+        <div
+          id="startup-default-field"
+          class="settings-field"
+          hidden
+        >
+          <label for="default-companion">
+            Default companion
+          </label>
+
+          <select
+            id="default-companion"
+            name="default_companion_id"
+          >
+            <option value="">
+              Choose a companion
+            </option>
+          </select>
+
+          <p class="settings-help">
+            If this companion is no longer available
+            at startup, Companion AI will safely show
+            the chooser instead.
           </p>
         </div>
 
-        <span class="settings-section-icon"
-              aria-hidden="true">
-          ◇
-        </span>
-      </div>
-    </section>
+        <div class="settings-actions">
+          <button
+            id="save-startup-settings"
+            class="primary-button"
+            type="submit"
+          >
+            Save startup settings
+          </button>
+
+          <span
+            id="startup-settings-status"
+            class="settings-status"
+            role="status"
+            aria-live="polite"
+          ></span>
+        </div>
+
+        <div
+          id="startup-settings-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
   </main>
 
   <script src="/settings.js"></script>

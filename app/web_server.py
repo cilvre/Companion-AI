@@ -16,6 +16,7 @@ from app.application_settings import (
 from app.audio_devices import (
     discover_audio_output_devices,
 )
+from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
@@ -569,6 +570,34 @@ class CompanionRequestHandler(
             }
         )
 
+    def _serve_companions(self):
+        try:
+            companions = discover_companions()
+        except (
+            OSError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                "Companion discovery failed: "
+                f"{exc}",
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "companions": [
+                    {
+                        "id": companion.id,
+                        "display_name": (
+                            companion.display_name
+                        ),
+                    }
+                    for companion in companions
+                ],
+            }
+        )
+
     def _serve_settings(self):
         self._send_json(
             {
@@ -779,6 +808,59 @@ class CompanionRequestHandler(
             )
             return
 
+        if (
+            "startup_companion_mode" in payload
+            or "default_companion_id" in payload
+        ):
+            current = APPLICATION_SETTINGS.state()
+
+            startup_mode = payload.get(
+                "startup_companion_mode",
+                current.startup_companion_mode,
+            )
+
+            default_companion_id = payload.get(
+                "default_companion_id",
+                current.default_companion_id,
+            )
+
+            if (
+                startup_mode == "default"
+                and isinstance(
+                    default_companion_id,
+                    str,
+                )
+                and default_companion_id.strip()
+            ):
+                try:
+                    companions = discover_companions()
+                except (
+                    OSError,
+                    ValueError,
+                ) as exc:
+                    self._send_json_error(
+                        "Companion discovery failed: "
+                        f"{exc}",
+                        status=503,
+                    )
+                    return
+
+                available_ids = {
+                    companion.id
+                    for companion in companions
+                }
+
+                if (
+                    default_companion_id
+                    not in available_ids
+                ):
+                    self._send_json_error(
+                        "default_companion_id does "
+                        "not identify an available "
+                        "companion"
+                    )
+                    return
+
         try:
             state = APPLICATION_SETTINGS.update(
                 **payload
@@ -887,6 +969,10 @@ class CompanionRequestHandler(
 
         if path == "/api/settings":
             self._serve_settings()
+            return
+
+        if path == "/api/companions":
+            self._serve_companions()
             return
 
         if path == "/api/audio/devices":

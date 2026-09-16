@@ -49,6 +49,27 @@ const outputSettingsError = document.querySelector(
 );
 
 
+const startupForm = document.querySelector(
+  "#startup-settings-form"
+);
+
+const defaultCompanion = document.querySelector(
+  "#default-companion"
+);
+
+const startupDefaultField = document.querySelector(
+  "#startup-default-field"
+);
+
+const startupSettingsStatus = document.querySelector(
+  "#startup-settings-status"
+);
+
+const startupSettingsError = document.querySelector(
+  "#startup-settings-error"
+);
+
+
 const pendingMemoryCount = document.querySelector(
   "#pending-memory-count"
 );
@@ -199,6 +220,157 @@ function selectMicrophoneMode(mode) {
 
   if (input) {
     input.checked = true;
+  }
+}
+
+
+function showStartupSettingsError(message) {
+  startupSettingsError.textContent = message;
+  startupSettingsError.hidden = false;
+}
+
+
+function clearStartupSettingsError() {
+  startupSettingsError.textContent = "";
+  startupSettingsError.hidden = true;
+}
+
+
+function setStartupSettingsStatus(message) {
+  startupSettingsStatus.textContent = message;
+}
+
+
+function selectedStartupMode() {
+  const input = document.querySelector(
+    'input[name="startup_companion_mode"]:checked'
+  );
+
+  return input ? input.value : null;
+}
+
+
+function updateStartupDefaultVisibility() {
+  const usesDefault = (
+    selectedStartupMode() === "default"
+  );
+
+  startupDefaultField.hidden = !usesDefault;
+  defaultCompanion.disabled = !usesDefault;
+}
+
+
+function selectStartupMode(mode) {
+  const input = document.querySelector(
+    'input[name="startup_companion_mode"]'
+    + `[value="${mode}"]`
+  );
+
+  if (input) {
+    input.checked = true;
+  }
+
+  updateStartupDefaultVisibility();
+}
+
+
+function populateCompanions(
+  companions,
+  selectedCompanionId,
+) {
+  defaultCompanion.replaceChildren();
+
+  const placeholder = document.createElement(
+    "option"
+  );
+
+  placeholder.value = "";
+  placeholder.textContent = "Choose a companion";
+
+  defaultCompanion.appendChild(
+    placeholder
+  );
+
+  companions.forEach((companion) => {
+    const option = document.createElement(
+      "option"
+    );
+
+    option.value = companion.id;
+    option.textContent = companion.display_name;
+
+    defaultCompanion.appendChild(
+      option
+    );
+  });
+
+  if (
+    selectedCompanionId
+    && !companions.some(
+      (companion) => (
+        companion.id === selectedCompanionId
+      )
+    )
+  ) {
+    const unavailable = document.createElement(
+      "option"
+    );
+
+    unavailable.value = selectedCompanionId;
+
+    unavailable.textContent = (
+      "Previously selected companion "
+      + "(unavailable)"
+    );
+
+    defaultCompanion.appendChild(
+      unavailable
+    );
+  }
+
+  defaultCompanion.value = (
+    selectedCompanionId || ""
+  );
+}
+
+
+async function loadStartupSettings(settings) {
+  clearStartupSettingsError();
+  setStartupSettingsStatus("");
+
+  const payload = await fetchJSON(
+    "/api/companions"
+  );
+
+  if (!Array.isArray(payload.companions)) {
+    throw new Error(
+      "Invalid companion list response."
+    );
+  }
+
+  populateCompanions(
+    payload.companions,
+    settings.default_companion_id
+  );
+
+  selectStartupMode(
+    settings.startup_companion_mode
+  );
+
+  if (
+    settings.startup_companion_mode === "default"
+    && settings.default_companion_id
+    && !payload.companions.some(
+      (companion) => (
+        companion.id
+        === settings.default_companion_id
+      )
+    )
+  ) {
+    setStartupSettingsStatus(
+      "The saved default is unavailable. "
+      + "The chooser will be shown at startup."
+    );
   }
 }
 
@@ -734,6 +906,18 @@ async function loadSettings() {
     );
 
     try {
+      await loadStartupSettings(
+        settings
+      );
+    } catch (error) {
+      showStartupSettingsError(
+        error.message
+        || "Companion startup settings "
+        + "could not be loaded."
+      );
+    }
+
+    try {
       await enumerateMicrophones();
     } catch {
       populateMicrophones(
@@ -965,6 +1149,104 @@ rememberMemoryButton.addEventListener(
     await resolveCurrentMemory(
       "approve"
     );
+  }
+);
+
+
+document
+  .querySelectorAll(
+    'input[name="startup_companion_mode"]'
+  )
+  .forEach((input) => {
+    input.addEventListener(
+      "change",
+      updateStartupDefaultVisibility
+    );
+  });
+
+
+startupForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearStartupSettingsError();
+    setStartupSettingsStatus("");
+
+    const startupMode = selectedStartupMode();
+
+    if (
+      startupMode !== "choose"
+      && startupMode !== "default"
+    ) {
+      showStartupSettingsError(
+        "Choose a companion startup mode."
+      );
+      return;
+    }
+
+    const defaultCompanionId = (
+      startupMode === "default"
+        ? defaultCompanion.value || null
+        : null
+    );
+
+    if (
+      startupMode === "default"
+      && !defaultCompanionId
+    ) {
+      showStartupSettingsError(
+        "Choose a default companion."
+      );
+      return;
+    }
+
+    const saveButton = document.querySelector(
+      "#save-startup-settings"
+    );
+
+    saveButton.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            startup_companion_mode: startupMode,
+            default_companion_id: (
+              defaultCompanionId
+            ),
+          }),
+        }
+      );
+
+      selectStartupMode(
+        payload.settings.startup_companion_mode
+      );
+
+      defaultCompanion.value = (
+        payload.settings.default_companion_id
+        || ""
+      );
+
+      setStartupSettingsStatus(
+        "Saved. This will take effect the next "
+        + "time Companion AI starts."
+      );
+
+    } catch (error) {
+      showStartupSettingsError(
+        error.message
+        || "Startup settings could not be saved."
+      );
+
+    } finally {
+      saveButton.disabled = false;
+    }
   }
 );
 

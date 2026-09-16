@@ -7,6 +7,7 @@ import pytest
 from app.application_settings import (
     ApplicationSettingsStore,
 )
+from app.companion import CompanionProfile
 import app.web_server as web_server
 
 
@@ -69,6 +70,27 @@ def settings_server(
         web_server,
         "APPLICATION_SETTINGS",
         store,
+    )
+
+    companion = CompanionProfile(
+        id="ava",
+        display_name="Ava",
+        definition_dir=(
+            tmp_path
+            / "definitions"
+            / "ava"
+        ),
+        data_dir=(
+            tmp_path
+            / "data"
+            / "ava"
+        ),
+    )
+
+    monkeypatch.setattr(
+        web_server,
+        "discover_companions",
+        lambda: [companion],
     )
 
     server = web_server.create_server(
@@ -249,3 +271,58 @@ def test_state_includes_application_settings(
         "startup_companion_mode": "choose",
         "default_companion_id": None,
     }
+
+
+def test_available_companions_are_exposed(
+    settings_server,
+):
+    server, _ = settings_server
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/companions",
+    )
+
+    assert status == 200
+
+    assert payload == {
+        "companions": [
+            {
+                "id": "ava",
+                "display_name": "Ava",
+            },
+        ],
+    }
+
+
+def test_unavailable_default_companion_is_rejected(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "startup_companion_mode": (
+                "default"
+            ),
+            "default_companion_id": (
+                "missing-companion"
+            ),
+        },
+    )
+
+    assert status == 400
+    assert "error" in payload
+
+    state = store.state()
+
+    assert (
+        state.startup_companion_mode
+        == "choose"
+    )
+
+    assert state.default_companion_id is None
