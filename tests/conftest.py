@@ -1,7 +1,28 @@
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
+
+from app.companion import discover_companions
+
+
+# Tests import many modules that resolve the active companion at
+# import time. Establish one deterministically before app.config or
+# app.memory is imported so pytest never depends on application
+# startup settings or the legacy companion selector.
+_test_companions = discover_companions()
+
+if not _test_companions:
+    raise RuntimeError(
+        "The test suite requires at least one "
+        "companion definition."
+    )
+
+os.environ[
+    "COMPANION_ACTIVE_ID"
+] = _test_companions[0].id
+
 
 import app.config as config
 import app.memory as memory

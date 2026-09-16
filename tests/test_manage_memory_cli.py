@@ -4,6 +4,8 @@ import sys
 import io
 from pathlib import Path
 
+import pytest
+
 from app.memory_storage import init_memory as init_memory_storage
 from unittest.mock import patch
 from contextlib import redirect_stdout
@@ -104,3 +106,112 @@ def test_list_with_records():
             for rec in records:
                 source, mid, cat, key, val = rec
                 assert f"ID: {mid} | Source: {source} | Category: {cat} | Key: {key} | Value: {val}" in output
+
+
+def test_explicit_companion_selects_requested_profile(
+    monkeypatch,
+):
+    from app.companion import CompanionProfile
+
+    rowan = CompanionProfile(
+        id="rowan",
+        display_name="Rowan",
+        definition_dir=Path(
+            "/definitions/rowan"
+        ),
+        data_dir=Path(
+            "/data/rowan"
+        ),
+    )
+
+    ember = CompanionProfile(
+        id="ember",
+        display_name="Ember",
+        definition_dir=Path(
+            "/definitions/ember"
+        ),
+        data_dir=Path(
+            "/data/ember"
+        ),
+    )
+
+    monkeypatch.setattr(
+        "manage_memory.discover_companions",
+        lambda: [
+            rowan,
+            ember,
+        ],
+    )
+
+    from manage_memory import (
+        _management_companion,
+    )
+
+    assert (
+        _management_companion(
+            "ember"
+        )
+        is ember
+    )
+
+
+def test_multiple_companions_without_selection_fail_closed(
+    monkeypatch,
+):
+    from app.companion import CompanionProfile
+
+    rowan = CompanionProfile(
+        id="rowan",
+        display_name="Rowan",
+        definition_dir=Path(
+            "/definitions/rowan"
+        ),
+        data_dir=Path(
+            "/data/rowan"
+        ),
+    )
+
+    ember = CompanionProfile(
+        id="ember",
+        display_name="Ember",
+        definition_dir=Path(
+            "/definitions/ember"
+        ),
+        data_dir=Path(
+            "/data/ember"
+        ),
+    )
+
+    monkeypatch.setattr(
+        "manage_memory.discover_companions",
+        lambda: [
+            rowan,
+            ember,
+        ],
+    )
+
+    monkeypatch.delenv(
+        "COMPANION_ACTIVE_ID",
+        raising=False,
+    )
+
+    from app.application_settings import (
+        ApplicationSettings,
+    )
+    import manage_memory
+
+    monkeypatch.setattr(
+        manage_memory.APPLICATION_SETTINGS,
+        "state",
+        lambda: ApplicationSettings(),
+    )
+
+    from manage_memory import (
+        _management_companion,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="--companion",
+    ):
+        _management_companion()

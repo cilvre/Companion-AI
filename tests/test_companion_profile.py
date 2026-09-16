@@ -156,6 +156,7 @@ def test_avatar_states_are_not_closed_enum(
 
 def test_active_companion_comes_from_settings(
     tmp_path,
+    monkeypatch,
 ):
     definitions = (
         tmp_path
@@ -174,6 +175,14 @@ def test_active_companion_comes_from_settings(
     settings.write_text(
         'active_companion = "rowan"\n',
         encoding="utf-8",
+    )
+
+    # The suite bootstrap establishes an explicit active companion
+    # before app.config is imported. Remove that override here so
+    # this legacy-fallback test actually exercises settings_path.
+    monkeypatch.delenv(
+        "COMPANION_ACTIVE_ID",
+        raising=False,
     )
 
     profile = load_active_companion(
