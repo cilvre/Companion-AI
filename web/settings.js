@@ -85,6 +85,42 @@ const memoryReviewValue = document.querySelector(
   "#memory-review-value"
 );
 
+const memoryReviewEvidenceExchange = (
+  document.querySelector(
+    "#memory-review-evidence-exchange"
+  )
+);
+
+const memoryReviewEvidenceUserTurn = (
+  document.querySelector(
+    "#memory-review-evidence-user-turn"
+  )
+);
+
+const memoryReviewEvidenceCompanionTurn = (
+  document.querySelector(
+    "#memory-review-evidence-companion-turn"
+  )
+);
+
+const memoryReviewEvidenceUser = (
+  document.querySelector(
+    "#memory-review-evidence-user"
+  )
+);
+
+const memoryReviewEvidenceCompanion = (
+  document.querySelector(
+    "#memory-review-evidence-companion"
+  )
+);
+
+const memoryReviewNoEvidence = (
+  document.querySelector(
+    "#memory-review-no-evidence"
+  )
+);
+
 const rejectMemoryButton = document.querySelector(
   "#reject-memory"
 );
@@ -461,6 +497,20 @@ function renderMemoryReview() {
 
   const memory = pendingMemories[0];
 
+  memoryReviewCard.classList.remove(
+    "memory-review-card--companion",
+    "memory-review-card--shared"
+  );
+
+  if (
+    memory.source === "companion"
+    || memory.source === "shared"
+  ) {
+    memoryReviewCard.classList.add(
+      `memory-review-card--${memory.source}`
+    );
+  }
+
   memoryReviewSource.textContent = (
     memorySourceLabel(memory.source)
   );
@@ -481,6 +531,46 @@ function renderMemoryReview() {
 
   memoryReviewValue.textContent = (
     memory.value
+  );
+
+  const userEvidence = (
+    typeof memory.evidence_user_text === "string"
+      ? memory.evidence_user_text.trim()
+      : ""
+  );
+
+  const companionEvidence = (
+    typeof memory.evidence_companion_text === "string"
+      ? memory.evidence_companion_text.trim()
+      : ""
+  );
+
+  const hasEvidence = Boolean(
+    userEvidence || companionEvidence
+  );
+
+  memoryReviewEvidenceExchange.hidden = (
+    !hasEvidence
+  );
+
+  memoryReviewNoEvidence.hidden = (
+    hasEvidence
+  );
+
+  memoryReviewEvidenceUserTurn.hidden = (
+    !userEvidence
+  );
+
+  memoryReviewEvidenceCompanionTurn.hidden = (
+    !companionEvidence
+  );
+
+  memoryReviewEvidenceUser.textContent = (
+    userEvidence
+  );
+
+  memoryReviewEvidenceCompanion.textContent = (
+    companionEvidence
   );
 }
 

@@ -1073,3 +1073,118 @@ select {
     text-align: left;
   }
 }
+
+
+/* Memory review source identity + provenance */
+
+.memory-review-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.memory-review-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.memory-review-card--companion::before {
+  opacity: 1;
+  background:
+    radial-gradient(
+      circle at 0 0,
+      rgba(137, 111, 232, 0.22) 0,
+      rgba(137, 111, 232, 0.08) 24%,
+      transparent 52%
+    );
+}
+
+.memory-review-card--shared::before {
+  opacity: 1;
+  background:
+    radial-gradient(
+      circle at 0 0,
+      rgba(222, 169, 78, 0.20) 0,
+      rgba(222, 169, 78, 0.07) 24%,
+      transparent 52%
+    );
+}
+
+.memory-review-card--companion {
+  border-color: rgba(137, 111, 232, 0.27);
+}
+
+.memory-review-card--shared {
+  border-color: rgba(222, 169, 78, 0.25);
+}
+
+.memory-review-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.memory-review-card--companion
+.memory-review-source {
+  color: #c9bfff;
+  border-color: rgba(137, 111, 232, 0.30);
+  background: rgba(137, 111, 232, 0.09);
+}
+
+.memory-review-card--shared
+.memory-review-source {
+  color: #e9c987;
+  border-color: rgba(222, 169, 78, 0.29);
+  background: rgba(222, 169, 78, 0.08);
+}
+
+.memory-review-evidence {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.memory-evidence-exchange {
+  display: grid;
+  gap: 10px;
+}
+
+.memory-evidence-turn {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.10);
+}
+
+.memory-evidence-speaker {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+
+.memory-evidence-turn p {
+  margin: 0;
+  color: var(--text-soft);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-review-no-evidence {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
