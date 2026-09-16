@@ -909,3 +909,167 @@ select {
   font-size: 0.82rem;
   line-height: 1.4;
 }
+
+
+/* ==========================================================
+   Memory review
+   ========================================================== */
+
+.settings-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-title-row h2 {
+  margin: 0;
+}
+
+.settings-count-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.memory-review-empty {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.memory-review-card {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.memory-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.memory-review-source {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--text-soft);
+}
+
+.memory-review-created {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.memory-review-metadata {
+  margin: 0 0 18px;
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.memory-review-metadata div {
+  min-width: 0;
+}
+
+.memory-review-metadata dt {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+
+.memory-review-metadata dd {
+  margin: 0;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.memory-review-proposal {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-deep);
+}
+
+.memory-review-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.memory-review-proposal p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-review-actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.memory-review-actions button {
+  min-width: 92px;
+}
+
+.memory-reject-button:hover:not(:disabled) {
+  color: var(--red);
+}
+
+.memory-review-help {
+  margin-top: 12px;
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .memory-review-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .memory-review-created {
+    text-align: left;
+  }
+
+  .memory-review-metadata {
+    grid-template-columns: 1fr;
+  }
+
+  .memory-review-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .memory-review-actions
+  .primary-button {
+    grid-column: 1 / -1;
+  }
+
+  .memory-review-help {
+    text-align: left;
+  }
+}

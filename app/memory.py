@@ -28,6 +28,8 @@ from app.memory_shared import (
 )
 from app.memory_pending import (
     get_pending_memory_records as _get_pending_memory_records_db,
+    get_pending_memory_review_records
+    as _get_pending_memory_review_records_db,
 )
 from app.memory_extraction import (
     extract_memories as _extract_memories_impl,
@@ -137,6 +139,17 @@ def get_pending_memory_records():
         (source, memory_id, category, key, value)
     """
     return _get_pending_memory_records_db(
+        MEMORY_DB,
+    )
+
+
+def get_pending_memory_review_records():
+    """
+    Return pending proposals with stable identity and review metadata.
+
+    Intended for interfaces such as the web memory-review screen.
+    """
+    return _get_pending_memory_review_records_db(
         MEMORY_DB,
     )
 

@@ -221,6 +221,138 @@
       </section>
     </form>
 
+    <section
+      id="memory-review-section"
+      class="settings-card"
+    >
+      <div class="settings-card-heading">
+        <div>
+          <div class="settings-title-row">
+            <h2>Memory review</h2>
+
+            <span
+              id="pending-memory-count"
+              class="settings-count-badge"
+            >
+              0 pending
+            </span>
+          </div>
+
+          <p>
+            Review things your companion has proposed
+            remembering. Nothing here becomes durable
+            memory until you approve it.
+          </p>
+        </div>
+
+        <span class="settings-section-icon"
+              aria-hidden="true">
+          ◈
+        </span>
+      </div>
+
+      <p
+        id="memory-review-loading"
+        class="settings-help"
+      >
+        Loading pending memories…
+      </p>
+
+      <p
+        id="memory-review-empty"
+        class="memory-review-empty"
+        hidden
+      >
+        No memories waiting for review.
+      </p>
+
+      <article
+        id="memory-review-card"
+        class="memory-review-card"
+        hidden
+      >
+        <div class="memory-review-header">
+          <span
+            id="memory-review-source"
+            class="memory-review-source"
+          ></span>
+
+          <span
+            id="memory-review-created"
+            class="memory-review-created"
+          ></span>
+        </div>
+
+        <dl class="memory-review-metadata">
+          <div>
+            <dt>Category</dt>
+            <dd id="memory-review-category"></dd>
+          </div>
+
+          <div>
+            <dt>Key</dt>
+            <dd id="memory-review-key"></dd>
+          </div>
+        </dl>
+
+        <div class="memory-review-proposal">
+          <span class="memory-review-label">
+            Proposed memory
+          </span>
+
+          <p id="memory-review-value"></p>
+        </div>
+
+        <div class="memory-review-actions">
+          <button
+            id="reject-memory"
+            class="secondary-button memory-reject-button"
+            type="button"
+          >
+            Reject
+          </button>
+
+          <button
+            id="later-memory"
+            class="secondary-button"
+            type="button"
+          >
+            Later
+          </button>
+
+          <button
+            id="remember-memory"
+            class="primary-button"
+            type="button"
+          >
+            Remember
+          </button>
+        </div>
+
+        <p class="settings-help memory-review-help">
+          Later leaves the proposal unchanged and
+          moves it behind the other items in this
+          review session.
+        </p>
+      </article>
+
+      <div class="settings-actions">
+        <span
+          id="memory-review-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <div
+        id="memory-review-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+    </section>
+
     <section class="settings-card settings-future-card">
       <div class="settings-card-heading">
         <div>

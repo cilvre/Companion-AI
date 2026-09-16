@@ -49,6 +49,67 @@ const outputSettingsError = document.querySelector(
 );
 
 
+const pendingMemoryCount = document.querySelector(
+  "#pending-memory-count"
+);
+
+const memoryReviewLoading = document.querySelector(
+  "#memory-review-loading"
+);
+
+const memoryReviewEmpty = document.querySelector(
+  "#memory-review-empty"
+);
+
+const memoryReviewCard = document.querySelector(
+  "#memory-review-card"
+);
+
+const memoryReviewSource = document.querySelector(
+  "#memory-review-source"
+);
+
+const memoryReviewCreated = document.querySelector(
+  "#memory-review-created"
+);
+
+const memoryReviewCategory = document.querySelector(
+  "#memory-review-category"
+);
+
+const memoryReviewKey = document.querySelector(
+  "#memory-review-key"
+);
+
+const memoryReviewValue = document.querySelector(
+  "#memory-review-value"
+);
+
+const rejectMemoryButton = document.querySelector(
+  "#reject-memory"
+);
+
+const laterMemoryButton = document.querySelector(
+  "#later-memory"
+);
+
+const rememberMemoryButton = document.querySelector(
+  "#remember-memory"
+);
+
+const memoryReviewStatus = document.querySelector(
+  "#memory-review-status"
+);
+
+const memoryReviewError = document.querySelector(
+  "#memory-review-error"
+);
+
+
+let pendingMemories = [];
+let memoryReviewBusy = false;
+
+
 function showSettingsError(message) {
   settingsError.textContent = message;
   settingsError.hidden = false;
@@ -313,6 +374,250 @@ async function enumerateOutputs() {
 }
 
 
+function setMemoryReviewStatus(message) {
+  memoryReviewStatus.textContent = message;
+}
+
+
+function showMemoryReviewError(message) {
+  memoryReviewError.textContent = message;
+  memoryReviewError.hidden = false;
+}
+
+
+function clearMemoryReviewError() {
+  memoryReviewError.textContent = "";
+  memoryReviewError.hidden = true;
+}
+
+
+function setMemoryReviewBusy(busy) {
+  memoryReviewBusy = busy;
+
+  rejectMemoryButton.disabled = busy;
+  laterMemoryButton.disabled = busy;
+  rememberMemoryButton.disabled = busy;
+}
+
+
+function memorySourceLabel(source) {
+  if (source === "shared") {
+    return "Shared experience";
+  }
+
+  return "Companion memory";
+}
+
+
+function formatMemoryCreatedAt(value) {
+  if (!value) {
+    return "";
+  }
+
+  const normalized = (
+    value.includes("T")
+      ? value
+      : value.replace(" ", "T") + "Z"
+  );
+
+  const date = new Date(normalized);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleString(
+    undefined,
+    {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }
+  );
+}
+
+
+function updatePendingMemoryCount() {
+  const count = pendingMemories.length;
+
+  pendingMemoryCount.textContent = (
+    count === 1
+      ? "1 pending"
+      : `${count} pending`
+  );
+}
+
+
+function renderMemoryReview() {
+  updatePendingMemoryCount();
+
+  if (!pendingMemories.length) {
+    memoryReviewCard.hidden = true;
+    memoryReviewEmpty.hidden = false;
+    return;
+  }
+
+  memoryReviewEmpty.hidden = true;
+  memoryReviewCard.hidden = false;
+
+  const memory = pendingMemories[0];
+
+  memoryReviewSource.textContent = (
+    memorySourceLabel(memory.source)
+  );
+
+  memoryReviewCreated.textContent = (
+    formatMemoryCreatedAt(
+      memory.created_at
+    )
+  );
+
+  memoryReviewCategory.textContent = (
+    memory.category
+  );
+
+  memoryReviewKey.textContent = (
+    memory.key
+  );
+
+  memoryReviewValue.textContent = (
+    memory.value
+  );
+}
+
+
+async function loadMemoryReview() {
+  clearMemoryReviewError();
+  setMemoryReviewStatus("");
+
+  memoryReviewLoading.hidden = false;
+  memoryReviewCard.hidden = true;
+  memoryReviewEmpty.hidden = true;
+
+  try {
+    const payload = await fetchJSON(
+      "/api/memory/pending"
+    );
+
+    if (!Array.isArray(payload.pending)) {
+      throw new Error(
+        "Invalid pending memory response."
+      );
+    }
+
+    pendingMemories = payload.pending;
+
+    renderMemoryReview();
+
+  } catch (error) {
+    pendingMemories = [];
+    updatePendingMemoryCount();
+
+    showMemoryReviewError(
+      error.message
+      || "Pending memories could not be loaded."
+    );
+
+  } finally {
+    memoryReviewLoading.hidden = true;
+  }
+}
+
+
+function deferCurrentMemory() {
+  if (
+    memoryReviewBusy
+    || !pendingMemories.length
+  ) {
+    return;
+  }
+
+  clearMemoryReviewError();
+
+  if (pendingMemories.length === 1) {
+    setMemoryReviewStatus(
+      "Kept for later. It will remain pending."
+    );
+    return;
+  }
+
+  const memory = pendingMemories.shift();
+
+  pendingMemories.push(memory);
+
+  renderMemoryReview();
+
+  setMemoryReviewStatus(
+    "Kept for later."
+  );
+}
+
+
+async function resolveCurrentMemory(action) {
+  if (
+    memoryReviewBusy
+    || !pendingMemories.length
+  ) {
+    return;
+  }
+
+  clearMemoryReviewError();
+  setMemoryReviewStatus("");
+
+  const memory = pendingMemories[0];
+
+  setMemoryReviewBusy(true);
+
+  try {
+    const payload = await fetchJSON(
+      `/api/memory/pending/${action}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          source: memory.source,
+          memory_id: memory.memory_id,
+        }),
+      }
+    );
+
+    pendingMemories = pendingMemories.filter(
+      (candidate) => !(
+        candidate.source === memory.source
+        && candidate.memory_id
+        === memory.memory_id
+      )
+    );
+
+    renderMemoryReview();
+
+    setMemoryReviewStatus(
+      action === "approve"
+        ? "Memory approved."
+        : "Memory rejected."
+    );
+
+    if (
+      Number.isInteger(payload.pending_count)
+      && payload.pending_count
+      !== pendingMemories.length
+    ) {
+      await loadMemoryReview();
+    }
+
+  } catch (error) {
+    showMemoryReviewError(
+      error.message
+      || "Memory review action failed."
+    );
+
+  } finally {
+    setMemoryReviewBusy(false);
+  }
+}
+
+
 async function loadSettings() {
   clearSettingsError();
   setSettingsStatus("");
@@ -548,4 +853,31 @@ outputForm.addEventListener(
 );
 
 
+rejectMemoryButton.addEventListener(
+  "click",
+  async () => {
+    await resolveCurrentMemory(
+      "reject"
+    );
+  }
+);
+
+
+laterMemoryButton.addEventListener(
+  "click",
+  deferCurrentMemory
+);
+
+
+rememberMemoryButton.addEventListener(
+  "click",
+  async () => {
+    await resolveCurrentMemory(
+      "approve"
+    );
+  }
+);
+
+
 loadSettings();
+loadMemoryReview();

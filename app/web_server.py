@@ -26,6 +26,12 @@ from app.transcription import (
 )
 
 
+from app.memory import (
+    approve_memory,
+    get_pending_memory_review_records,
+    reject_memory,
+)
+
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_AUDIO_REQUEST_BYTES = 5 * 1024 * 1024
@@ -348,6 +354,141 @@ class CompanionRequestHandler(
         self._send_bytes(
             content,
             content_type=content_type,
+        )
+
+    def _serve_pending_memories(self):
+        records = (
+            get_pending_memory_review_records()
+        )
+
+        self._send_json(
+            {
+                "pending": records,
+                "count": len(records),
+            }
+        )
+
+    def _handle_pending_memory_action(
+        self,
+        action,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc)
+            )
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        allowed = {
+            "source",
+            "memory_id",
+        }
+
+        unknown = set(payload) - allowed
+
+        if unknown:
+            self._send_json_error(
+                "Unknown memory review field: "
+                + sorted(unknown)[0]
+            )
+            return
+
+        source = payload.get("source")
+        memory_id = payload.get("memory_id")
+
+        if source not in {
+            "companion",
+            "shared",
+        }:
+            self._send_json_error(
+                "source must be companion or shared"
+            )
+            return
+
+        if (
+            isinstance(memory_id, bool)
+            or not isinstance(memory_id, int)
+            or memory_id <= 0
+        ):
+            self._send_json_error(
+                "memory_id must be a positive integer"
+            )
+            return
+
+        records = (
+            get_pending_memory_review_records()
+        )
+
+        matches = [
+            record
+            for record in records
+            if (
+                record["source"] == source
+                and record["memory_id"]
+                == memory_id
+            )
+        ]
+
+        if len(matches) != 1:
+            self._send_json_error(
+                "Pending memory not found",
+                status=404,
+            )
+            return
+
+        record = matches[0]
+
+        if action == "approve":
+            changed = approve_memory(
+                record["category"],
+                record["key"],
+                record["value"],
+                source=source,
+                memory_id=memory_id,
+            )
+
+        elif action == "reject":
+            changed = reject_memory(
+                record["category"],
+                record["key"],
+                record["value"],
+                source=source,
+                memory_id=memory_id,
+            )
+
+        else:
+            raise RuntimeError(
+                "Unknown memory review action"
+            )
+
+        if not changed:
+            self._send_json_error(
+                "Pending memory changed before "
+                "the review action completed",
+                status=409,
+            )
+            return
+
+        remaining = (
+            get_pending_memory_review_records()
+        )
+
+        self._send_json(
+            {
+                "ok": True,
+                "action": action,
+                "memory": record,
+                "pending_count": len(
+                    remaining
+                ),
+            }
         )
 
     def _serve_state(self):
@@ -736,6 +877,10 @@ class CompanionRequestHandler(
             )
             return
 
+        if path == "/api/memory/pending":
+            self._serve_pending_memories()
+            return
+
         if path == "/api/state":
             self._serve_state()
             return
@@ -760,6 +905,24 @@ class CompanionRequestHandler(
 
     def do_POST(self):
         parsed = urlparse(self.path)
+
+        if (
+            parsed.path
+            == "/api/memory/pending/approve"
+        ):
+            self._handle_pending_memory_action(
+                "approve"
+            )
+            return
+
+        if (
+            parsed.path
+            == "/api/memory/pending/reject"
+        ):
+            self._handle_pending_memory_action(
+                "reject"
+            )
+            return
 
         if parsed.path == "/api/transcribe":
             self._handle_transcribe()

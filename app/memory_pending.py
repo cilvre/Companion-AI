@@ -1,48 +1,99 @@
 import sqlite3
 
 
+def get_pending_memory_review_records(memory_db):
+    """
+    Return pending companion-canon and shared-experience proposals
+    in a web-review-friendly shape.
+
+    Each record is a dictionary containing:
+
+        source
+        memory_id
+        category
+        key
+        value
+        created_at
+
+    source is either "companion" or "shared".
+
+    created_at is informational only. Exact mutation identity is
+    source + memory_id.
+    """
+    conn = sqlite3.connect(memory_db)
+    conn.row_factory = sqlite3.Row
+
+    try:
+        cur = conn.cursor()
+
+        cur.execute(
+            """
+            SELECT
+                source,
+                memory_id,
+                category,
+                key,
+                value,
+                created_at
+            FROM (
+                SELECT
+                    'companion' AS source,
+                    id AS memory_id,
+                    category,
+                    key,
+                    value,
+                    created_at
+                FROM companion_memories
+                WHERE status = 'PENDING'
+
+                UNION ALL
+
+                SELECT
+                    'shared' AS source,
+                    id AS memory_id,
+                    category,
+                    key,
+                    value,
+                    created_at
+                FROM shared_memories
+                WHERE status = 'PENDING'
+            )
+            ORDER BY
+                created_at DESC,
+                source ASC,
+                memory_id DESC
+            """
+        )
+
+        return [
+            dict(row)
+            for row in cur.fetchall()
+        ]
+
+    finally:
+        conn.close()
+
+
 def get_pending_memory_records(memory_db):
     """
-    Return pending companion-canon and shared-experience proposals with
-    enough identity to operate on one exact database record.
+    Backward-compatible pending-memory view.
 
     Tuple layout:
         (source, memory_id, category, key, value)
+
+    Keep this shape stable for existing callers.
     """
-    conn = sqlite3.connect(memory_db)
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        SELECT source, memory_id, category, key, value
-        FROM (
-            SELECT
-                'companion' AS source,
-                id AS memory_id,
-                category,
-                key,
-                value,
-                created_at
-            FROM companion_memories
-            WHERE status = 'PENDING'
-
-            UNION ALL
-
-            SELECT
-                'shared' AS source,
-                id AS memory_id,
-                category,
-                key,
-                value,
-                created_at
-            FROM shared_memories
-            WHERE status = 'PENDING'
-        )
-        ORDER BY created_at DESC
-        """
+    rows = get_pending_memory_review_records(
+        memory_db
     )
 
-    rows = cur.fetchall()
-    conn.close()
-
-    return rows
+    return [
+        (
+            row["source"],
+            row["memory_id"],
+            row["category"],
+            row["key"],
+            row["value"],
+        )
+        for row in rows
+    ]
