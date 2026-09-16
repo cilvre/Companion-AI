@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+
+  <title>Choose a companion · Companion AI</title>
+
+  <link
+    rel="stylesheet"
+    href="/styles.css"
+  >
+</head>
+
+<body class="chooser-body">
+  <main class="chooser-shell">
+    <header class="chooser-heading">
+      <div class="brand">
+        Companion AI
+      </div>
+
+      <h1>Who would you like to spend time with?</h1>
+
+      <p>
+        Choose an existing companion or meet someone new.
+      </p>
+    </header>
+
+    <section
+      id="chooser-grid"
+      class="chooser-grid"
+      aria-label="Companions"
+    >
+      <article
+        id="meet-someone-new"
+        class="chooser-card chooser-new-card"
+      >
+        <div class="chooser-new-symbol"
+             aria-hidden="true">
+          +
+        </div>
+
+        <div class="chooser-card-copy">
+          <h2>Meet someone new</h2>
+
+          <p>
+            Create another companion and begin a
+            separate relationship.
+          </p>
+        </div>
+
+        <button
+          id="meet-someone-new-button"
+          class="secondary-button chooser-button"
+          type="button"
+        >
+          Meet someone new
+        </button>
+      </article>
+    </section>
+
+    <p
+      id="chooser-status"
+      class="chooser-status"
+      role="status"
+      aria-live="polite"
+    ></p>
+
+    <div
+      id="chooser-error"
+      class="ui-error chooser-error"
+      role="alert"
+      hidden
+    ></div>
+  </main>
+
+  <script src="/chooser.js"></script>
+</body>
+</html>

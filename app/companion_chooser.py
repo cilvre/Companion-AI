@@ -1,0 +1,459 @@
+import json
+import mimetypes
+from http.server import (
+    BaseHTTPRequestHandler,
+    ThreadingHTTPServer,
+)
+from pathlib import Path
+from threading import Event, RLock
+from urllib.parse import parse_qs, urlparse
+
+from app.companion import CompanionProfile
+from app.paths import PROJECT_ROOT
+
+
+WEB_ROOT = PROJECT_ROOT / "web"
+MAX_REQUEST_BYTES = 64 * 1024
+
+
+class CompanionChooserState:
+    """
+    Bootstrap-safe state for companion selection.
+
+    This module deliberately does not import app.config or any
+    active-companion runtime module.
+    """
+
+    def __init__(
+        self,
+        companions,
+    ):
+        ordered = sorted(
+            companions,
+            key=lambda companion: (
+                companion.display_name.casefold(),
+                companion.id,
+            ),
+        )
+
+        profiles = {}
+
+        for companion in ordered:
+            if companion.id in profiles:
+                raise ValueError(
+                    "Duplicate companion id: "
+                    f"{companion.id!r}"
+                )
+
+            profiles[companion.id] = companion
+
+        self._lock = RLock()
+        self._selected_event = Event()
+        self._ordered = tuple(ordered)
+        self._profiles = profiles
+        self._selected = None
+
+    def companions(
+        self,
+    ) -> tuple[CompanionProfile, ...]:
+        return self._ordered
+
+    def serialized_companions(self):
+        rows = []
+
+        for companion in self._ordered:
+            avatar = companion.avatar_for()
+
+            rows.append(
+                {
+                    "id": companion.id,
+                    "display_name": (
+                        companion.display_name
+                    ),
+                    "has_avatar": bool(
+                        avatar is not None
+                        and avatar.is_file()
+                    ),
+                }
+            )
+
+        return rows
+
+    def companion(
+        self,
+        companion_id,
+    ) -> CompanionProfile | None:
+        return self._profiles.get(
+            companion_id
+        )
+
+    def select(
+        self,
+        companion_id,
+    ) -> CompanionProfile:
+        companion = self.companion(
+            companion_id
+        )
+
+        if companion is None:
+            raise KeyError(
+                companion_id
+            )
+
+        with self._lock:
+            if (
+                self._selected is not None
+                and self._selected.id
+                != companion.id
+            ):
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+            self._selected = companion
+            self._selected_event.set()
+
+            return companion
+
+    def selected_companion(
+        self,
+    ) -> CompanionProfile | None:
+        with self._lock:
+            return self._selected
+
+    def wait_for_selection(
+        self,
+        timeout=None,
+    ) -> CompanionProfile | None:
+        if not self._selected_event.wait(
+            timeout
+        ):
+            return None
+
+        return self.selected_companion()
+
+
+class CompanionChooserRequestHandler(
+    BaseHTTPRequestHandler
+):
+    server_version = "CompanionChooser/0.1"
+
+    def log_message(
+        self,
+        format,
+        *args,
+    ):
+        return
+
+    @property
+    def chooser_state(
+        self,
+    ) -> CompanionChooserState:
+        return self.server.chooser_state
+
+    def _send_bytes(
+        self,
+        content,
+        *,
+        content_type,
+        status=200,
+    ):
+        self.send_response(status)
+        self.send_header(
+            "Content-Type",
+            content_type,
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(content)),
+        )
+        self.send_header(
+            "Cache-Control",
+            "no-store",
+        )
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _send_json(
+        self,
+        payload,
+        *,
+        status=200,
+    ):
+        self._send_bytes(
+            json.dumps(
+                payload
+            ).encode("utf-8"),
+            content_type=(
+                "application/json; charset=utf-8"
+            ),
+            status=status,
+        )
+
+    def _send_json_error(
+        self,
+        message,
+        *,
+        status,
+    ):
+        self._send_json(
+            {
+                "error": message,
+            },
+            status=status,
+        )
+
+    def _read_json(self):
+        raw_length = self.headers.get(
+            "Content-Length",
+            "0",
+        )
+
+        try:
+            length = int(
+                raw_length
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "Invalid Content-Length"
+            ) from exc
+
+        if length <= 0:
+            raise ValueError(
+                "Request body is required"
+            )
+
+        if length > MAX_REQUEST_BYTES:
+            raise ValueError(
+                "Request body is too large"
+            )
+
+        raw = self.rfile.read(
+            length
+        )
+
+        try:
+            payload = json.loads(
+                raw.decode("utf-8")
+            )
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise ValueError(
+                "Request body must be valid JSON"
+            ) from exc
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            raise ValueError(
+                "JSON body must be an object"
+            )
+
+        return payload
+
+    def _send_static(
+        self,
+        filename,
+    ):
+        path = WEB_ROOT / filename
+
+        if not path.is_file():
+            self.send_error(404)
+            return
+
+        content_type = (
+            mimetypes.guess_type(
+                path.name
+            )[0]
+            or "application/octet-stream"
+        )
+
+        self._send_bytes(
+            path.read_bytes(),
+            content_type=content_type,
+        )
+
+    def _send_avatar(
+        self,
+        companion_id,
+    ):
+        companion = (
+            self.chooser_state.companion(
+                companion_id
+            )
+        )
+
+        if companion is None:
+            self._send_json_error(
+                "Companion not found",
+                status=404,
+            )
+            return
+
+        avatar = companion.avatar_for()
+
+        if (
+            avatar is None
+            or not avatar.is_file()
+        ):
+            self.send_error(404)
+            return
+
+        content_type = (
+            mimetypes.guess_type(
+                avatar.name
+            )[0]
+            or "application/octet-stream"
+        )
+
+        self._send_bytes(
+            avatar.read_bytes(),
+            content_type=content_type,
+        )
+
+    def do_GET(self):
+        parsed = urlparse(
+            self.path
+        )
+
+        if parsed.path == "/":
+            self._send_static(
+                "chooser.html"
+            )
+            return
+
+        if parsed.path == "/chooser.js":
+            self._send_static(
+                "chooser.js"
+            )
+            return
+
+        if parsed.path == "/styles.css":
+            self._send_static(
+                "styles.css"
+            )
+            return
+
+        if parsed.path == "/api/companions":
+            self._send_json(
+                {
+                    "companions": (
+                        self.chooser_state
+                        .serialized_companions()
+                    )
+                }
+            )
+            return
+
+        if parsed.path == "/api/avatar":
+            query = parse_qs(
+                parsed.query
+            )
+
+            companion_ids = query.get(
+                "companion_id",
+                [],
+            )
+
+            if len(companion_ids) != 1:
+                self._send_json_error(
+                    "companion_id is required",
+                    status=400,
+                )
+                return
+
+            self._send_avatar(
+                companion_ids[0]
+            )
+            return
+
+        self.send_error(404)
+
+    def do_POST(self):
+        parsed = urlparse(
+            self.path
+        )
+
+        if parsed.path != "/api/select":
+            self.send_error(404)
+            return
+
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        companion_id = payload.get(
+            "companion_id"
+        )
+
+        if (
+            not isinstance(
+                companion_id,
+                str,
+            )
+            or not companion_id
+        ):
+            self._send_json_error(
+                "companion_id is required",
+                status=400,
+            )
+            return
+
+        try:
+            companion = (
+                self.chooser_state.select(
+                    companion_id
+                )
+            )
+        except KeyError:
+            self._send_json_error(
+                "Companion not found",
+                status=404,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+
+        self._send_json(
+            {
+                "selected": {
+                    "id": companion.id,
+                    "display_name": (
+                        companion.display_name
+                    ),
+                }
+            }
+        )
+
+
+def create_companion_chooser_server(
+    companions,
+    *,
+    host="127.0.0.1",
+    port=0,
+):
+    state = CompanionChooserState(
+        companions
+    )
+
+    server = ThreadingHTTPServer(
+        (host, port),
+        CompanionChooserRequestHandler,
+    )
+
+    server.chooser_state = state
+
+    return server
