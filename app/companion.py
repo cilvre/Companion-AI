@@ -202,6 +202,72 @@ def load_companion(
     )
 
 
+def discover_companions(
+    *,
+    definitions_dir: Path | None = None,
+    data_home: Path | None = None,
+) -> list[CompanionProfile]:
+    """
+    Discover loadable companion definitions.
+
+    A companion definition is a directory containing
+    companion.toml.
+
+    Directories without a manifest and ordinary files are ignored.
+    A discovered manifest that is invalid is not silently skipped;
+    load_companion() raises so broken companion definitions remain
+    visible instead of disappearing from the chooser.
+
+    Results are ordered by display name, then companion id, so
+    presentation layers receive deterministic chooser ordering.
+    """
+    definitions_dir = (
+        Path(definitions_dir)
+        if definitions_dir is not None
+        else companion_definitions_dir()
+    )
+
+    if not definitions_dir.exists():
+        return []
+
+    if not definitions_dir.is_dir():
+        raise NotADirectoryError(
+            "Companion definitions path is not a directory: "
+            f"{definitions_dir}"
+        )
+
+    profiles = []
+
+    for definition_dir in definitions_dir.iterdir():
+        if not definition_dir.is_dir():
+            continue
+
+        manifest_path = (
+            definition_dir
+            / "companion.toml"
+        )
+
+        if not manifest_path.is_file():
+            continue
+
+        profiles.append(
+            load_companion(
+                definition_dir.name,
+                definitions_dir=definitions_dir,
+                data_home=data_home,
+            )
+        )
+
+    profiles.sort(
+        key=lambda profile: (
+            profile.display_name.casefold(),
+            profile.id,
+        )
+    )
+
+    return profiles
+
+
 def load_active_companion(
     *,
     settings_path: Path | None = None,
