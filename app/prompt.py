@@ -4,7 +4,6 @@ from app.prompt_template import PROMPT_MARKERS
 from app.memory import (
     format_companion_memories,
     format_historical_companion_memories,
-    format_pending_memories,
     format_shared_history,
     format_user_memories,
 )
@@ -84,9 +83,6 @@ def build_system_prompt(
 
         "{{COMPANION_HISTORICAL}}":
             format_historical_companion_memories(),
-
-        "{{COMPANION_PENDING}}":
-            format_pending_memories(),
 
         "{{SHARED_HISTORY}}":
             format_shared_history(),

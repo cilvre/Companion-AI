@@ -127,3 +127,17 @@ def test_reflexive_ending_discouragement():
     # The contract discourages reflexive questions rather than banning them.
     assert "do not end every response with a question" in prompt
     assert "do not ask a question merely to keep the conversation alive" in prompt
+
+
+def test_pending_memory_is_not_conversational_context():
+    from app.config import ACTIVE_COMPANION
+    from app.prompt_template import PROMPT_MARKERS
+
+    template = ACTIVE_COMPANION.prompt_file.read_text(
+        encoding="utf-8"
+    )
+    prompt = build_system_prompt()
+
+    assert "{{COMPANION_PENDING}}" not in PROMPT_MARKERS
+    assert "{{COMPANION_PENDING}}" not in template
+    assert "{{COMPANION_PENDING}}" not in prompt
