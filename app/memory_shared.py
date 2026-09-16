@@ -7,6 +7,8 @@ def save_shared_memory(
     key,
     value,
     status="APPROVED",
+    evidence_user_text=None,
+    evidence_companion_text=None,
 ):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
@@ -33,10 +35,24 @@ def save_shared_memory(
     cur.execute(
         """
         INSERT INTO shared_memories
-        (category, key, value, status)
-        VALUES (?, ?, ?, ?)
+        (
+            category,
+            key,
+            value,
+            status,
+            evidence_user_text,
+            evidence_companion_text
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (category, key, value, status),
+        (
+            category,
+            key,
+            value,
+            status,
+            evidence_user_text,
+            evidence_companion_text,
+        ),
     )
 
     conn.commit()

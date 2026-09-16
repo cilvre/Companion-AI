@@ -7,6 +7,8 @@ def save_companion_memory(
     key,
     value,
     status="APPROVED",
+    evidence_user_text=None,
+    evidence_companion_text=None,
 ):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
@@ -28,14 +30,23 @@ def save_companion_memory(
     cur.execute(
         """
         INSERT INTO companion_memories
-        (category, key, value, status)
-        VALUES (?, ?, ?, ?)
+        (
+            category,
+            key,
+            value,
+            status,
+            evidence_user_text,
+            evidence_companion_text
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         (
             category,
             key,
             value,
             status,
+            evidence_user_text,
+            evidence_companion_text,
         ),
     )
 

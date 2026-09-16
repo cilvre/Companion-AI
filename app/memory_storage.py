@@ -51,6 +51,8 @@ def _create_companion_memories(cur):
             key TEXT NOT NULL,
             value TEXT NOT NULL,
             status TEXT DEFAULT 'APPROVED',
+            evidence_user_text TEXT,
+            evidence_companion_text TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
@@ -67,11 +69,34 @@ def _create_shared_memories(cur):
             key TEXT NOT NULL,
             value TEXT NOT NULL,
             status TEXT DEFAULT 'APPROVED',
+            evidence_user_text TEXT,
+            evidence_companion_text TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
+
+
+def _ensure_provenance_columns(cur, table):
+    columns = set(
+        _table_columns(
+            cur,
+            table,
+        )
+    )
+
+    if "evidence_user_text" not in columns:
+        cur.execute(
+            f'ALTER TABLE "{table}" '
+            'ADD COLUMN evidence_user_text TEXT'
+        )
+
+    if "evidence_companion_text" not in columns:
+        cur.execute(
+            f'ALTER TABLE "{table}" '
+            'ADD COLUMN evidence_companion_text TEXT'
+        )
 
 
 def _rebuild_lifecycle_table(cur, table):
@@ -224,6 +249,15 @@ def init_memory(memory_db):
                 cur,
                 "shared_memories",
             )
+
+        _ensure_provenance_columns(
+            cur,
+            "companion_memories",
+        )
+        _ensure_provenance_columns(
+            cur,
+            "shared_memories",
+        )
 
         conn.commit()
 

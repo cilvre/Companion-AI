@@ -106,13 +106,22 @@ def format_user_memories():
 # Companion memory
 # ============================================================
 
-def save_companion_memory(category, key, value, status='APPROVED'):
+def save_companion_memory(
+    category,
+    key,
+    value,
+    status="APPROVED",
+    evidence_user_text=None,
+    evidence_companion_text=None,
+):
     _save_companion_memory_db(
         MEMORY_DB,
         category,
         key,
         value,
         status,
+        evidence_user_text=evidence_user_text,
+        evidence_companion_text=evidence_companion_text,
     )
 
 
@@ -219,13 +228,22 @@ def format_pending_memories():
 # Shared history
 # ============================================================
 
-def save_shared_memory(category, key, value, status='APPROVED'):
+def save_shared_memory(
+    category,
+    key,
+    value,
+    status="APPROVED",
+    evidence_user_text=None,
+    evidence_companion_text=None,
+):
     _save_shared_memory_db(
         MEMORY_DB,
         category,
         key,
         value,
         status,
+        evidence_user_text=evidence_user_text,
+        evidence_companion_text=evidence_companion_text,
     )
 
 

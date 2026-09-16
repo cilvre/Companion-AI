@@ -357,6 +357,10 @@ COMPANION RESPONSE:
                     key,
                     value,
                     status="PENDING",
+                    evidence_user_text=user_text,
+                    evidence_companion_text=(
+                        companion_response
+                    ),
                 )
             else:
                 save_shared_memory(
@@ -364,6 +368,10 @@ COMPANION RESPONSE:
                     key,
                     value,
                     status="PENDING",
+                    evidence_user_text=user_text,
+                    evidence_companion_text=(
+                        companion_response
+                    ),
                 )
 
             conn.close()

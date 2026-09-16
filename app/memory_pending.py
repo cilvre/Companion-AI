@@ -14,6 +14,8 @@ def get_pending_memory_review_records(memory_db):
         key
         value
         created_at
+        evidence_user_text
+        evidence_companion_text
 
     source is either "companion" or "shared".
 
@@ -34,7 +36,9 @@ def get_pending_memory_review_records(memory_db):
                 category,
                 key,
                 value,
-                created_at
+                created_at,
+                evidence_user_text,
+                evidence_companion_text
             FROM (
                 SELECT
                     'companion' AS source,
@@ -42,7 +46,9 @@ def get_pending_memory_review_records(memory_db):
                     category,
                     key,
                     value,
-                    created_at
+                    created_at,
+                    evidence_user_text,
+                    evidence_companion_text
                 FROM companion_memories
                 WHERE status = 'PENDING'
 
@@ -54,7 +60,9 @@ def get_pending_memory_review_records(memory_db):
                     category,
                     key,
                     value,
-                    created_at
+                    created_at,
+                    evidence_user_text,
+                    evidence_companion_text
                 FROM shared_memories
                 WHERE status = 'PENDING'
             )
