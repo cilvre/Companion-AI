@@ -7,7 +7,6 @@ import tomllib
 from app.paths import (
     companion_data_dir,
     companion_definitions_dir,
-    companion_settings_path,
 )
 
 
@@ -270,37 +269,25 @@ def discover_companions(
 
 def load_active_companion(
     *,
-    settings_path: Path | None = None,
     definitions_dir: Path | None = None,
     data_home: Path | None = None,
 ) -> CompanionProfile:
+    """
+    Load the companion already activated by application bootstrap.
+
+    Startup selection is deliberately handled outside app.config.
+    Runtime modules consume COMPANION_ACTIVE_ID only after a bootstrap
+    path has selected a companion.
+    """
     companion_id = os.environ.get(
         "COMPANION_ACTIVE_ID"
     )
 
     if not companion_id:
-        settings_path = (
-            Path(settings_path)
-            if settings_path is not None
-            else companion_settings_path()
-        )
-
-        if not settings_path.is_file():
-            raise FileNotFoundError(
-                "Companion settings not found: "
-                f"{settings_path}"
-            )
-
-        with settings_path.open("rb") as handle:
-            settings = tomllib.load(handle)
-
-        companion_id = settings.get(
-            "active_companion"
-        )
-
-    if not companion_id:
         raise ValueError(
-            "No active companion is configured"
+            "No active companion is configured. "
+            "COMPANION_ACTIVE_ID must be established "
+            "before loading the runtime."
         )
 
     return load_companion(

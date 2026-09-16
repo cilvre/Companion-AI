@@ -154,7 +154,7 @@ def test_avatar_states_are_not_closed_enum(
     ) == profile.default_avatar
 
 
-def test_active_companion_comes_from_settings(
+def test_active_companion_requires_environment_selection(
     tmp_path,
     monkeypatch,
 ):
@@ -167,31 +167,19 @@ def test_active_companion_comes_from_settings(
         definitions
     )
 
-    settings = (
-        tmp_path
-        / "settings.toml"
-    )
-
-    settings.write_text(
-        'active_companion = "rowan"\n',
-        encoding="utf-8",
-    )
-
-    # The suite bootstrap establishes an explicit active companion
-    # before app.config is imported. Remove that override here so
-    # this legacy-fallback test actually exercises settings_path.
     monkeypatch.delenv(
         "COMPANION_ACTIVE_ID",
         raising=False,
     )
 
-    profile = load_active_companion(
-        settings_path=settings,
-        definitions_dir=definitions,
-        data_home=tmp_path / "data",
-    )
-
-    assert profile.id == "rowan"
+    with pytest.raises(
+        ValueError,
+        match="COMPANION_ACTIVE_ID",
+    ):
+        load_active_companion(
+            definitions_dir=definitions,
+            data_home=tmp_path / "data",
+        )
 
 
 def test_environment_can_select_active_companion(

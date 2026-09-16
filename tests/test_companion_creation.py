@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -729,8 +730,9 @@ def test_create_companion_rolls_back_partial_creation(
     ).exists()
 
 
-def test_create_companion_does_not_change_active_settings(
+def test_create_companion_does_not_change_active_runtime(
     tmp_path,
+    monkeypatch,
 ):
     from app.companion_creation import (
         CompanionSeed,
@@ -747,17 +749,10 @@ def test_create_companion_does_not_change_active_settings(
         / "data"
     )
 
-    settings = (
-        tmp_path
-        / "companion.toml"
+    monkeypatch.setenv(
+        "COMPANION_ACTIVE_ID",
+        "existing-companion",
     )
-
-    settings.write_text(
-        'active_companion = "ava"\n',
-        encoding="utf-8",
-    )
-
-    before = settings.read_bytes()
 
     create_companion(
         CompanionSeed(
@@ -771,4 +766,9 @@ def test_create_companion_does_not_change_active_settings(
         data_home=data_home,
     )
 
-    assert settings.read_bytes() == before
+    assert (
+        os.environ[
+            "COMPANION_ACTIVE_ID"
+        ]
+        == "existing-companion"
+    )
