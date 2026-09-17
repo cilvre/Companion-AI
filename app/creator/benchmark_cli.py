@@ -83,6 +83,9 @@ def build_benchmark_report(
                     result.succeeded
                 ),
                 "metadata": metadata,
+                "raw_content": (
+                    result.raw_content
+                ),
                 "synthesis": (
                     result
                     .synthesis

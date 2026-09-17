@@ -220,7 +220,10 @@ def test_benchmark_continues_after_contract_failure():
 
     assert failed.succeeded is False
     assert failed.synthesis is None
-    assert failed.error_type == "ValueError"
+    assert (
+        failed.error_type
+        == "SynthesisContractError"
+    )
     assert failed.error_message
 
     assert succeeded.succeeded is True
@@ -406,3 +409,35 @@ def test_failed_case_does_not_inherit_previous_metadata():
 
     assert second.succeeded is False
     assert second.metadata is None
+
+
+def test_benchmark_preserves_raw_contract_failure_content():
+    raw_content = "not valid synthesis json"
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                response(
+                    raw_content
+                )
+            ),
+        )
+    )
+
+    run = run_synthesis_benchmark(
+        backend,
+        (
+            SynthesisBenchmarkCase(
+                id="raw-failure",
+                request=request(),
+            ),
+        ),
+    )
+
+    result = run.results[0]
+
+    assert result.succeeded is False
+    assert result.raw_content == raw_content
+    assert result.synthesis is None

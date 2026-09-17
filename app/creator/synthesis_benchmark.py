@@ -44,6 +44,7 @@ class SynthesisBenchmarkResult:
     succeeded: bool
     synthesis: PersonaSynthesisResult | None
     metadata: SynthesisGenerationMetadata | None
+    raw_content: str | None = None
     error_type: str | None = None
     error_message: str | None = None
 
@@ -171,6 +172,11 @@ def run_synthesis_benchmark(
                     metadata=(
                         backend
                         .last_generation_metadata
+                    ),
+                    raw_content=getattr(
+                        exc,
+                        "raw_content",
+                        None,
                     ),
                     error_type=(
                         type(exc).__name__

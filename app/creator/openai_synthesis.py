@@ -82,6 +82,30 @@ class SynthesisGenerationMetadata:
     elapsed_seconds: float
 
 
+class SynthesisContractError(ValueError):
+    """
+    Model output reached the synthesis parser but did not satisfy the
+    synthesis result contract.
+
+    The exact assistant content is preserved for diagnostics and
+    benchmark review. The content is not repaired or accepted.
+    """
+
+    def __init__(
+        self,
+        message,
+        *,
+        raw_content,
+    ):
+        super().__init__(
+            message
+        )
+
+        self.raw_content = (
+            raw_content
+        )
+
+
 class OpenAICompatibleSynthesisBackend:
     """
     Persona synthesis through an OpenAI-compatible chat-completions
@@ -529,6 +553,17 @@ class OpenAICompatibleSynthesisBackend:
         # Deliberately strict: do not strip markdown fences,
         # recover reasoning text, or extract a JSON-looking
         # substring. Invalid model output must fail closed.
-        return PersonaSynthesisResult.from_json(
-            content
-        )
+        try:
+            return PersonaSynthesisResult.from_json(
+                content
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SynthesisContractError(
+                str(
+                    exc
+                ),
+                raw_content=content,
+            ) from exc

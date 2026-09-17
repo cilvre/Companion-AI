@@ -332,10 +332,17 @@ def test_cli_records_failed_case_and_returns_nonzero(
     ] is None
 
     assert result[
+        "raw_content"
+    ] == "not valid json"
+
+    assert result[
         "error"
     ][
         "type"
-    ] == "ValueError"
+    ] in {
+        "ValueError",
+        "SynthesisContractError",
+    }
 
 
 def test_cli_runs_all_cases_by_default(

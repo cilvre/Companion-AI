@@ -548,3 +548,37 @@ def test_metadata_is_cleared_before_each_generation_attempt():
         backend.last_generation_metadata
         is None
     )
+
+
+def test_contract_failure_preserves_raw_assistant_content():
+    raw_content = (
+        "```json\n"
+        '{"identity": "not enough fields"}'
+        "\n```"
+    )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    response_payload(
+                        content=raw_content
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        ValueError
+    ) as exc_info:
+        backend.synthesize(
+            request()
+        )
+
+    assert (
+        exc_info.value.raw_content
+        == raw_content
+    )
