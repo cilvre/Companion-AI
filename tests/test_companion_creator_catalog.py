@@ -1,5 +1,6 @@
 from app.creator.catalog import (
     BASICS_QUESTIONS,
+    CONVERSATION_QUESTIONS,
     DEFAULT_CREATOR_QUESTIONNAIRE,
     PERSONALITY_QUESTIONS,
 )
@@ -290,20 +291,25 @@ def test_personality_freeform_does_not_bind_to_context_or_memory():
         )
 
 
-def test_catalog_currently_contains_only_first_two_sections():
+def test_catalog_currently_contains_first_three_sections():
     assert {
         item.stage_id
         for item in DEFAULT_CREATOR_QUESTIONNAIRE.questions
     } == {
         "basics",
         "personality",
+        "conversation",
     }
 
 
 def test_default_catalog_is_accepted_by_questionnaire_model():
     assert (
         DEFAULT_CREATOR_QUESTIONNAIRE.questions
-        == BASICS_QUESTIONS + PERSONALITY_QUESTIONS
+        == (
+            BASICS_QUESTIONS
+            + PERSONALITY_QUESTIONS
+            + CONVERSATION_QUESTIONS
+        )
     )
 
 
@@ -385,3 +391,200 @@ def test_personality_question_order_breaks_up_scale_run():
         "playfulness",
         "distinctive_personality",
     ]
+
+
+def test_conversation_question_order_varies_interaction_type():
+    assert [
+        item.id
+        for item in CONVERSATION_QUESTIONS
+    ] == [
+        "conversation_texture",
+        "conversation_texture_other",
+        "verbosity",
+        "initiative",
+        "quiet_moment_instinct",
+        "quiet_moment_other",
+        "directness",
+        "emotional_reflection",
+        "question_frequency",
+        "humor_frequency",
+        "humor_styles",
+        "humor_styles_other",
+        "teasing",
+        "formality",
+        "language_preferences",
+        "language_preferences_other",
+        "distinctive_conversation",
+    ]
+
+
+def test_conversation_covers_all_structured_dimensions():
+    expected = {
+        "persona.conversation.verbosity",
+        "persona.conversation.directness",
+        "persona.conversation.initiative",
+        "persona.conversation.question_frequency",
+        "persona.conversation.humor_frequency",
+        "persona.conversation.teasing",
+        "persona.conversation.formality",
+        "persona.conversation.emotional_reflection",
+    }
+
+    actual = {
+        item.binding.path
+        for item in CONVERSATION_QUESTIONS
+        if item.kind is QuestionKind.SCALE
+    }
+
+    assert actual == expected
+
+
+def test_conversation_is_not_only_scale_questions():
+    kinds = {
+        item.kind
+        for item in CONVERSATION_QUESTIONS
+    }
+
+    assert QuestionKind.SCALE in kinds
+    assert QuestionKind.SINGLE_CHOICE in kinds
+    assert QuestionKind.MULTI_CHOICE in kinds
+    assert QuestionKind.LONG_TEXT in kinds
+
+
+def test_conversation_texture_is_bounded_multiselect():
+    item = question(
+        "conversation_texture"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 2
+    assert item.max_selections == 4
+
+
+def test_quiet_moment_asks_for_dominant_instinct():
+    item = question(
+        "quiet_moment_instinct"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.SINGLE_CHOICE
+    )
+
+    assert "something_else" in {
+        option.value
+        for option in item.options
+    }
+
+
+def test_humor_style_is_hidden_when_humor_is_rare():
+    item = question(
+        "humor_styles"
+    )
+
+    assert item.condition is not None
+
+    assert (
+        item.condition.question_id
+        == "humor_frequency"
+    )
+
+    assert (
+        item.condition.operator
+        is ConditionOperator.NOT_EQUALS
+    )
+
+    assert item.condition.value == 1
+
+
+def test_humor_styles_are_bounded_multiselect():
+    item = question(
+        "humor_styles"
+    )
+
+    assert item.min_selections == 1
+    assert item.max_selections == 3
+
+
+def test_language_preferences_are_structured_separately():
+    item = question(
+        "language_preferences"
+    )
+
+    assert (
+        item.binding.path
+        == "persona.conversation.language_preferences"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 1
+    assert item.max_selections == 4
+
+
+def test_conversation_custom_followups_depend_on_parent_questions():
+    expectations = {
+        "conversation_texture_other": (
+            "conversation_texture",
+            ConditionOperator.INCLUDES,
+        ),
+        "quiet_moment_other": (
+            "quiet_moment_instinct",
+            ConditionOperator.EQUALS,
+        ),
+        "humor_styles_other": (
+            "humor_styles",
+            ConditionOperator.INCLUDES,
+        ),
+        "language_preferences_other": (
+            "language_preferences",
+            ConditionOperator.INCLUDES,
+        ),
+    }
+
+    for question_id, expected in expectations.items():
+        item = question(
+            question_id
+        )
+
+        assert item.condition is not None
+
+        assert (
+            item.condition.question_id,
+            item.condition.operator,
+        ) == expected
+
+
+def test_distinctive_conversation_has_guided_freeform():
+    item = question(
+        "distinctive_conversation"
+    )
+
+    assert not item.required
+    assert item.help_text
+    assert item.guidance_note
+    assert item.placeholder
+
+    assert len(
+        item.examples
+    ) >= 5
+
+
+def test_conversation_questions_do_not_bind_to_memory_or_context():
+    for item in CONVERSATION_QUESTIONS:
+        assert "memory" not in (
+            item.binding.path
+        )
+
+        assert not (
+            item.binding.path.startswith(
+                "context."
+            )
+        )
