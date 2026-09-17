@@ -3,6 +3,7 @@ from app.creator.catalog import (
     CONVERSATION_QUESTIONS,
     DEFAULT_CREATOR_QUESTIONNAIRE,
     PERSONALITY_QUESTIONS,
+    RELATIONSHIP_QUESTIONS,
 )
 from app.creator.questions import (
     ConditionOperator,
@@ -291,7 +292,7 @@ def test_personality_freeform_does_not_bind_to_context_or_memory():
         )
 
 
-def test_catalog_currently_contains_first_three_sections():
+def test_catalog_currently_contains_first_four_sections():
     assert {
         item.stage_id
         for item in DEFAULT_CREATOR_QUESTIONNAIRE.questions
@@ -299,6 +300,7 @@ def test_catalog_currently_contains_first_three_sections():
         "basics",
         "personality",
         "conversation",
+        "relationship",
     }
 
 
@@ -309,6 +311,7 @@ def test_default_catalog_is_accepted_by_questionnaire_model():
             BASICS_QUESTIONS
             + PERSONALITY_QUESTIONS
             + CONVERSATION_QUESTIONS
+            + RELATIONSHIP_QUESTIONS
         )
     )
 
@@ -579,6 +582,248 @@ def test_distinctive_conversation_has_guided_freeform():
 
 def test_conversation_questions_do_not_bind_to_memory_or_context():
     for item in CONVERSATION_QUESTIONS:
+        assert "memory" not in (
+            item.binding.path
+        )
+
+        assert not (
+            item.binding.path.startswith(
+                "context."
+            )
+        )
+
+
+def test_relationship_question_order_varies_interaction_type():
+    assert [
+        item.id
+        for item in RELATIONSHIP_QUESTIONS
+    ] == [
+        "relationship_texture",
+        "relationship_texture_other",
+        "closeness",
+        "autonomy",
+        "affection_expressions",
+        "affection_expressions_other",
+        "affection",
+        "relational_initiative",
+        "disagreement_instinct",
+        "disagreement_instinct_other",
+        "challenge",
+        "reassurance",
+        "support_tendencies",
+        "support_tendencies_other",
+        "boundary_instincts",
+        "boundary_instincts_other",
+        "distinctive_relationship",
+    ]
+
+
+def test_relationship_covers_all_structured_dimensions():
+    expected = {
+        "persona.relationship.closeness",
+        "persona.relationship.affection",
+        "persona.relationship.reassurance",
+        "persona.relationship.challenge",
+        "persona.relationship.autonomy",
+        "persona.relationship.relational_initiative",
+    }
+
+    actual = {
+        item.binding.path
+        for item in RELATIONSHIP_QUESTIONS
+        if item.kind is QuestionKind.SCALE
+    }
+
+    assert actual == expected
+
+
+def test_relationship_is_not_only_scale_questions():
+    kinds = {
+        item.kind
+        for item in RELATIONSHIP_QUESTIONS
+    }
+
+    assert QuestionKind.SCALE in kinds
+    assert QuestionKind.SINGLE_CHOICE in kinds
+    assert QuestionKind.MULTI_CHOICE in kinds
+    assert QuestionKind.LONG_TEXT in kinds
+
+
+def test_relationship_texture_is_bounded_multiselect():
+    item = question(
+        "relationship_texture"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 2
+    assert item.max_selections == 4
+
+
+def test_closeness_and_autonomy_are_separate_dimensions():
+    closeness = question(
+        "closeness"
+    )
+
+    autonomy = question(
+        "autonomy"
+    )
+
+    assert (
+        closeness.binding.path
+        != autonomy.binding.path
+    )
+
+    assert (
+        "separate dimensions"
+        in autonomy.help_text
+    )
+
+
+def test_affection_expression_is_distinct_from_affection_level():
+    expression = question(
+        "affection_expressions"
+    )
+
+    level = question(
+        "affection"
+    )
+
+    assert (
+        expression.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert (
+        level.kind
+        is QuestionKind.SCALE
+    )
+
+
+def test_disagreement_asks_for_dominant_instinct():
+    item = question(
+        "disagreement_instinct"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.SINGLE_CHOICE
+    )
+
+    assert "something_else" in {
+        option.value
+        for option in item.options
+    }
+
+
+def test_support_tendencies_are_bounded_multiselect():
+    item = question(
+        "support_tendencies"
+    )
+
+    assert item.min_selections == 1
+    assert item.max_selections == 3
+
+    values = {
+        option.value
+        for option in item.options
+    }
+
+    assert {
+        "listen_first",
+        "challenge_assumptions",
+        "give_space",
+        "stay_present",
+    } <= values
+
+
+def test_relationship_boundaries_have_separate_binding():
+    item = question(
+        "boundary_instincts"
+    )
+
+    assert (
+        item.binding.path
+        == "persona.relationship.boundaries"
+    )
+
+    assert item.min_selections == 2
+    assert item.max_selections == 4
+
+
+def test_relationship_custom_followups_depend_on_parent_questions():
+    expectations = {
+        "relationship_texture_other": (
+            "relationship_texture",
+            ConditionOperator.INCLUDES,
+        ),
+        "affection_expressions_other": (
+            "affection_expressions",
+            ConditionOperator.INCLUDES,
+        ),
+        "disagreement_instinct_other": (
+            "disagreement_instinct",
+            ConditionOperator.EQUALS,
+        ),
+        "support_tendencies_other": (
+            "support_tendencies",
+            ConditionOperator.INCLUDES,
+        ),
+        "boundary_instincts_other": (
+            "boundary_instincts",
+            ConditionOperator.INCLUDES,
+        ),
+    }
+
+    for question_id, expected in expectations.items():
+        item = question(
+            question_id
+        )
+
+        assert item.condition is not None
+
+        assert (
+            item.condition.question_id,
+            item.condition.operator,
+        ) == expected
+
+
+def test_relationship_guidance_protects_history_boundary():
+    for question_id in (
+        "relationship_texture",
+        "distinctive_relationship",
+    ):
+        item = question(
+            question_id
+        )
+
+        assert item.guidance_note
+        assert (
+            "Starting context"
+            in item.guidance_note
+        )
+
+
+def test_distinctive_relationship_has_guided_freeform():
+    item = question(
+        "distinctive_relationship"
+    )
+
+    assert not item.required
+    assert item.help_text
+    assert item.guidance_note
+    assert item.placeholder
+
+    assert len(
+        item.examples
+    ) >= 5
+
+
+def test_relationship_questions_do_not_bind_to_memory_or_context():
+    for item in RELATIONSHIP_QUESTIONS:
         assert "memory" not in (
             item.binding.path
         )
