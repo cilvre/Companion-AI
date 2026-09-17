@@ -245,6 +245,8 @@ class QuestionDefinition:
     required: bool = True
     help_text: str | None = None
     examples: tuple[str, ...] = ()
+    guidance_note: str | None = None
+    placeholder: str | None = None
 
     options: tuple[QuestionOption, ...] = ()
 
@@ -484,6 +486,22 @@ class QuestionDefinition:
             "examples",
             tuple(
                 cleaned_examples
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "guidance_note",
+            _clean_optional(
+                self.guidance_note
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "placeholder",
+            _clean_optional(
+                self.placeholder
             ),
         )
 

@@ -392,3 +392,41 @@ def test_question_examples_reject_blank_entries():
             ),
             required=False,
         )
+
+
+def test_question_guidance_fields_are_normalized():
+    question = QuestionDefinition(
+        id="distinctive_quality",
+        stage_id="personality",
+        prompt="What makes them distinctive?",
+        kind=QuestionKind.LONG_TEXT,
+        binding=AnswerBinding(
+            "persona.custom_notes"
+        ),
+        help_text=(
+            "  Think about the things you would "
+            "notice over time. "
+        ),
+        guidance_note=(
+            " Personality belongs here; "
+            "shared events belong later. "
+        ),
+        placeholder=(
+            "  Describe something uniquely theirs... "
+        ),
+        required=False,
+    )
+
+    assert question.help_text == (
+        "Think about the things you would notice "
+        "over time."
+    )
+
+    assert question.guidance_note == (
+        "Personality belongs here; "
+        "shared events belong later."
+    )
+
+    assert question.placeholder == (
+        "Describe something uniquely theirs..."
+    )
