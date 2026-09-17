@@ -1,0 +1,389 @@
+import json
+
+import pytest
+
+from app.creator.draft import (
+    CompanionCreationDraft,
+    PresentationBlueprint,
+    StartingContextBlueprint,
+)
+from app.creator.persona import (
+    PersonaBlueprint,
+    PersonaLevel,
+    TemperamentProfile,
+)
+from app.creator.synthesis import (
+    PersonaSynthesisRequest,
+    PersonaSynthesisResult,
+    RUNTIME_TEMPLATE_MARKERS,
+    SYNTHESIS_RESULT_FIELDS,
+    build_synthesis_prompt,
+)
+
+
+def draft():
+    return CompanionCreationDraft(
+        display_name="Rowan",
+        persona=PersonaBlueprint(
+            identity_summary=(
+                "A private but warm person with "
+                "a fiercely independent streak."
+            ),
+            temperament=TemperamentProfile(
+                warmth=PersonaLevel.HIGH,
+                emotional_expressiveness=(
+                    PersonaLevel.LOW
+                ),
+                confidence=PersonaLevel.HIGH,
+                assertiveness=PersonaLevel.HIGH,
+                curiosity=PersonaLevel.VERY_HIGH,
+                playfulness=PersonaLevel.BALANCED,
+                optimism=PersonaLevel.LOW,
+                patience=PersonaLevel.HIGH,
+                spontaneity=PersonaLevel.LOW,
+                independence=(
+                    PersonaLevel.VERY_HIGH
+                ),
+                traits=(
+                    "Private",
+                    "Skeptical",
+                    "Loyal",
+                ),
+                notes=(
+                    "Becomes analytical under pressure.",
+                ),
+            ),
+            custom_notes=(
+                (
+                    "Warm with people they trust, "
+                    "but strongly protective of "
+                    "their independence."
+                ),
+            ),
+        ),
+        presentation=PresentationBlueprint(
+            vocal_presentation="feminine",
+            voice_qualities=(
+                "Warm",
+                "Grounded",
+                "Understated",
+            ),
+            vocal_energy=PersonaLevel.BALANCED,
+            speaking_pace="Measured",
+            accent_notes="Natural English",
+            notes=(
+                (
+                    "Gets quieter when a subject "
+                    "becomes serious."
+                ),
+            ),
+            voice_provider="some-backend",
+            voice_name="rowan.wav",
+        ),
+        context=StartingContextBlueprint(
+            relationship_state="familiar",
+            user_facts=(
+                "PRIVATE USER FACT SHOULD NOT LEAK",
+            ),
+            companion_facts=(
+                "PRIVATE BIOGRAPHY SHOULD NOT LEAK",
+            ),
+            shared_history=(
+                "PRIVATE SHARED HISTORY SHOULD NOT LEAK",
+            ),
+            shared_context=(
+                "PRIVATE CURRENT CONTEXT SHOULD NOT LEAK",
+            ),
+        ),
+    )
+
+
+def valid_result_mapping():
+    return {
+        "identity": (
+            "Rowan is self-possessed and independent."
+        ),
+        "personality": (
+            "They are warm without being immediately open."
+        ),
+        "conversation": (
+            "Their conversational style is measured."
+        ),
+        "relationship": (
+            "Closeness does not erase their autonomy."
+        ),
+        "inner_life": (
+            "Curiosity gives their inner life momentum."
+        ),
+        "presentation": (
+            "Their voice is warm, grounded, and understated."
+        ),
+    }
+
+
+def test_request_from_draft_excludes_starting_context():
+    request = PersonaSynthesisRequest.from_draft(
+        draft()
+    )
+
+    payload = request.to_payload()
+
+    serialized = json.dumps(
+        payload
+    )
+
+    assert "PRIVATE USER FACT" not in serialized
+    assert "PRIVATE BIOGRAPHY" not in serialized
+    assert "PRIVATE SHARED HISTORY" not in serialized
+    assert "PRIVATE CURRENT CONTEXT" not in serialized
+
+    assert "context" not in payload
+
+
+def test_request_excludes_concrete_voice_backend_selection():
+    request = PersonaSynthesisRequest.from_draft(
+        draft()
+    )
+
+    payload = request.to_payload()
+
+    serialized = json.dumps(
+        payload
+    )
+
+    assert "some-backend" not in serialized
+    assert "rowan.wav" not in serialized
+
+    assert (
+        "voice_provider"
+        not in payload["presentation"]
+    )
+
+    assert (
+        "voice_name"
+        not in payload["presentation"]
+    )
+
+
+def test_request_serializes_levels_as_plain_numbers():
+    request = PersonaSynthesisRequest.from_draft(
+        draft()
+    )
+
+    payload = request.to_payload()
+
+    assert (
+        payload["temperament"]["warmth"]
+        == 4
+    )
+
+    assert (
+        payload["temperament"]["independence"]
+        == 5
+    )
+
+    assert isinstance(
+        payload["temperament"]["warmth"],
+        int,
+    )
+
+
+def test_request_preserves_distinctive_trait_combinations():
+    request = PersonaSynthesisRequest.from_draft(
+        draft()
+    )
+
+    payload = request.to_payload()
+
+    assert (
+        payload["temperament"]["traits"]
+        == [
+            "Private",
+            "Skeptical",
+            "Loyal",
+        ]
+    )
+
+    assert (
+        payload["custom_notes"]
+        == [
+            (
+                "Warm with people they trust, "
+                "but strongly protective of "
+                "their independence."
+            )
+        ]
+    )
+
+
+def test_canonical_prompt_excludes_starting_context():
+    request = PersonaSynthesisRequest.from_draft(
+        draft()
+    )
+
+    prompt = build_synthesis_prompt(
+        request
+    )
+
+    assert "PRIVATE USER FACT" not in prompt
+    assert "PRIVATE BIOGRAPHY" not in prompt
+    assert "PRIVATE SHARED HISTORY" not in prompt
+    assert "PRIVATE CURRENT CONTEXT" not in prompt
+
+
+def test_canonical_prompt_forbids_invented_history():
+    prompt = build_synthesis_prompt(
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    assert (
+        "Do not invent biography"
+        in prompt
+    )
+
+    assert (
+        "Do not infer factual history"
+        in prompt
+    )
+
+    assert (
+        "Do not smooth the person into "
+        "a generic agreeable"
+        in prompt
+    )
+
+
+def test_canonical_prompt_requires_exact_json_shape():
+    prompt = build_synthesis_prompt(
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    assert "Return JSON only" in prompt
+
+    for field_name in (
+        SYNTHESIS_RESULT_FIELDS
+    ):
+        assert field_name in prompt
+
+
+def test_synthesis_result_accepts_exact_contract():
+    result = PersonaSynthesisResult.from_mapping(
+        valid_result_mapping()
+    )
+
+    assert (
+        result.identity
+        == "Rowan is self-possessed and independent."
+    )
+
+    assert (
+        result.schema_version
+        == 1
+    )
+
+
+def test_synthesis_result_preserves_internal_paragraphs():
+    value = valid_result_mapping()
+
+    value["personality"] = (
+        "\n"
+        "First paragraph.\n"
+        "\n"
+        "Second paragraph.\n"
+    )
+
+    result = PersonaSynthesisResult.from_mapping(
+        value
+    )
+
+    assert result.personality == (
+        "First paragraph.\n"
+        "\n"
+        "Second paragraph."
+    )
+
+
+def test_synthesis_result_rejects_missing_field():
+    value = valid_result_mapping()
+
+    value.pop(
+        "inner_life"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="missing field",
+    ):
+        PersonaSynthesisResult.from_mapping(
+            value
+        )
+
+
+def test_synthesis_result_rejects_extra_field():
+    value = valid_result_mapping()
+
+    value[
+        "invented_biography"
+    ] = "No."
+
+    with pytest.raises(
+        ValueError,
+        match="unknown field",
+    ):
+        PersonaSynthesisResult.from_mapping(
+            value
+        )
+
+
+def test_synthesis_result_rejects_runtime_markers():
+    for marker in RUNTIME_TEMPLATE_MARKERS:
+        value = valid_result_mapping()
+
+        value["identity"] = (
+            f"Injected marker: {marker}"
+        )
+
+        with pytest.raises(
+            ValueError,
+            match="reserved runtime marker",
+        ):
+            PersonaSynthesisResult.from_mapping(
+                value
+            )
+
+
+def test_synthesis_result_parses_strict_json():
+    encoded = json.dumps(
+        valid_result_mapping()
+    )
+
+    result = PersonaSynthesisResult.from_json(
+        encoded
+    )
+
+    assert (
+        result.to_mapping()
+        == valid_result_mapping()
+    )
+
+
+def test_synthesis_result_rejects_markdown_fenced_json():
+    encoded = (
+        "```json\n"
+        + json.dumps(
+            valid_result_mapping()
+        )
+        + "\n```"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="not valid JSON",
+    ):
+        PersonaSynthesisResult.from_json(
+            encoded
+        )
