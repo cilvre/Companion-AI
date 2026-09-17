@@ -1,0 +1,529 @@
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+import math
+import time
+
+import requests
+
+from app.creator.synthesis import (
+    PersonaSynthesisRequest,
+    PersonaSynthesisResult,
+    build_synthesis_prompt,
+)
+
+
+DEFAULT_SYNTHESIS_TEMPERATURE = 0.2
+DEFAULT_SYNTHESIS_MAX_TOKENS = 1800
+DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 120.0
+
+_RESERVED_REQUEST_FIELDS = frozenset(
+    {
+        "model",
+        "messages",
+        "temperature",
+        "max_tokens",
+        "stream",
+    }
+)
+
+
+def _required_text(
+    value,
+    field_name,
+):
+    if not isinstance(
+        value,
+        str,
+    ):
+        raise TypeError(
+            f"{field_name} must be a string"
+        )
+
+    value = value.strip()
+
+    if not value:
+        raise ValueError(
+            f"{field_name} is required"
+        )
+
+    return value
+
+
+def _usage_count(
+    usage,
+    key,
+):
+    value = usage.get(
+        key
+    )
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(
+            value,
+            int,
+        )
+        or value < 0
+    ):
+        return None
+
+    return value
+
+
+@dataclass(frozen=True)
+class SynthesisGenerationMetadata:
+    requested_model: str
+    reported_model: str | None
+    finish_reason: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    elapsed_seconds: float
+
+
+class OpenAICompatibleSynthesisBackend:
+    """
+    Persona synthesis through an OpenAI-compatible chat-completions
+    endpoint.
+
+    Runtime companion configuration is deliberately not imported here.
+    The creator's endpoint and model are explicit dependencies.
+
+    Provider-specific request extensions can be supplied through
+    extra_request_fields without making them part of the creator's
+    domain contract.
+    """
+
+    def __init__(
+        self,
+        endpoint_url,
+        model,
+        *,
+        temperature=DEFAULT_SYNTHESIS_TEMPERATURE,
+        max_tokens=DEFAULT_SYNTHESIS_MAX_TOKENS,
+        timeout_seconds=(
+            DEFAULT_SYNTHESIS_TIMEOUT_SECONDS
+        ),
+        extra_request_fields=None,
+        post=None,
+    ):
+        self.endpoint_url = _required_text(
+            endpoint_url,
+            "endpoint_url",
+        )
+
+        self.model = _required_text(
+            model,
+            "model",
+        )
+
+        if (
+            isinstance(
+                temperature,
+                bool,
+            )
+            or not isinstance(
+                temperature,
+                (int, float),
+            )
+        ):
+            raise TypeError(
+                "temperature must be a number"
+            )
+
+        temperature = float(
+            temperature
+        )
+
+        if (
+            not math.isfinite(
+                temperature
+            )
+            or not 0.0
+            <= temperature
+            <= 2.0
+        ):
+            raise ValueError(
+                "temperature must be between "
+                "0.0 and 2.0"
+            )
+
+        if (
+            isinstance(
+                max_tokens,
+                bool,
+            )
+            or not isinstance(
+                max_tokens,
+                int,
+            )
+        ):
+            raise TypeError(
+                "max_tokens must be an integer"
+            )
+
+        if max_tokens <= 0:
+            raise ValueError(
+                "max_tokens must be positive"
+            )
+
+        if (
+            isinstance(
+                timeout_seconds,
+                bool,
+            )
+            or not isinstance(
+                timeout_seconds,
+                (int, float),
+            )
+        ):
+            raise TypeError(
+                "timeout_seconds must be a number"
+            )
+
+        timeout_seconds = float(
+            timeout_seconds
+        )
+
+        if (
+            not math.isfinite(
+                timeout_seconds
+            )
+            or timeout_seconds <= 0.0
+        ):
+            raise ValueError(
+                "timeout_seconds must be positive"
+            )
+
+        if extra_request_fields is None:
+            extra_request_fields = {}
+
+        if not isinstance(
+            extra_request_fields,
+            Mapping,
+        ):
+            raise TypeError(
+                "extra_request_fields must be a mapping"
+            )
+
+        reserved = (
+            set(
+                extra_request_fields
+            )
+            & _RESERVED_REQUEST_FIELDS
+        )
+
+        if reserved:
+            raise ValueError(
+                "extra_request_fields cannot override "
+                "reserved fields: "
+                + ", ".join(
+                    sorted(
+                        reserved
+                    )
+                )
+            )
+
+        if (
+            post is not None
+            and not callable(
+                post
+            )
+        ):
+            raise TypeError(
+                "post must be callable"
+            )
+
+        self.temperature = (
+            temperature
+        )
+
+        self.max_tokens = (
+            max_tokens
+        )
+
+        self.timeout_seconds = (
+            timeout_seconds
+        )
+
+        self.extra_request_fields = (
+            deepcopy(
+                dict(
+                    extra_request_fields
+                )
+            )
+        )
+
+        self._post = (
+            post
+            if post is not None
+            else requests.post
+        )
+
+        self._last_generation_metadata = None
+
+    @property
+    def last_generation_metadata(
+        self,
+    ):
+        return (
+            self._last_generation_metadata
+        )
+
+    def _request_payload(
+        self,
+        request,
+    ):
+        prompt = build_synthesis_prompt(
+            request
+        )
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You synthesize one companion "
+                        "persona from structured creator "
+                        "input. Follow the supplied "
+                        "synthesis contract exactly. "
+                        "Return only the requested JSON "
+                        "object with no markdown fences, "
+                        "commentary, or additional keys."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": prompt,
+                },
+            ],
+            "temperature": (
+                self.temperature
+            ),
+            "max_tokens": (
+                self.max_tokens
+            ),
+            "stream": False,
+        }
+
+        payload.update(
+            deepcopy(
+                self.extra_request_fields
+            )
+        )
+
+        return payload
+
+    def _record_metadata(
+        self,
+        data,
+        choice,
+        elapsed_seconds,
+    ):
+        usage = data.get(
+            "usage"
+        )
+
+        if not isinstance(
+            usage,
+            dict,
+        ):
+            usage = {}
+
+        reported_model = data.get(
+            "model"
+        )
+
+        if not isinstance(
+            reported_model,
+            str,
+        ):
+            reported_model = None
+        else:
+            reported_model = (
+                reported_model.strip()
+                or None
+            )
+
+        finish_reason = choice.get(
+            "finish_reason"
+        )
+
+        if not isinstance(
+            finish_reason,
+            str,
+        ):
+            finish_reason = None
+
+        self._last_generation_metadata = (
+            SynthesisGenerationMetadata(
+                requested_model=(
+                    self.model
+                ),
+                reported_model=(
+                    reported_model
+                ),
+                finish_reason=(
+                    finish_reason
+                ),
+                prompt_tokens=(
+                    _usage_count(
+                        usage,
+                        "prompt_tokens",
+                    )
+                ),
+                completion_tokens=(
+                    _usage_count(
+                        usage,
+                        "completion_tokens",
+                    )
+                ),
+                total_tokens=(
+                    _usage_count(
+                        usage,
+                        "total_tokens",
+                    )
+                ),
+                elapsed_seconds=(
+                    elapsed_seconds
+                ),
+            )
+        )
+
+    def synthesize(
+        self,
+        request,
+    ):
+        if not isinstance(
+            request,
+            PersonaSynthesisRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "PersonaSynthesisRequest"
+            )
+
+        payload = (
+            self._request_payload(
+                request
+            )
+        )
+
+        started = time.monotonic()
+
+        response = self._post(
+            self.endpoint_url,
+            json=payload,
+            timeout=self.timeout_seconds,
+        )
+
+        elapsed_seconds = (
+            time.monotonic()
+            - started
+        )
+
+        response.raise_for_status()
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "Synthesis endpoint returned "
+                "invalid JSON"
+            ) from exc
+
+        if not isinstance(
+            data,
+            dict,
+        ):
+            raise RuntimeError(
+                "Synthesis endpoint response "
+                "must be a JSON object"
+            )
+
+        choices = data.get(
+            "choices"
+        )
+
+        if (
+            not isinstance(
+                choices,
+                list,
+            )
+            or not choices
+        ):
+            raise RuntimeError(
+                "Synthesis endpoint returned "
+                "no response choices"
+            )
+
+        choice = choices[0]
+
+        if not isinstance(
+            choice,
+            dict,
+        ):
+            raise RuntimeError(
+                "Synthesis response choice "
+                "must be an object"
+            )
+
+        self._record_metadata(
+            data,
+            choice,
+            elapsed_seconds,
+        )
+
+        if (
+            choice.get(
+                "finish_reason"
+            )
+            == "length"
+        ):
+            raise RuntimeError(
+                "Synthesis response was truncated "
+                "by the model token limit"
+            )
+
+        message = choice.get(
+            "message"
+        )
+
+        if not isinstance(
+            message,
+            dict,
+        ):
+            raise RuntimeError(
+                "Synthesis endpoint returned "
+                "no response message"
+            )
+
+        content = message.get(
+            "content"
+        )
+
+        if not isinstance(
+            content,
+            str,
+        ):
+            raise RuntimeError(
+                "Synthesis response content "
+                "must be a string"
+            )
+
+        content = content.strip()
+
+        if not content:
+            raise RuntimeError(
+                "Synthesis endpoint returned "
+                "empty synthesis content"
+            )
+
+        # Deliberately strict: do not strip markdown fences,
+        # recover reasoning text, or extract a JSON-looking
+        # substring. Invalid model output must fail closed.
+        return PersonaSynthesisResult.from_json(
+            content
+        )
