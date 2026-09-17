@@ -5,6 +5,7 @@ from app.memory import (
     format_companion_memories,
     format_historical_companion_memories,
     format_shared_history,
+    format_shared_context,
     format_user_memories,
 )
 
@@ -86,6 +87,9 @@ def build_system_prompt(
 
         "{{SHARED_HISTORY}}":
             format_shared_history(),
+
+        "{{SHARED_CONTEXT}}":
+            format_shared_context(),
 
         "{{USER_MEMORY}}":
             format_user_memories(),

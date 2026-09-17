@@ -127,16 +127,6 @@ def render_runtime_prompt(
             ),
             "",
             "{{COMPANION_HISTORICAL}}",
-            "",
-            "Proposed facts awaiting approval:",
-            "",
-            "{{COMPANION_PENDING}}",
-            "",
-            (
-                "Proposed facts are not established "
-                "canon. Do not treat them as "
-                "authoritative."
-            ),
         )
     )
 
@@ -155,6 +145,20 @@ def render_runtime_prompt(
             ),
             "",
             "Do not invent shared experiences.",
+        )
+    )
+
+    shared_context = "\n".join(
+        (
+            "Established current shared context:",
+            "",
+            "{{SHARED_CONTEXT}}",
+            "",
+            (
+                "Treat this as established current "
+                "shared state, not as evidence that "
+                "any unstated past event occurred."
+            ),
         )
     )
 
@@ -230,6 +234,10 @@ def render_runtime_prompt(
             _section(
                 "SHARED HISTORY",
                 shared_history,
+            ),
+            _section(
+                "SHARED CONTEXT",
+                shared_context,
             ),
             _section(
                 "USER MEMORY",

@@ -169,20 +169,25 @@ def test_renderer_forbids_invented_shared_experiences():
     )
 
 
-def test_renderer_keeps_pending_facts_non_authoritative():
+def test_renderer_excludes_pending_memory_context():
     prompt = render_runtime_prompt(
         "Rowan",
         synthesis(),
     )
 
     assert (
-        "Proposed facts are not established canon."
-        in prompt
+        "{{COMPANION_PENDING}}"
+        not in prompt
     )
 
     assert (
-        "Do not treat them as authoritative."
-        in prompt
+        "Proposed facts awaiting approval"
+        not in prompt
+    )
+
+    assert (
+        "Proposed facts are not established canon."
+        not in prompt
     )
 
 

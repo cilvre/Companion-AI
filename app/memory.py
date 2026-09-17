@@ -24,6 +24,8 @@ from app.memory_companion import (
 )
 from app.memory_shared import (
     get_shared_memories as _get_shared_memories_db,
+    get_shared_history as _get_shared_history_db,
+    get_shared_context as _get_shared_context_db,
     save_shared_memory as _save_shared_memory_db,
 )
 from app.memory_pending import (
@@ -248,15 +250,27 @@ def save_shared_memory(
 
 
 def get_shared_memories():
-    """Returns only APPROVED shared history."""
+    """Return all APPROVED shared records."""
     return _get_shared_memories_db(
         MEMORY_DB,
     )
 
 
-def format_shared_history():
-    rows = get_shared_memories()
+def get_shared_history():
+    return _get_shared_history_db(
+        MEMORY_DB,
+    )
 
+
+def get_shared_context():
+    return _get_shared_context_db(
+        MEMORY_DB,
+    )
+
+
+def _format_shared_rows(
+    rows,
+):
     if not rows:
         return "None established."
 
@@ -268,6 +282,18 @@ def format_shared_history():
         )
 
     return "\n".join(lines)
+
+
+def format_shared_history():
+    return _format_shared_rows(
+        get_shared_history()
+    )
+
+
+def format_shared_context():
+    return _format_shared_rows(
+        get_shared_context()
+    )
 
 
 def extract_user_memories(user_text):

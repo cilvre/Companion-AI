@@ -387,3 +387,19 @@ def test_synthesis_result_rejects_markdown_fenced_json():
         PersonaSynthesisResult.from_json(
             encoded
         )
+
+
+def test_legacy_pending_marker_remains_reserved_for_synthesis():
+    value = valid_result_mapping()
+
+    value["identity"] = (
+        "Injected {{COMPANION_PENDING}} marker."
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="reserved runtime marker",
+    ):
+        PersonaSynthesisResult.from_mapping(
+            value
+        )

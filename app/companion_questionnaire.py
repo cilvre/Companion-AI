@@ -302,15 +302,6 @@ def build_questionnaire_prompt_template(
             "",
             "{{COMPANION_HISTORICAL}}",
             "",
-            "Proposed facts awaiting approval:",
-            "",
-            "{{COMPANION_PENDING}}",
-            "",
-            (
-                "Proposed facts are not established canon. "
-                "Do not treat them as authoritative."
-            ),
-            "",
             "------------------------------------------------------------",
             "SHARED HISTORY",
             "------------------------------------------------------------",
@@ -327,6 +318,20 @@ def build_questionnaire_prompt_template(
             ),
             "",
             "Do not invent shared experiences.",
+            "",
+            "------------------------------------------------------------",
+            "SHARED CONTEXT",
+            "------------------------------------------------------------",
+            "",
+            "Established current shared context:",
+            "",
+            "{{SHARED_CONTEXT}}",
+            "",
+            (
+                "Treat this as established current shared state, "
+                "not as evidence that any unstated past event "
+                "occurred."
+            ),
             "",
             "------------------------------------------------------------",
             "USER MEMORY",

@@ -141,3 +141,20 @@ def test_pending_memory_is_not_conversational_context():
     assert "{{COMPANION_PENDING}}" not in PROMPT_MARKERS
     assert "{{COMPANION_PENDING}}" not in template
     assert "{{COMPANION_PENDING}}" not in prompt
+
+
+def test_shared_context_has_distinct_runtime_marker():
+    from app.config import ACTIVE_COMPANION
+    from app.prompt_template import PROMPT_MARKERS
+
+    template = ACTIVE_COMPANION.prompt_file.read_text(
+        encoding="utf-8"
+    )
+
+    prompt = build_system_prompt()
+
+    assert "{{SHARED_CONTEXT}}" in PROMPT_MARKERS
+    assert "{{SHARED_CONTEXT}}" in template
+    assert "{{SHARED_CONTEXT}}" not in prompt
+
+    assert "SHARED CONTEXT" in template

@@ -7,6 +7,8 @@ from typing import (
     runtime_checkable,
 )
 
+from app.prompt_template import PROMPT_MARKERS
+
 from app.creator.draft import (
     CompanionCreationDraft,
 )
@@ -26,14 +28,16 @@ SYNTHESIS_RESULT_FIELDS = (
 
 
 RUNTIME_TEMPLATE_MARKERS = frozenset(
-    {
-        "{{COMPANION_MEMORY}}",
-        "{{COMPANION_HISTORICAL}}",
-        "{{COMPANION_PENDING}}",
-        "{{SHARED_HISTORY}}",
-        "{{USER_MEMORY}}",
-        "{{MODE_INSTRUCTION}}",
-    }
+    PROMPT_MARKERS
+)
+
+RESERVED_TEMPLATE_MARKERS = (
+    RUNTIME_TEMPLATE_MARKERS
+    | frozenset(
+        {
+            "{{COMPANION_PENDING}}",
+        }
+    )
 )
 
 
@@ -71,7 +75,7 @@ def _clean_result_text(
             f"{field_name} is required"
         )
 
-    for marker in RUNTIME_TEMPLATE_MARKERS:
+    for marker in RESERVED_TEMPLATE_MARKERS:
         if marker in cleaned:
             raise ValueError(
                 f"{field_name} contains reserved "

@@ -1,6 +1,14 @@
 import sqlite3
 
 
+SHARED_CONTEXT_CATEGORIES = frozenset(
+    {
+        "relationship_state",
+        "shared_context",
+    }
+)
+
+
 def save_shared_memory(
     memory_db,
     category,
@@ -14,8 +22,8 @@ def save_shared_memory(
     cur = conn.cursor()
 
     if status == "APPROVED":
-        # For shared experiences, we typically don't supersede,
-        # but we prevent duplicates.
+        # Approved shared records do not normally supersede one
+        # another, but exact duplicates are prevented.
         cur.execute(
             """
             SELECT id
@@ -25,7 +33,11 @@ def save_shared_memory(
               AND value = ?
               AND status = 'APPROVED'
             """,
-            (category, key, value),
+            (
+                category,
+                key,
+                value,
+            ),
         )
 
         if cur.fetchone():
@@ -59,8 +71,10 @@ def save_shared_memory(
     conn.close()
 
 
-def get_shared_memories(memory_db):
-    """Return only APPROVED shared history."""
+def get_shared_memories(
+    memory_db,
+):
+    """Return all APPROVED shared records."""
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -77,3 +91,38 @@ def get_shared_memories(memory_db):
     conn.close()
 
     return rows
+
+
+def get_shared_history(
+    memory_db,
+):
+    """
+    Return approved shared records that represent established history.
+
+    Unknown and legacy categories remain history by default so adding
+    the context distinction does not silently change old semantics.
+    """
+
+    return [
+        row
+        for row in get_shared_memories(
+            memory_db
+        )
+        if row[0]
+        not in SHARED_CONTEXT_CATEGORIES
+    ]
+
+
+def get_shared_context(
+    memory_db,
+):
+    """Return approved current shared state and circumstances."""
+
+    return [
+        row
+        for row in get_shared_memories(
+            memory_db
+        )
+        if row[0]
+        in SHARED_CONTEXT_CATEGORIES
+    ]
