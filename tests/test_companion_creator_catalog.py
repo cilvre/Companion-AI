@@ -360,3 +360,28 @@ def test_catalog_custom_multiselect_followup_changes_visibility():
         "overall_presence_other"
         not in session.answers
     )
+
+
+def test_personality_question_order_breaks_up_scale_run():
+    assert [
+        item.id
+        for item in PERSONALITY_QUESTIONS
+    ] == [
+        "core_personality_qualities",
+        "core_personality_other",
+        "warmth",
+        "emotional_expressiveness",
+        "confidence",
+        "unexpected_change_style",
+        "unexpected_change_other",
+        "assertiveness",
+        "independence",
+        "curiosity",
+        "pressure_tendencies",
+        "pressure_tendencies_other",
+        "patience",
+        "optimism",
+        "spontaneity",
+        "playfulness",
+        "distinctive_personality",
+    ]

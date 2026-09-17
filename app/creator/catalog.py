@@ -337,7 +337,7 @@ BASICS_QUESTIONS = (
 )
 
 
-PERSONALITY_QUESTIONS = (
+_PERSONALITY_QUESTIONS_RAW = (
     QuestionDefinition(
         id="core_personality_qualities",
         stage_id="personality",
@@ -1035,6 +1035,55 @@ PERSONALITY_QUESTIONS = (
         ),
     ),
 )
+
+
+_PERSONALITY_QUESTION_ORDER = (
+    "core_personality_qualities",
+    "core_personality_other",
+    "warmth",
+    "emotional_expressiveness",
+    "confidence",
+    "unexpected_change_style",
+    "unexpected_change_other",
+    "assertiveness",
+    "independence",
+    "curiosity",
+    "pressure_tendencies",
+    "pressure_tendencies_other",
+    "patience",
+    "optimism",
+    "spontaneity",
+    "playfulness",
+    "distinctive_personality",
+)
+
+_PERSONALITY_QUESTIONS_BY_ID = {
+    question.id: question
+    for question in _PERSONALITY_QUESTIONS_RAW
+}
+
+if (
+    len(_PERSONALITY_QUESTIONS_BY_ID)
+    != len(_PERSONALITY_QUESTIONS_RAW)
+):
+    raise RuntimeError(
+        "Personality questionnaire contains "
+        "duplicate question ids"
+    )
+
+if set(_PERSONALITY_QUESTION_ORDER) != set(
+    _PERSONALITY_QUESTIONS_BY_ID
+):
+    raise RuntimeError(
+        "Personality questionnaire order does not "
+        "match its question definitions"
+    )
+
+PERSONALITY_QUESTIONS = tuple(
+    _PERSONALITY_QUESTIONS_BY_ID[question_id]
+    for question_id in _PERSONALITY_QUESTION_ORDER
+)
+
 
 
 DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
