@@ -5,6 +5,7 @@ from app.creator.catalog import (
     OWN_LIFE_QUESTIONS,
     PERSONALITY_QUESTIONS,
     RELATIONSHIP_QUESTIONS,
+    VOICE_PRESENTATION_QUESTIONS,
 )
 from app.creator.questions import (
     ConditionOperator,
@@ -293,7 +294,7 @@ def test_personality_freeform_does_not_bind_to_context_or_memory():
         )
 
 
-def test_catalog_currently_contains_first_five_sections():
+def test_catalog_currently_contains_first_six_sections():
     assert {
         item.stage_id
         for item in DEFAULT_CREATOR_QUESTIONNAIRE.questions
@@ -303,6 +304,7 @@ def test_catalog_currently_contains_first_five_sections():
         "conversation",
         "relationship",
         "own_life",
+        "voice_presentation",
     }
 
 
@@ -315,6 +317,7 @@ def test_default_catalog_is_accepted_by_questionnaire_model():
             + CONVERSATION_QUESTIONS
             + RELATIONSHIP_QUESTIONS
             + OWN_LIFE_QUESTIONS
+            + VOICE_PRESENTATION_QUESTIONS
         )
     )
 
@@ -1111,4 +1114,182 @@ def test_own_life_questions_do_not_bind_to_memory_or_context():
             item.binding.path.startswith(
                 "context."
             )
+        )
+
+
+def test_voice_presentation_question_order_is_compact():
+    assert [
+        item.id
+        for item in VOICE_PRESENTATION_QUESTIONS
+    ] == [
+        "vocal_presentation",
+        "vocal_presentation_other",
+        "voice_qualities",
+        "voice_qualities_other",
+        "vocal_energy",
+        "speaking_pace",
+        "speaking_pace_other",
+        "accent_or_vocal_character",
+        "distinctive_voice",
+    ]
+
+
+def test_voice_qualities_are_bounded_multiselect():
+    item = question(
+        "voice_qualities"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 2
+    assert item.max_selections == 4
+
+
+def test_voice_qualities_offer_contrasting_sound_profiles():
+    values = {
+        option.value
+        for option in question(
+            "voice_qualities"
+        ).options
+    }
+
+    assert {
+        "warm",
+        "bright",
+        "grounded",
+        "soft",
+        "crisp",
+        "textured",
+        "resonant",
+        "energetic",
+        "understated",
+        "expressive",
+    } <= values
+
+
+def test_vocal_energy_is_distinct_from_personality_energy():
+    item = question(
+        "vocal_energy"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.SCALE
+    )
+
+    assert (
+        item.binding.path
+        == "presentation.vocal_energy"
+    )
+
+    assert (
+        "delivery, not personality"
+        in item.help_text
+    )
+
+
+def test_speaking_pace_asks_for_dominant_baseline():
+    item = question(
+        "speaking_pace"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.SINGLE_CHOICE
+    )
+
+    assert "adaptive" in {
+        option.value
+        for option in item.options
+    }
+
+
+def test_accent_notes_are_optional_and_non_stereotyping():
+    item = question(
+        "accent_or_vocal_character"
+    )
+
+    assert not item.required
+    assert item.guidance_note
+
+    assert (
+        "stereotype"
+        in item.guidance_note
+    )
+
+
+def test_actual_voice_is_not_hard_coded_into_static_catalog():
+    binding_paths = {
+        item.binding.path
+        for item in VOICE_PRESENTATION_QUESTIONS
+    }
+
+    assert (
+        "presentation.voice_name"
+        not in binding_paths
+    )
+
+    assert (
+        "presentation.voice_provider"
+        not in binding_paths
+    )
+
+
+def test_voice_custom_followups_depend_on_parent_questions():
+    expectations = {
+        "vocal_presentation_other": (
+            "vocal_presentation",
+            ConditionOperator.EQUALS,
+        ),
+        "voice_qualities_other": (
+            "voice_qualities",
+            ConditionOperator.INCLUDES,
+        ),
+        "speaking_pace_other": (
+            "speaking_pace",
+            ConditionOperator.EQUALS,
+        ),
+    }
+
+    for question_id, expected in expectations.items():
+        item = question(
+            question_id
+        )
+
+        assert item.condition is not None
+
+        assert (
+            item.condition.question_id,
+            item.condition.operator,
+        ) == expected
+
+
+def test_distinctive_voice_has_guided_freeform():
+    item = question(
+        "distinctive_voice"
+    )
+
+    assert not item.required
+    assert item.help_text
+    assert item.guidance_note
+    assert item.placeholder
+
+    assert len(
+        item.examples
+    ) >= 4
+
+
+def test_voice_presentation_does_not_bind_to_persona_or_memory():
+    for item in VOICE_PRESENTATION_QUESTIONS:
+        assert (
+            item.binding.path.startswith(
+                "presentation."
+            )
+        )
+
+        assert "memory" not in (
+            item.binding.path
         )
