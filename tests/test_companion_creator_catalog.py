@@ -2,6 +2,7 @@ from app.creator.catalog import (
     BASICS_QUESTIONS,
     CONVERSATION_QUESTIONS,
     DEFAULT_CREATOR_QUESTIONNAIRE,
+    OWN_LIFE_QUESTIONS,
     PERSONALITY_QUESTIONS,
     RELATIONSHIP_QUESTIONS,
 )
@@ -292,7 +293,7 @@ def test_personality_freeform_does_not_bind_to_context_or_memory():
         )
 
 
-def test_catalog_currently_contains_first_four_sections():
+def test_catalog_currently_contains_first_five_sections():
     assert {
         item.stage_id
         for item in DEFAULT_CREATOR_QUESTIONNAIRE.questions
@@ -301,6 +302,7 @@ def test_catalog_currently_contains_first_four_sections():
         "personality",
         "conversation",
         "relationship",
+        "own_life",
     }
 
 
@@ -312,6 +314,7 @@ def test_default_catalog_is_accepted_by_questionnaire_model():
             + PERSONALITY_QUESTIONS
             + CONVERSATION_QUESTIONS
             + RELATIONSHIP_QUESTIONS
+            + OWN_LIFE_QUESTIONS
         )
     )
 
@@ -824,6 +827,282 @@ def test_distinctive_relationship_has_guided_freeform():
 
 def test_relationship_questions_do_not_bind_to_memory_or_context():
     for item in RELATIONSHIP_QUESTIONS:
+        assert "memory" not in (
+            item.binding.path
+        )
+
+        assert not (
+            item.binding.path.startswith(
+                "context."
+            )
+        )
+
+
+def test_own_life_question_order_varies_interaction_type():
+    assert [
+        item.id
+        for item in OWN_LIFE_QUESTIONS
+    ] == [
+        "core_values",
+        "core_values_other",
+        "core_motivations",
+        "core_motivations_other",
+        "personal_aims",
+        "unstructured_time_instinct",
+        "unstructured_time_other",
+        "interest_themes",
+        "interest_themes_other",
+        "preference_signals",
+        "preference_signals_other",
+        "quirk_tendencies",
+        "quirk_tendencies_other",
+        "distinctive_inner_life",
+    ]
+
+
+def test_own_life_covers_all_structured_inner_life_collections():
+    expected = {
+        "persona.inner_life.values",
+        "persona.inner_life.motivations",
+        "persona.inner_life.interest_themes",
+        "persona.inner_life.preferences",
+        "persona.inner_life.quirks",
+        "persona.inner_life.notes",
+    }
+
+    actual = {
+        item.binding.path
+        for item in OWN_LIFE_QUESTIONS
+    }
+
+    assert expected <= actual
+
+
+def test_values_are_bounded_multiselect():
+    item = question(
+        "core_values"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 3
+    assert item.max_selections == 5
+
+
+def test_values_include_different_life_orientations():
+    values = {
+        option.value
+        for option in question(
+            "core_values"
+        ).options
+    }
+
+    assert {
+        "freedom",
+        "loyalty",
+        "achievement",
+        "stability",
+        "privacy",
+        "tradition",
+        "wonder",
+    } <= values
+
+
+def test_motivations_are_distinct_from_values():
+    values = question(
+        "core_values"
+    )
+
+    motivations = question(
+        "core_motivations"
+    )
+
+    assert (
+        values.binding.path
+        == "persona.inner_life.values"
+    )
+
+    assert (
+        motivations.binding.path
+        == "persona.inner_life.motivations"
+    )
+
+    assert (
+        "Values describe what matters"
+        in motivations.help_text
+    )
+
+
+def test_personal_aims_are_optional_and_future_facing():
+    item = question(
+        "personal_aims"
+    )
+
+    assert not item.required
+
+    assert (
+        item.kind
+        is QuestionKind.LONG_TEXT
+    )
+
+    assert (
+        "Future-facing"
+        in item.guidance_note
+    )
+
+    assert (
+        "Starting context"
+        in item.guidance_note
+    )
+
+
+def test_unstructured_time_asks_for_dominant_instinct():
+    item = question(
+        "unstructured_time_instinct"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.SINGLE_CHOICE
+    )
+
+    assert "something_else" in {
+        option.value
+        for option in item.options
+    }
+
+
+def test_interests_are_broad_bounded_multiselect():
+    item = question(
+        "interest_themes"
+    )
+
+    assert (
+        item.kind
+        is QuestionKind.MULTI_CHOICE
+    )
+
+    assert item.min_selections == 3
+    assert item.max_selections == 6
+
+    assert len(
+        item.options
+    ) >= 15
+
+
+def test_preferences_allow_contrasting_choices():
+    item = question(
+        "preference_signals"
+    )
+
+    values = {
+        option.value
+        for option in item.options
+    }
+
+    assert {
+        "quiet_places",
+        "lively_atmosphere",
+        "familiar_routines",
+        "novelty",
+        "beautiful_things",
+        "useful_things",
+    } <= values
+
+    assert item.min_selections == 3
+    assert item.max_selections == 5
+
+
+def test_quirks_are_optional_not_required_personality_decoration():
+    item = question(
+        "quirk_tendencies"
+    )
+
+    assert not item.required
+    assert item.max_selections == 3
+
+    assert (
+        "does not need"
+        in item.help_text
+    )
+
+
+def test_own_life_custom_followups_depend_on_parent_questions():
+    expectations = {
+        "core_values_other": (
+            "core_values",
+            ConditionOperator.INCLUDES,
+        ),
+        "core_motivations_other": (
+            "core_motivations",
+            ConditionOperator.INCLUDES,
+        ),
+        "unstructured_time_other": (
+            "unstructured_time_instinct",
+            ConditionOperator.EQUALS,
+        ),
+        "interest_themes_other": (
+            "interest_themes",
+            ConditionOperator.INCLUDES,
+        ),
+        "preference_signals_other": (
+            "preference_signals",
+            ConditionOperator.INCLUDES,
+        ),
+        "quirk_tendencies_other": (
+            "quirk_tendencies",
+            ConditionOperator.INCLUDES,
+        ),
+    }
+
+    for question_id, expected in expectations.items():
+        item = question(
+            question_id
+        )
+
+        assert item.condition is not None
+
+        assert (
+            item.condition.question_id,
+            item.condition.operator,
+        ) == expected
+
+
+def test_distinctive_inner_life_has_guided_freeform():
+    item = question(
+        "distinctive_inner_life"
+    )
+
+    assert not item.required
+    assert item.help_text
+    assert item.guidance_note
+    assert item.placeholder
+
+    assert len(
+        item.examples
+    ) >= 5
+
+
+def test_own_life_keeps_biography_out_of_persona():
+    for question_id in (
+        "personal_aims",
+        "distinctive_inner_life",
+    ):
+        item = question(
+            question_id
+        )
+
+        assert (
+            "Starting context"
+            in item.guidance_note
+        )
+
+
+def test_own_life_questions_do_not_bind_to_memory_or_context():
+    for item in OWN_LIFE_QUESTIONS:
         assert "memory" not in (
             item.binding.path
         )
