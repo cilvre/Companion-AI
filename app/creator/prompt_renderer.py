@@ -200,29 +200,36 @@ def render_runtime_prompt(
         )
     )
 
-    prompt = "\n\n".join(
-        (
-            f"You are {display_name}.",
-            _section(
-                "IDENTITY",
-                synthesis.identity,
-            ),
-            _section(
-                "PERSONALITY",
-                synthesis.personality,
-            ),
-            _section(
-                "CONVERSATIONAL STYLE",
-                synthesis.conversation,
-            ),
-            _section(
-                "RELATIONSHIP GUIDANCE",
-                relationship,
-            ),
+    sections = [
+        f"You are {display_name}.",
+        _section(
+            "IDENTITY",
+            synthesis.identity,
+        ),
+        _section(
+            "PERSONALITY",
+            synthesis.personality,
+        ),
+        _section(
+            "CONVERSATIONAL STYLE",
+            synthesis.conversation,
+        ),
+        _section(
+            "RELATIONSHIP GUIDANCE",
+            relationship,
+        ),
+    ]
+
+    if synthesis.inner_life is not None:
+        sections.append(
             _section(
                 "INNER LIFE",
                 synthesis.inner_life,
-            ),
+            )
+        )
+
+    sections.extend(
+        (
             _section(
                 "VOICE & PRESENTATION",
                 presentation,
@@ -249,6 +256,10 @@ def render_runtime_prompt(
             ),
             "{{MODE_INSTRUCTION}}",
         )
+    )
+
+    prompt = "\n\n".join(
+        sections
     ).strip()
 
     _validate_rendered_markers(

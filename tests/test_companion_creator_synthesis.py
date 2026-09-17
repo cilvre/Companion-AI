@@ -403,3 +403,77 @@ def test_legacy_pending_marker_remains_reserved_for_synthesis():
         PersonaSynthesisResult.from_mapping(
             value
         )
+
+
+def test_synthesis_result_allows_absent_inner_life():
+    value = valid_result_mapping()
+
+    value["inner_life"] = None
+
+    result = (
+        PersonaSynthesisResult
+        .from_mapping(
+            value
+        )
+    )
+
+    assert result.inner_life is None
+
+    assert (
+        result.to_mapping()
+        == value
+    )
+
+
+def test_synthesis_result_parses_null_inner_life_from_json():
+    value = valid_result_mapping()
+
+    value["inner_life"] = None
+
+    result = (
+        PersonaSynthesisResult
+        .from_json(
+            json.dumps(
+                value
+            )
+        )
+    )
+
+    assert result.inner_life is None
+
+
+def test_synthesis_result_rejects_blank_inner_life():
+    value = valid_result_mapping()
+
+    value["inner_life"] = "   "
+
+    with pytest.raises(
+        ValueError,
+        match="inner_life is required",
+    ):
+        PersonaSynthesisResult.from_mapping(
+            value
+        )
+
+
+def test_required_synthesis_fields_still_reject_none():
+    for field_name in (
+        "identity",
+        "personality",
+        "conversation",
+        "relationship",
+        "presentation",
+    ):
+        value = valid_result_mapping()
+
+        value[field_name] = None
+
+        with pytest.raises(
+            TypeError,
+            match=(
+                f"{field_name} must be a string"
+            ),
+        ):
+            PersonaSynthesisResult.from_mapping(
+                value
+            )

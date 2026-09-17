@@ -85,6 +85,19 @@ def _clean_result_text(
     return cleaned
 
 
+def _clean_optional_result_text(
+    value,
+    field_name,
+):
+    if value is None:
+        return None
+
+    return _clean_result_text(
+        value,
+        field_name,
+    )
+
+
 def _level(
     value,
 ):
@@ -357,7 +370,7 @@ class PersonaSynthesisResult:
     personality: str
     conversation: str
     relationship: str
-    inner_life: str
+    inner_life: str | None
     presentation: str
 
     schema_version: int = field(
@@ -369,16 +382,26 @@ class PersonaSynthesisResult:
         for field_name in (
             SYNTHESIS_RESULT_FIELDS
         ):
+            value = getattr(
+                self,
+                field_name,
+            )
+
+            if (
+                field_name == "inner_life"
+                and value is None
+            ):
+                cleaned = None
+            else:
+                cleaned = _clean_result_text(
+                    value,
+                    field_name,
+                )
+
             object.__setattr__(
                 self,
                 field_name,
-                _clean_result_text(
-                    getattr(
-                        self,
-                        field_name,
-                    ),
-                    field_name,
-                ),
+                cleaned,
             )
 
     @classmethod

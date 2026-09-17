@@ -250,3 +250,53 @@ def test_renderer_requires_display_name():
             "   ",
             synthesis(),
         )
+
+
+def test_renderer_omits_absent_inner_life_section():
+    value = synthesis().to_mapping()
+
+    value["inner_life"] = None
+
+    without_inner_life = (
+        PersonaSynthesisResult
+        .from_mapping(
+            value
+        )
+    )
+
+    prompt = render_runtime_prompt(
+        "Rowan",
+        without_inner_life,
+    )
+
+    assert "INNER LIFE" not in prompt
+
+    assert (
+        "Curiosity gives them a rich inner life"
+        not in prompt
+    )
+
+    assert "VOICE & PRESENTATION" in prompt
+    assert "RELATIONSHIP GUIDANCE" in prompt
+
+    for marker in RUNTIME_TEMPLATE_MARKERS:
+        assert (
+            prompt.count(
+                marker
+            )
+            == 1
+        )
+
+
+def test_renderer_still_includes_authored_inner_life():
+    prompt = render_runtime_prompt(
+        "Rowan",
+        synthesis(),
+    )
+
+    assert "INNER LIFE" in prompt
+
+    assert (
+        synthesis().inner_life
+        in prompt
+    )

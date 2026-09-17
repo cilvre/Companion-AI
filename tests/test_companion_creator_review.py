@@ -360,3 +360,31 @@ def test_review_rejects_unstructured_voice_selection():
             synthesis=synthesis(),
             voice_selection={},
         )
+
+
+def test_human_review_can_clear_inner_life():
+    value = review()
+
+    assert "INNER LIFE" in (
+        value.prompt_template
+    )
+
+    edited = (
+        value.with_synthesis_edits(
+            inner_life=None,
+        )
+    )
+
+    assert (
+        edited.synthesis.inner_life
+        is None
+    )
+
+    assert "INNER LIFE" not in (
+        edited.prompt_template
+    )
+
+    assert (
+        edited.synthesis_edited
+        is True
+    )
