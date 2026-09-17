@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import json
 import math
 import time
 
@@ -9,6 +10,8 @@ import requests
 from app.creator.synthesis import (
     PersonaSynthesisRequest,
     PersonaSynthesisResult,
+    SynthesisReadiness,
+    SynthesisReadinessFailureKind,
     build_synthesis_prompt,
 )
 
@@ -293,6 +296,319 @@ class OpenAICompatibleSynthesisBackend:
     ):
         return (
             self._last_generation_metadata
+        )
+
+    def check_readiness(
+        self,
+    ):
+        """
+        Verify the real synthesis generation path and strict JSON behavior.
+
+        This deliberately performs an actual model generation rather than
+        relying on a model-list or health endpoint.
+        """
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are performing a synthesis "
+                        "backend readiness check. Follow "
+                        "the requested response format "
+                        "exactly."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "Return exactly this JSON object "
+                        "and no other text:\n"
+                        '{"status":"ready"}'
+                    ),
+                },
+            ],
+            "temperature": (
+                self.temperature
+            ),
+            "max_tokens": (
+                self.max_tokens
+            ),
+            "stream": False,
+        }
+
+        payload.update(
+            deepcopy(
+                self.extra_request_fields
+            )
+        )
+
+        started = time.monotonic()
+
+        try:
+            response = self._post(
+                self.endpoint_url,
+                json=payload,
+                timeout=self.timeout_seconds,
+            )
+
+            response.raise_for_status()
+
+        except requests.RequestException as exc:
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=None,
+                elapsed_seconds=(
+                    time.monotonic()
+                    - started
+                ),
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .TRANSPORT
+                ),
+                message=str(
+                    exc
+                )
+                or "Synthesis backend request failed",
+            )
+
+        elapsed_seconds = (
+            time.monotonic()
+            - started
+        )
+
+        try:
+            data = response.json()
+        except ValueError:
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=None,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis endpoint returned "
+                    "invalid JSON"
+                ),
+            )
+
+        if not isinstance(
+            data,
+            dict,
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=None,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis endpoint response "
+                    "must be a JSON object"
+                ),
+            )
+
+        reported_model = data.get(
+            "model"
+        )
+
+        if not isinstance(
+            reported_model,
+            str,
+        ):
+            reported_model = None
+        else:
+            reported_model = (
+                reported_model.strip()
+                or None
+            )
+
+        choices = data.get(
+            "choices"
+        )
+
+        if (
+            not isinstance(
+                choices,
+                list,
+            )
+            or not choices
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis endpoint returned "
+                    "no response choices"
+                ),
+            )
+
+        choice = choices[0]
+
+        if not isinstance(
+            choice,
+            dict,
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis response choice "
+                    "must be an object"
+                ),
+            )
+
+        if (
+            choice.get(
+                "finish_reason"
+            )
+            == "length"
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis readiness response "
+                    "was truncated"
+                ),
+            )
+
+        message = choice.get(
+            "message"
+        )
+
+        if not isinstance(
+            message,
+            dict,
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis endpoint returned "
+                    "no response message"
+                ),
+            )
+
+        content = message.get(
+            "content"
+        )
+
+        if not isinstance(
+            content,
+            str,
+        ):
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .RESPONSE
+                ),
+                message=(
+                    "Synthesis response content "
+                    "must be a string"
+                ),
+            )
+
+        content = content.strip()
+
+        if not content:
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .CONTRACT
+                ),
+                message=(
+                    "Synthesis model returned "
+                    "empty readiness content"
+                ),
+                raw_content=content,
+            )
+
+        try:
+            decoded = json.loads(
+                content
+            )
+        except json.JSONDecodeError:
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .CONTRACT
+                ),
+                message=(
+                    "Synthesis model did not return "
+                    "valid bare JSON"
+                ),
+                raw_content=content,
+            )
+
+        if decoded != {
+            "status": "ready",
+        }:
+            return SynthesisReadiness(
+                ready=False,
+                requested_model=self.model,
+                reported_model=reported_model,
+                elapsed_seconds=elapsed_seconds,
+                failure_kind=(
+                    SynthesisReadinessFailureKind
+                    .CONTRACT
+                ),
+                message=(
+                    "Synthesis model did not satisfy "
+                    "the readiness JSON contract"
+                ),
+                raw_content=content,
+            )
+
+        return SynthesisReadiness(
+            ready=True,
+            requested_model=self.model,
+            reported_model=reported_model,
+            elapsed_seconds=elapsed_seconds,
         )
 
     def _request_payload(

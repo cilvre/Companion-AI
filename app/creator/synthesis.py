@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from enum import Enum
 import json
 import unicodedata
 from typing import (
@@ -504,6 +505,116 @@ class PersonaSynthesisResult:
                 SYNTHESIS_RESULT_FIELDS
             )
         }
+
+
+class SynthesisReadinessFailureKind(
+    str,
+    Enum,
+):
+    TRANSPORT = "transport"
+    RESPONSE = "response"
+    CONTRACT = "contract"
+
+
+@dataclass(frozen=True)
+class SynthesisReadiness:
+    """
+    Result of verifying that a creator synthesis backend is usable.
+
+    Readiness requires both a working generation path and compliance with
+    the creator's strict JSON response contract.
+    """
+
+    ready: bool
+    requested_model: str
+    reported_model: str | None
+    elapsed_seconds: float
+    failure_kind: (
+        SynthesisReadinessFailureKind
+        | None
+    ) = None
+    message: str | None = None
+    raw_content: str | None = None
+
+    def __post_init__(
+        self,
+    ):
+        if not isinstance(
+            self.ready,
+            bool,
+        ):
+            raise TypeError(
+                "ready must be boolean"
+            )
+
+        if (
+            not isinstance(
+                self.requested_model,
+                str,
+            )
+            or not self.requested_model.strip()
+        ):
+            raise ValueError(
+                "requested_model is required"
+            )
+
+        if (
+            isinstance(
+                self.elapsed_seconds,
+                bool,
+            )
+            or not isinstance(
+                self.elapsed_seconds,
+                (int, float),
+            )
+            or self.elapsed_seconds < 0
+        ):
+            raise ValueError(
+                "elapsed_seconds must be "
+                "non-negative"
+            )
+
+        if self.ready:
+            if (
+                self.failure_kind is not None
+                or self.message is not None
+                or self.raw_content is not None
+            ):
+                raise ValueError(
+                    "ready synthesis result cannot "
+                    "contain failure information"
+                )
+        else:
+            if not isinstance(
+                self.failure_kind,
+                SynthesisReadinessFailureKind,
+            ):
+                raise ValueError(
+                    "failed synthesis readiness requires "
+                    "a failure kind"
+                )
+
+            if (
+                not isinstance(
+                    self.message,
+                    str,
+                )
+                or not self.message.strip()
+            ):
+                raise ValueError(
+                    "failed synthesis readiness requires "
+                    "a message"
+                )
+
+
+@runtime_checkable
+class SynthesisReadinessBackend(
+    Protocol,
+):
+    def check_readiness(
+        self,
+    ) -> SynthesisReadiness:
+        ...
 
 
 @runtime_checkable
