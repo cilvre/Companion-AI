@@ -352,3 +352,57 @@ def test_failed_result_cannot_contain_synthesis():
             error_type="RuntimeError",
             error_message="failed",
         )
+
+
+def test_failed_case_does_not_inherit_previous_metadata():
+    calls = 0
+
+    def fake_post(
+        *args,
+        **kwargs,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            return response(
+                result_json()
+            )
+
+        return FakeResponse(
+            {
+                "choices": [],
+            }
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=fake_post,
+        )
+    )
+
+    run = run_synthesis_benchmark(
+        backend,
+        (
+            SynthesisBenchmarkCase(
+                id="success-first",
+                request=request(),
+            ),
+            SynthesisBenchmarkCase(
+                id="failure-second",
+                request=request(
+                    "Ember"
+                ),
+            ),
+        ),
+    )
+
+    first, second = run.results
+
+    assert first.succeeded is True
+    assert first.metadata is not None
+
+    assert second.succeeded is False
+    assert second.metadata is None

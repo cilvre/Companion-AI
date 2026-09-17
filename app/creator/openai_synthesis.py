@@ -405,6 +405,11 @@ class OpenAICompatibleSynthesisBackend:
                 "PersonaSynthesisRequest"
             )
 
+        # Metadata belongs to one exact generation attempt.
+        # A failure before response metadata is available must
+        # never inherit metadata from the previous attempt.
+        self._last_generation_metadata = None
+
         payload = (
             self._request_payload(
                 request

@@ -496,3 +496,55 @@ def test_adapter_rejects_invalid_generation_settings(
             "test-model",
             **kwargs,
         )
+
+
+def test_metadata_is_cleared_before_each_generation_attempt():
+    calls = 0
+
+    def fake_post(
+        *args,
+        **kwargs,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            return FakeResponse(
+                response_payload()
+            )
+
+        return FakeResponse(
+            {
+                "choices": [],
+            }
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=fake_post,
+        )
+    )
+
+    backend.synthesize(
+        request()
+    )
+
+    assert (
+        backend.last_generation_metadata
+        is not None
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="no response choices",
+    ):
+        backend.synthesize(
+            request()
+        )
+
+    assert (
+        backend.last_generation_metadata
+        is None
+    )
