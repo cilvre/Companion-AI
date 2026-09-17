@@ -244,6 +244,7 @@ class QuestionDefinition:
 
     required: bool = True
     help_text: str | None = None
+    examples: tuple[str, ...] = ()
 
     options: tuple[QuestionOption, ...] = ()
 
@@ -307,6 +308,41 @@ class QuestionDefinition:
         ):
             raise TypeError(
                 "required must be boolean"
+            )
+
+        examples = tuple(
+            self.examples
+        )
+
+        if not all(
+            isinstance(
+                example,
+                str,
+            )
+            for example in examples
+        ):
+            raise TypeError(
+                "examples must contain strings"
+            )
+
+        cleaned_examples = []
+
+        for example in examples:
+            cleaned = " ".join(
+                unicodedata.normalize(
+                    "NFKC",
+                    example,
+                ).split()
+            )
+
+            if not cleaned:
+                raise ValueError(
+                    "examples cannot contain "
+                    "blank entries"
+                )
+
+            cleaned_examples.append(
+                cleaned
             )
 
         options = tuple(
@@ -440,6 +476,14 @@ class QuestionDefinition:
             "help_text",
             _clean_optional(
                 self.help_text
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "examples",
+            tuple(
+                cleaned_examples
             ),
         )
 

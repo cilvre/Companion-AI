@@ -341,3 +341,54 @@ def test_visible_questions_follow_answers():
         source,
         dependent,
     )
+
+
+def test_question_examples_are_normalized():
+    question = QuestionDefinition(
+        id="distinctive_quality",
+        stage_id="personality",
+        prompt="What makes them distinctive?",
+        kind=QuestionKind.LONG_TEXT,
+        binding=AnswerBinding(
+            "persona.custom_notes"
+        ),
+        help_text=(
+            "Use this for personality details "
+            "that do not fit elsewhere."
+        ),
+        examples=(
+            "  Quiet at first, but becomes animated "
+            "when interested.  ",
+            "Confident   without needing to dominate.",
+        ),
+        required=False,
+    )
+
+    assert question.examples == (
+        (
+            "Quiet at first, but becomes animated "
+            "when interested."
+        ),
+        "Confident without needing to dominate.",
+    )
+
+
+def test_question_examples_reject_blank_entries():
+    with pytest.raises(
+        ValueError,
+        match="examples cannot contain blank",
+    ):
+        QuestionDefinition(
+            id="distinctive_quality",
+            stage_id="personality",
+            prompt="What makes them distinctive?",
+            kind=QuestionKind.LONG_TEXT,
+            binding=AnswerBinding(
+                "persona.custom_notes"
+            ),
+            examples=(
+                "A real example.",
+                "   ",
+            ),
+            required=False,
+        )
