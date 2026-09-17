@@ -700,3 +700,99 @@ def test_snapshot_contains_both_progress_models():
         .overall_percent
         > 0
     )
+
+
+def test_multi_choice_enforces_minimum_selections():
+    question = QuestionDefinition(
+        id="core_traits",
+        stage_id="personality",
+        prompt="Choose core traits.",
+        kind=QuestionKind.MULTI_CHOICE,
+        binding=AnswerBinding(
+            "persona.temperament.traits"
+        ),
+        options=(
+            option("curious"),
+            option("private"),
+            option("bold"),
+            option("playful"),
+        ),
+        min_selections=2,
+        max_selections=3,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="at least 2 selections",
+    ):
+        validate_question_answer(
+            question,
+            ("curious",),
+        )
+
+
+def test_multi_choice_enforces_maximum_selections():
+    question = QuestionDefinition(
+        id="core_traits",
+        stage_id="personality",
+        prompt="Choose core traits.",
+        kind=QuestionKind.MULTI_CHOICE,
+        binding=AnswerBinding(
+            "persona.temperament.traits"
+        ),
+        options=(
+            option("curious"),
+            option("private"),
+            option("bold"),
+            option("playful"),
+        ),
+        min_selections=2,
+        max_selections=3,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="at most 3 selections",
+    ):
+        validate_question_answer(
+            question,
+            (
+                "curious",
+                "private",
+                "bold",
+                "playful",
+            ),
+        )
+
+
+def test_multi_choice_accepts_answer_inside_bounds():
+    question = QuestionDefinition(
+        id="core_traits",
+        stage_id="personality",
+        prompt="Choose core traits.",
+        kind=QuestionKind.MULTI_CHOICE,
+        binding=AnswerBinding(
+            "persona.temperament.traits"
+        ),
+        options=(
+            option("curious"),
+            option("private"),
+            option("bold"),
+            option("playful"),
+        ),
+        min_selections=2,
+        max_selections=3,
+    )
+
+    assert validate_question_answer(
+        question,
+        (
+            "private",
+            "curious",
+            "playful",
+        ),
+    ) == (
+        "curious",
+        "private",
+        "playful",
+    )

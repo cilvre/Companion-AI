@@ -430,3 +430,92 @@ def test_question_guidance_fields_are_normalized():
     assert question.placeholder == (
         "Describe something uniquely theirs..."
     )
+
+
+def test_multi_choice_can_define_selection_bounds():
+    question = QuestionDefinition(
+        id="core_traits",
+        stage_id="personality",
+        prompt="Which qualities feel central?",
+        kind=QuestionKind.MULTI_CHOICE,
+        binding=AnswerBinding(
+            "persona.temperament.traits",
+            mode=BindingMode.EXTEND,
+        ),
+        options=(
+            option("curious"),
+            option("private"),
+            option("bold"),
+            option("playful"),
+            option("patient"),
+        ),
+        min_selections=2,
+        max_selections=4,
+    )
+
+    assert question.min_selections == 2
+    assert question.max_selections == 4
+
+
+def test_selection_bounds_only_apply_to_multi_choice():
+    with pytest.raises(
+        ValueError,
+        match="only be used with multi-choice",
+    ):
+        QuestionDefinition(
+            id="warmth",
+            stage_id="personality",
+            prompt="Warmth?",
+            kind=QuestionKind.SCALE,
+            binding=AnswerBinding(
+                "persona.temperament.warmth"
+            ),
+            min_selections=1,
+        )
+
+
+def test_multi_choice_rejects_invalid_selection_range():
+    with pytest.raises(
+        ValueError,
+        match="cannot exceed max_selections",
+    ):
+        QuestionDefinition(
+            id="core_traits",
+            stage_id="personality",
+            prompt="Which qualities feel central?",
+            kind=QuestionKind.MULTI_CHOICE,
+            binding=AnswerBinding(
+                "persona.temperament.traits",
+                mode=BindingMode.EXTEND,
+            ),
+            options=(
+                option("curious"),
+                option("private"),
+                option("bold"),
+            ),
+            min_selections=3,
+            max_selections=2,
+        )
+
+
+def test_selection_bound_cannot_exceed_option_count():
+    with pytest.raises(
+        ValueError,
+        match="number of available options",
+    ):
+        QuestionDefinition(
+            id="core_traits",
+            stage_id="personality",
+            prompt="Which qualities feel central?",
+            kind=QuestionKind.MULTI_CHOICE,
+            binding=AnswerBinding(
+                "persona.temperament.traits",
+                mode=BindingMode.EXTEND,
+            ),
+            options=(
+                option("curious"),
+                option("private"),
+                option("bold"),
+            ),
+            max_selections=4,
+        )

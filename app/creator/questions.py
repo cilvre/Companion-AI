@@ -249,6 +249,8 @@ class QuestionDefinition:
     placeholder: str | None = None
 
     options: tuple[QuestionOption, ...] = ()
+    min_selections: int | None = None
+    max_selections: int | None = None
 
     condition: QuestionCondition | None = None
 
@@ -390,6 +392,55 @@ class QuestionDefinition:
                 "Only choice questions may "
                 "define options"
             )
+
+        min_selections = self.min_selections
+        max_selections = self.max_selections
+
+        if kind is not QuestionKind.MULTI_CHOICE:
+            if (
+                min_selections is not None
+                or max_selections is not None
+            ):
+                raise ValueError(
+                    "Selection bounds may only be "
+                    "used with multi-choice questions"
+                )
+        else:
+            for name, value in (
+                ("min_selections", min_selections),
+                ("max_selections", max_selections),
+            ):
+                if value is None:
+                    continue
+
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                ):
+                    raise TypeError(
+                        f"{name} must be an integer or None"
+                    )
+
+                if value < 1:
+                    raise ValueError(
+                        f"{name} must be at least 1"
+                    )
+
+                if value > len(options):
+                    raise ValueError(
+                        f"{name} cannot exceed the "
+                        "number of available options"
+                    )
+
+            if (
+                min_selections is not None
+                and max_selections is not None
+                and min_selections > max_selections
+            ):
+                raise ValueError(
+                    "min_selections cannot exceed "
+                    "max_selections"
+                )
 
         if (
             kind is QuestionKind.SCALE

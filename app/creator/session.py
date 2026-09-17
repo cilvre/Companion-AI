@@ -229,6 +229,26 @@ def validate_question_answer(
                 "must be skipped explicitly"
             )
 
+        if (
+            question.min_selections is not None
+            and len(selected)
+            < question.min_selections
+        ):
+            raise ValueError(
+                "Multi-choice answer requires at least "
+                f"{question.min_selections} selections"
+            )
+
+        if (
+            question.max_selections is not None
+            and len(selected)
+            > question.max_selections
+        ):
+            raise ValueError(
+                "Multi-choice answer allows at most "
+                f"{question.max_selections} selections"
+            )
+
         # Store choices in question-definition order rather than browser
         # click order so identical answers serialize deterministically.
         selected_set = set(
