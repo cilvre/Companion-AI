@@ -2,20 +2,11 @@ from dataclasses import dataclass
 from enum import Enum
 import unicodedata
 
-from app.creator.section_revision import (
-    SectionRevision,
+from app.creator.output_provenance import (
+    OutputProvenance,
 )
-
-
-SYNTHESIZED_SECTION_STAGE_IDS = frozenset(
-    {
-        "basics",
-        "personality",
-        "conversation",
-        "relationship",
-        "own_life",
-        "voice_presentation",
-    }
+from app.creator.section_ownership import (
+    SynthesisOutput,
 )
 
 
@@ -30,25 +21,52 @@ class SectionGenerationStatus(
     FAILED = "failed"
 
 
-def _clean_stage_id(
+def _clean_output(
     value,
 ):
-    if not isinstance(
-        value,
-        str,
-    ):
-        raise TypeError(
-            "stage_id must be a string"
+    try:
+        return SynthesisOutput(
+            value
         )
+    except (
+        TypeError,
+        ValueError,
+    ) as exc:
+        raise ValueError(
+            "unsupported synthesis output"
+        ) from exc
 
-    value = value.strip()
 
-    if value not in (
-        SYNTHESIZED_SECTION_STAGE_IDS
+def _clean_attempt_number(
+    value,
+    *,
+    allow_zero,
+):
+    if (
+        isinstance(
+            value,
+            bool,
+        )
+        or not isinstance(
+            value,
+            int,
+        )
     ):
         raise ValueError(
-            "stage_id must identify a "
-            "synthesized creator section"
+            "attempt_number must be "
+            "an integer"
+        )
+
+    minimum = (
+        0
+        if allow_zero
+        else 1
+    )
+
+    if value < minimum:
+        raise ValueError(
+            "attempt_number is outside "
+            "the valid range"
         )
 
     return value
@@ -73,14 +91,17 @@ def _clean_text(
 
     lines = [
         line.rstrip()
-        for line in normalized.splitlines()
+        for line
+        in normalized.splitlines()
     ]
 
     while (
         lines
         and not lines[0].strip()
     ):
-        lines.pop(0)
+        lines.pop(
+            0
+        )
 
     while (
         lines
@@ -109,7 +130,8 @@ def _clean_error(
         str,
     ):
         raise TypeError(
-            "generation error must be a string"
+            "generation error must "
+            "be a string"
         )
 
     cleaned = " ".join(
@@ -121,33 +143,37 @@ def _clean_error(
 
     if not cleaned:
         raise ValueError(
-            "generation error cannot be blank"
+            "generation error cannot "
+            "be blank"
         )
 
     return cleaned
 
 
-@dataclass(frozen=True)
+@dataclass(
+    frozen=True,
+)
 class SectionGeneration:
     """
-    Generation state for one isolated creator section.
+    Lifecycle state for one synthesized persona output.
 
-    revision_number identifies the exact confirmed section revision that
-    produced, or is producing, this state. Stale content may be retained
-    for presentation, but it is never authoritative.
+    provenance records the semantic inputs that authorized the current
+    attempt or result. attempt_number prevents an older request from
+    becoming authoritative after a retry or replacement attempt.
     """
 
-    stage_id: str
+    output: SynthesisOutput
     status: SectionGenerationStatus
-    revision_number: int | None = None
+    attempt_number: int = 0
+    provenance: OutputProvenance | None = None
     text: str | None = None
     error_message: str | None = None
 
     def __post_init__(
         self,
     ):
-        stage_id = _clean_stage_id(
-            self.stage_id
+        output = _clean_output(
+            self.output
         )
 
         try:
@@ -162,25 +188,38 @@ class SectionGeneration:
                 "generation status"
             ) from exc
 
-        revision_number = (
-            self.revision_number
+        attempt_number = (
+            _clean_attempt_number(
+                self.attempt_number,
+                allow_zero=(
+                    status
+                    is SectionGenerationStatus
+                    .ABSENT
+                ),
+            )
         )
 
-        if revision_number is not None:
+        provenance = (
+            self.provenance
+        )
+
+        if provenance is not None:
+            if not isinstance(
+                provenance,
+                OutputProvenance,
+            ):
+                raise TypeError(
+                    "provenance must be an "
+                    "OutputProvenance or None"
+                )
+
             if (
-                isinstance(
-                    revision_number,
-                    bool,
-                )
-                or not isinstance(
-                    revision_number,
-                    int,
-                )
-                or revision_number < 1
+                provenance.output
+                is not output
             ):
                 raise ValueError(
-                    "revision_number must be "
-                    "a positive integer or None"
+                    "generation provenance belongs "
+                    "to a different synthesis output"
                 )
 
         text = self.text
@@ -193,25 +232,34 @@ class SectionGeneration:
             is SectionGenerationStatus.ABSENT
         ):
             if (
-                revision_number is not None
+                attempt_number != 0
+                or provenance is not None
                 or text is not None
                 or error_message is not None
             ):
                 raise ValueError(
                     "absent generation cannot "
-                    "contain revision data"
+                    "contain attempt or result data"
                 )
 
-        elif (
-            status
-            is SectionGenerationStatus.SYNTHESIZING
-        ):
-            if revision_number is None:
+        else:
+            if attempt_number < 1:
                 raise ValueError(
-                    "synthesizing generation "
-                    "requires revision_number"
+                    "non-absent generation requires "
+                    "a positive attempt_number"
                 )
 
+            if provenance is None:
+                raise ValueError(
+                    "non-absent generation requires "
+                    "provenance"
+                )
+
+        if (
+            status
+            is SectionGenerationStatus
+            .SYNTHESIZING
+        ):
             if (
                 text is not None
                 or error_message is not None
@@ -225,32 +273,40 @@ class SectionGeneration:
             status
             is SectionGenerationStatus.READY
         ):
-            if revision_number is None:
-                raise ValueError(
-                    "ready generation requires "
-                    "revision_number"
-                )
-
-            text = _clean_text(
-                text
-            )
-
             if error_message is not None:
                 raise ValueError(
                     "ready generation cannot "
                     "contain an error"
                 )
 
+            if text is None:
+                if (
+                    output
+                    is not SynthesisOutput
+                    .INNER_LIFE
+                ):
+                    raise ValueError(
+                        "only inner_life may have "
+                        "an intentionally absent "
+                        "ready result"
+                    )
+
+                if not provenance.is_empty:
+                    raise ValueError(
+                        "inner_life may be ready "
+                        "without text only when its "
+                        "semantic inputs are empty"
+                    )
+
+            else:
+                text = _clean_text(
+                    text
+                )
+
         elif (
             status
             is SectionGenerationStatus.FAILED
         ):
-            if revision_number is None:
-                raise ValueError(
-                    "failed generation requires "
-                    "revision_number"
-                )
-
             if text is not None:
                 raise ValueError(
                     "failed generation cannot "
@@ -267,12 +323,6 @@ class SectionGeneration:
             status
             is SectionGenerationStatus.STALE
         ):
-            if revision_number is None:
-                raise ValueError(
-                    "stale generation requires "
-                    "revision_number"
-                )
-
             if text is not None:
                 text = _clean_text(
                     text
@@ -286,14 +336,20 @@ class SectionGeneration:
 
         object.__setattr__(
             self,
-            "stage_id",
-            stage_id,
+            "output",
+            output,
         )
 
         object.__setattr__(
             self,
             "status",
             status,
+        )
+
+        object.__setattr__(
+            self,
+            "attempt_number",
+            attempt_number,
         )
 
         object.__setattr__(
@@ -311,10 +367,10 @@ class SectionGeneration:
     @classmethod
     def absent(
         cls,
-        stage_id,
+        output,
     ):
         return cls(
-            stage_id=stage_id,
+            output=output,
             status=(
                 SectionGenerationStatus
                 .ABSENT
@@ -330,62 +386,225 @@ class SectionGeneration:
             is SectionGenerationStatus.READY
         )
 
+    def is_current(
+        self,
+        provenance,
+    ):
+        if not isinstance(
+            provenance,
+            OutputProvenance,
+        ):
+            raise TypeError(
+                "provenance must be an "
+                "OutputProvenance"
+            )
+
+        if (
+            provenance.output
+            is not self.output
+        ):
+            raise ValueError(
+                "current provenance belongs "
+                "to a different synthesis output"
+            )
+
+        return (
+            self.authoritative
+            and self.provenance is not None
+            and self.provenance.same_inputs(
+                provenance
+            )
+        )
+
+
+@dataclass(
+    frozen=True,
+)
+class SectionGenerationAttempt:
+    """
+    Immutable identity carried by one synthesis request.
+    """
+
+    output: SynthesisOutput
+    attempt_number: int
+    provenance: OutputProvenance
+
+    def __post_init__(
+        self,
+    ):
+        output = _clean_output(
+            self.output
+        )
+
+        attempt_number = (
+            _clean_attempt_number(
+                self.attempt_number,
+                allow_zero=False,
+            )
+        )
+
+        if not isinstance(
+            self.provenance,
+            OutputProvenance,
+        ):
+            raise TypeError(
+                "provenance must be an "
+                "OutputProvenance"
+            )
+
+        if (
+            self.provenance.output
+            is not output
+        ):
+            raise ValueError(
+                "attempt provenance belongs "
+                "to a different synthesis output"
+            )
+
+        object.__setattr__(
+            self,
+            "output",
+            output,
+        )
+
+        object.__setattr__(
+            self,
+            "attempt_number",
+            attempt_number,
+        )
+
+
+@dataclass(
+    frozen=True,
+)
+class SectionGenerationStart:
+    generation: SectionGeneration
+    attempt: SectionGenerationAttempt
+
+    def __post_init__(
+        self,
+    ):
+        if not isinstance(
+            self.generation,
+            SectionGeneration,
+        ):
+            raise TypeError(
+                "generation must be a "
+                "SectionGeneration"
+            )
+
+        if not isinstance(
+            self.attempt,
+            SectionGenerationAttempt,
+        ):
+            raise TypeError(
+                "attempt must be a "
+                "SectionGenerationAttempt"
+            )
+
+        if (
+            self.generation.status
+            is not SectionGenerationStatus
+            .SYNTHESIZING
+        ):
+            raise ValueError(
+                "generation start must contain "
+                "a synthesizing generation"
+            )
+
+        if (
+            self.generation.output
+            is not self.attempt.output
+            or self.generation.attempt_number
+            != self.attempt.attempt_number
+            or self.generation.provenance
+            != self.attempt.provenance
+        ):
+            raise ValueError(
+                "generation and attempt do not match"
+            )
+
 
 def begin_section_generation(
-    revision,
+    generation,
+    provenance,
 ):
     if not isinstance(
-        revision,
-        SectionRevision,
+        generation,
+        SectionGeneration,
     ):
         raise TypeError(
-            "revision must be a "
-            "SectionRevision"
+            "generation must be a "
+            "SectionGeneration"
         )
 
-    if revision.stage_id not in (
-        SYNTHESIZED_SECTION_STAGE_IDS
+    if not isinstance(
+        provenance,
+        OutputProvenance,
+    ):
+        raise TypeError(
+            "provenance must be an "
+            "OutputProvenance"
+        )
+
+    if (
+        generation.output
+        is not provenance.output
     ):
         raise ValueError(
-            "revision does not belong to "
-            "a synthesized section"
+            "generation and provenance belong "
+            "to different synthesis outputs"
         )
 
-    return SectionGeneration(
-        stage_id=revision.stage_id,
+    attempt_number = (
+        generation.attempt_number
+        + 1
+    )
+
+    next_generation = SectionGeneration(
+        output=generation.output,
         status=(
             SectionGenerationStatus
             .SYNTHESIZING
         ),
-        revision_number=revision.number,
+        attempt_number=attempt_number,
+        provenance=provenance,
+    )
+
+    attempt = SectionGenerationAttempt(
+        output=generation.output,
+        attempt_number=attempt_number,
+        provenance=provenance,
+    )
+
+    return SectionGenerationStart(
+        generation=next_generation,
+        attempt=attempt,
     )
 
 
 def complete_section_generation(
     generation,
-    revision,
+    attempt,
+    current_provenance,
     text,
 ):
-    """
-    Accept one model result only for the exact generation still in flight.
-
-    This prevents a late response from an earlier revision from replacing
-    newer user choices.
-    """
-
     _require_active_generation(
         generation,
-        revision,
+        attempt,
+        current_provenance,
     )
 
     return SectionGeneration(
-        stage_id=generation.stage_id,
+        output=generation.output,
         status=(
-            SectionGenerationStatus
-            .READY
+            SectionGenerationStatus.READY
         ),
-        revision_number=(
-            revision.number
+        attempt_number=(
+            generation.attempt_number
+        ),
+        provenance=(
+            generation.provenance
         ),
         text=text,
     )
@@ -393,22 +612,26 @@ def complete_section_generation(
 
 def fail_section_generation(
     generation,
-    revision,
+    attempt,
+    current_provenance,
     error_message,
 ):
     _require_active_generation(
         generation,
-        revision,
+        attempt,
+        current_provenance,
     )
 
     return SectionGeneration(
-        stage_id=generation.stage_id,
+        output=generation.output,
         status=(
-            SectionGenerationStatus
-            .FAILED
+            SectionGenerationStatus.FAILED
         ),
-        revision_number=(
-            revision.number
+        attempt_number=(
+            generation.attempt_number
+        ),
+        provenance=(
+            generation.provenance
         ),
         error_message=error_message,
     )
@@ -417,14 +640,6 @@ def fail_section_generation(
 def mark_section_generation_stale(
     generation,
 ):
-    """
-    Invalidate generated work after section input changes.
-
-    Ready text is retained only so the UI may show the previous result.
-    It is no longer authoritative. An in-flight or failed generation has
-    no reusable generated text.
-    """
-
     if not isinstance(
         generation,
         SectionGeneration,
@@ -447,13 +662,15 @@ def mark_section_generation_stale(
         return generation
 
     return SectionGeneration(
-        stage_id=generation.stage_id,
+        output=generation.output,
         status=(
-            SectionGenerationStatus
-            .STALE
+            SectionGenerationStatus.STALE
         ),
-        revision_number=(
-            generation.revision_number
+        attempt_number=(
+            generation.attempt_number
+        ),
+        provenance=(
+            generation.provenance
         ),
         text=(
             generation.text
@@ -466,7 +683,8 @@ def mark_section_generation_stale(
 
 def _require_active_generation(
     generation,
-    revision,
+    attempt,
+    current_provenance,
 ):
     if not isinstance(
         generation,
@@ -478,12 +696,21 @@ def _require_active_generation(
         )
 
     if not isinstance(
-        revision,
-        SectionRevision,
+        attempt,
+        SectionGenerationAttempt,
     ):
         raise TypeError(
-            "revision must be a "
-            "SectionRevision"
+            "attempt must be a "
+            "SectionGenerationAttempt"
+        )
+
+    if not isinstance(
+        current_provenance,
+        OutputProvenance,
+    ):
+        raise TypeError(
+            "current_provenance must be an "
+            "OutputProvenance"
         )
 
     if (
@@ -497,12 +724,38 @@ def _require_active_generation(
         )
 
     if (
-        generation.stage_id
-        != revision.stage_id
-        or generation.revision_number
-        != revision.number
+        attempt.output
+        is not generation.output
+        or current_provenance.output
+        is not generation.output
     ):
         raise ValueError(
-            "generation result does not match "
-            "the active section revision"
+            "generation result belongs to "
+            "a different synthesis output"
+        )
+
+    if (
+        attempt.attempt_number
+        != generation.attempt_number
+    ):
+        raise ValueError(
+            "generation result belongs to "
+            "a superseded attempt"
+        )
+
+    if (
+        attempt.provenance
+        != generation.provenance
+    ):
+        raise ValueError(
+            "generation attempt provenance "
+            "does not match active state"
+        )
+
+    if not generation.provenance.same_inputs(
+        current_provenance
+    ):
+        raise ValueError(
+            "generation inputs are no "
+            "longer current"
         )

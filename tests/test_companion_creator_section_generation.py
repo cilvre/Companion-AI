@@ -1,5 +1,10 @@
 import pytest
 
+from app.creator.output_provenance import (
+    OutputProvenance,
+    SemanticBinding,
+    StageInputProjection,
+)
 from app.creator.section_generation import (
     SectionGeneration,
     SectionGenerationStatus,
@@ -8,38 +13,108 @@ from app.creator.section_generation import (
     fail_section_generation,
     mark_section_generation_stale,
 )
-from app.creator.section_revision import (
-    SectionInputSnapshot,
-    confirm_section_revision,
+from app.creator.section_ownership import (
+    SynthesisOutput,
 )
 
 
-def revision(
+def identity_provenance(
     *,
-    stage_id="personality",
-    warmth=4,
-    previous=None,
+    revision_number=1,
+    identity_notes=(),
 ):
-    snapshot = (
-        SectionInputSnapshot.capture(
-            stage_id,
-            {
-                "warmth": warmth,
-            },
+    return OutputProvenance(
+        output=SynthesisOutput.IDENTITY,
+        sources=(
+            StageInputProjection(
+                stage_id="basics",
+                revision_number=revision_number,
+                bindings=(
+                    SemanticBinding(
+                        "identity.display_name",
+                        "Mara",
+                    ),
+                    SemanticBinding(
+                        "persona.identity_summary",
+                        (
+                            "Quiet and "
+                            "self-possessed."
+                        ),
+                    ),
+                    SemanticBinding(
+                        "persona.identity_notes",
+                        identity_notes,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def inner_life_provenance(
+    *,
+    revision_number=1,
+    values=(),
+):
+    values_by_path = {
+        "persona.inner_life.interest_themes": (),
+        "persona.inner_life.motivations": (),
+        "persona.inner_life.notes": (),
+        "persona.inner_life.preferences": (),
+        "persona.inner_life.quirks": (),
+        "persona.inner_life.values": values,
+    }
+
+    return OutputProvenance(
+        output=SynthesisOutput.INNER_LIFE,
+        sources=(
+            StageInputProjection(
+                stage_id="own_life",
+                revision_number=revision_number,
+                bindings=tuple(
+                    SemanticBinding(
+                        path,
+                        value,
+                    )
+                    for path, value
+                    in values_by_path.items()
+                ),
+            ),
+        ),
+    )
+
+
+def start_identity(
+    *,
+    generation=None,
+    provenance=None,
+):
+    if generation is None:
+        generation = (
+            SectionGeneration.absent(
+                SynthesisOutput.IDENTITY
+            )
         )
+
+    if provenance is None:
+        provenance = identity_provenance()
+
+    return begin_section_generation(
+        generation,
+        provenance,
     )
 
-    return confirm_section_revision(
-        snapshot,
-        previous=previous,
-    )
 
-
-def test_section_generation_starts_absent():
+def test_generation_starts_absent_by_output():
     generation = (
         SectionGeneration.absent(
-            "personality"
+            SynthesisOutput.IDENTITY
         )
+    )
+
+    assert (
+        generation.output
+        is SynthesisOutput.IDENTITY
     )
 
     assert (
@@ -47,45 +122,60 @@ def test_section_generation_starts_absent():
         is SectionGenerationStatus.ABSENT
     )
 
-    assert generation.revision_number is None
+    assert generation.attempt_number == 0
+    assert generation.provenance is None
     assert generation.text is None
     assert not generation.authoritative
 
 
-def test_start_generation_is_tied_to_revision():
-    current = revision()
-
-    generation = (
-        begin_section_generation(
-            current
-        )
-    )
+def test_begin_creates_attempt_identity():
+    started = start_identity()
 
     assert (
-        generation.status
+        started.generation.status
         is SectionGenerationStatus
         .SYNTHESIZING
     )
 
-    assert generation.stage_id == "personality"
-    assert generation.revision_number == 1
-    assert not generation.authoritative
+    assert (
+        started.generation.attempt_number
+        == 1
+    )
+
+    assert (
+        started.attempt.attempt_number
+        == 1
+    )
+
+    assert (
+        started.attempt.provenance
+        == started.generation.provenance
+    )
+
+
+def test_retry_gets_new_attempt_number():
+    first = start_identity()
+
+    second = begin_section_generation(
+        first.generation,
+        first.generation.provenance,
+    )
+
+    assert (
+        second.attempt.attempt_number
+        == 2
+    )
 
 
 def test_successful_generation_becomes_authoritative():
-    current = revision()
-
-    generation = (
-        begin_section_generation(
-            current
-        )
-    )
+    started = start_identity()
 
     generation = (
         complete_section_generation(
-            generation,
-            current,
-            "  Warm and independent.  ",
+            started.generation,
+            started.attempt,
+            identity_provenance(),
+            "  Quiet and independent.  ",
         )
     )
 
@@ -96,25 +186,20 @@ def test_successful_generation_becomes_authoritative():
 
     assert (
         generation.text
-        == "Warm and independent."
+        == "Quiet and independent."
     )
 
     assert generation.authoritative
 
 
 def test_failed_generation_records_failure():
-    current = revision()
-
-    generation = (
-        begin_section_generation(
-            current
-        )
-    )
+    started = start_identity()
 
     generation = (
         fail_section_generation(
-            generation,
-            current,
+            started.generation,
+            started.attempt,
+            identity_provenance(),
             "  connection   refused  ",
         )
     )
@@ -129,25 +214,22 @@ def test_failed_generation_records_failure():
         == "connection refused"
     )
 
-    assert not generation.authoritative
 
+def test_ready_generation_can_be_marked_stale():
+    started = start_identity()
 
-def test_ready_generation_becomes_stale_after_edit():
-    current = revision()
-
-    generation = (
+    ready = (
         complete_section_generation(
-            begin_section_generation(
-                current
-            ),
-            current,
-            "Warm and independent.",
+            started.generation,
+            started.attempt,
+            identity_provenance(),
+            "Generated identity.",
         )
     )
 
     stale = (
         mark_section_generation_stale(
-            generation
+            ready
         )
     )
 
@@ -158,47 +240,18 @@ def test_ready_generation_becomes_stale_after_edit():
 
     assert (
         stale.text
-        == "Warm and independent."
+        == "Generated identity."
     )
 
     assert not stale.authoritative
 
 
-def test_in_flight_generation_can_be_invalidated():
-    current = revision()
-
-    generation = (
-        begin_section_generation(
-            current
-        )
-    )
+def test_late_result_cannot_replace_stale_generation():
+    started = start_identity()
 
     stale = (
         mark_section_generation_stale(
-            generation
-        )
-    )
-
-    assert (
-        stale.status
-        is SectionGenerationStatus.STALE
-    )
-
-    assert stale.text is None
-
-
-def test_late_result_cannot_replace_stale_generation():
-    current = revision()
-
-    generation = (
-        begin_section_generation(
-            current
-        )
-    )
-
-    generation = (
-        mark_section_generation_stale(
-            generation
+            started.generation
         )
     )
 
@@ -207,121 +260,277 @@ def test_late_result_cannot_replace_stale_generation():
         match="not currently synthesizing",
     ):
         complete_section_generation(
-            generation,
-            current,
-            "Late old result.",
+            stale,
+            started.attempt,
+            identity_provenance(),
+            "Late result.",
         )
 
 
-def test_result_for_old_revision_is_rejected():
-    first = revision()
+def test_irrelevant_revision_change_can_complete():
+    original = identity_provenance(
+        revision_number=3,
+    )
 
-    second = revision(
-        warmth=5,
-        previous=first,
+    started = start_identity(
+        provenance=original,
+    )
+
+    current = identity_provenance(
+        revision_number=4,
     )
 
     generation = (
-        begin_section_generation(
-            second
+        complete_section_generation(
+            started.generation,
+            started.attempt,
+            current,
+            "Still valid.",
         )
+    )
+
+    assert generation.authoritative
+
+
+def test_relevant_semantic_change_rejects_completion():
+    original = identity_provenance(
+        identity_notes=(
+            "Protective of autonomy.",
+        ),
+    )
+
+    started = start_identity(
+        provenance=original,
+    )
+
+    current = identity_provenance(
+        revision_number=2,
+        identity_notes=(
+            "Strongly duty-oriented.",
+        ),
     )
 
     with pytest.raises(
         ValueError,
-        match="active section revision",
+        match="inputs are no longer current",
     ):
         complete_section_generation(
-            generation,
-            first,
+            started.generation,
+            started.attempt,
+            current,
+            "Obsolete result.",
+        )
+
+
+def test_late_failure_is_rejected_after_input_change():
+    original = identity_provenance()
+
+    started = start_identity(
+        provenance=original,
+    )
+
+    current = identity_provenance(
+        revision_number=2,
+        identity_notes=(
+            "Changed.",
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="inputs are no longer current",
+    ):
+        fail_section_generation(
+            started.generation,
+            started.attempt,
+            current,
+            "Old request failed.",
+        )
+
+
+def test_old_attempt_is_rejected_after_retry():
+    first = start_identity()
+
+    second = begin_section_generation(
+        first.generation,
+        first.generation.provenance,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="superseded attempt",
+    ):
+        complete_section_generation(
+            second.generation,
+            first.attempt,
+            second.generation.provenance,
             "Old result.",
         )
 
 
-def test_new_revision_can_start_after_stale_result():
-    first = revision()
+def test_a_b_a_does_not_revive_old_attempt():
+    a = identity_provenance(
+        identity_notes=(
+            "State A",
+        ),
+    )
 
-    old_generation = (
+    first = start_identity(
+        provenance=a,
+    )
+
+    b = identity_provenance(
+        revision_number=2,
+        identity_notes=(
+            "State B",
+        ),
+    )
+
+    second = begin_section_generation(
+        first.generation,
+        b,
+    )
+
+    a_again = identity_provenance(
+        revision_number=3,
+        identity_notes=(
+            "State A",
+        ),
+    )
+
+    third = begin_section_generation(
+        second.generation,
+        a_again,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="superseded attempt",
+    ):
         complete_section_generation(
-            begin_section_generation(
-                first
+            third.generation,
+            first.attempt,
+            a_again,
+            "Very old State A result.",
+        )
+
+
+def test_ready_generation_checks_current_inputs():
+    started = start_identity()
+
+    ready = (
+        complete_section_generation(
+            started.generation,
+            started.attempt,
+            identity_provenance(),
+            "Generated identity.",
+        )
+    )
+
+    assert ready.is_current(
+        identity_provenance(
+            revision_number=8,
+        )
+    )
+
+    assert not ready.is_current(
+        identity_provenance(
+            revision_number=9,
+            identity_notes=(
+                "Changed.",
             ),
-            first,
-            "Original personality.",
         )
     )
 
-    old_generation = (
-        mark_section_generation_stale(
-            old_generation
-        )
+
+def test_empty_inner_life_can_be_ready_with_none():
+    provenance = (
+        inner_life_provenance()
     )
 
-    second = revision(
-        warmth=5,
-        previous=first,
-    )
-
-    new_generation = (
+    started = (
         begin_section_generation(
-            second
+            SectionGeneration.absent(
+                SynthesisOutput.INNER_LIFE
+            ),
+            provenance,
         )
     )
 
-    assert (
-        old_generation.status
-        is SectionGenerationStatus.STALE
+    ready = (
+        complete_section_generation(
+            started.generation,
+            started.attempt,
+            provenance,
+            None,
+        )
     )
 
-    assert (
-        new_generation.status
-        is SectionGenerationStatus
-        .SYNTHESIZING
+    assert ready.authoritative
+    assert ready.text is None
+
+
+def test_authored_inner_life_cannot_be_ready_with_none():
+    provenance = (
+        inner_life_provenance(
+            values=(
+                "Autonomy",
+            ),
+        )
     )
 
-    assert new_generation.revision_number == 2
-
-
-def test_starting_context_is_not_a_synthesized_section():
-    context_revision = (
-        confirm_section_revision(
-            SectionInputSnapshot.capture(
-                "starting_context",
-                {
-                    "context_note": (
-                        "They are meeting for "
-                        "the first time."
-                    ),
-                },
-            )
+    started = (
+        begin_section_generation(
+            SectionGeneration.absent(
+                SynthesisOutput.INNER_LIFE
+            ),
+            provenance,
         )
     )
 
     with pytest.raises(
         ValueError,
-        match="synthesized section",
+        match="semantic inputs are empty",
     ):
-        begin_section_generation(
-            context_revision
+        complete_section_generation(
+            started.generation,
+            started.attempt,
+            provenance,
+            None,
+        )
+
+
+def test_non_inner_life_ready_none_is_rejected():
+    started = start_identity()
+
+    with pytest.raises(
+        ValueError,
+        match="only inner_life",
+    ):
+        complete_section_generation(
+            started.generation,
+            started.attempt,
+            identity_provenance(),
+            None,
+        )
+
+
+def test_starting_context_is_not_a_synthesis_output():
+    with pytest.raises(
+        ValueError,
+        match="unsupported synthesis output",
+    ):
+        SectionGeneration.absent(
+            "starting_context"
         )
 
 
 def test_stale_operation_is_idempotent():
-    current = revision()
-
-    generation = (
-        complete_section_generation(
-            begin_section_generation(
-                current
-            ),
-            current,
-            "Generated text.",
-        )
-    )
+    started = start_identity()
 
     stale = (
         mark_section_generation_stale(
-            generation
+            started.generation
         )
     )
 
@@ -336,7 +545,7 @@ def test_stale_operation_is_idempotent():
 def test_absent_stale_operation_is_noop():
     generation = (
         SectionGeneration.absent(
-            "personality"
+            SynthesisOutput.IDENTITY
         )
     )
 
@@ -346,24 +555,3 @@ def test_absent_stale_operation_is_noop():
         )
         is generation
     )
-
-
-@pytest.mark.parametrize(
-    "stage_id",
-    [
-        "starting_context",
-        "persona_synthesis",
-        "review",
-        "creation",
-    ],
-)
-def test_absent_rejects_non_synthesized_stages(
-    stage_id,
-):
-    with pytest.raises(
-        ValueError,
-        match="synthesized creator section",
-    ):
-        SectionGeneration.absent(
-            stage_id
-        )
