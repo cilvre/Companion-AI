@@ -114,6 +114,87 @@ class QuestionnaireMappingError(ValueError):
     pass
 
 
+def validate_semantic_binding_value(
+    path,
+    value,
+):
+    """
+    Validate one final mapped binding value by its declared path type.
+
+    This validates the semantic representation consumed after questionnaire
+    token interpretation; it does not validate raw questionnaire answers.
+    """
+
+    if path not in SUPPORTED_BINDING_PATHS:
+        raise QuestionnaireMappingError(
+            "Unsupported questionnaire binding path: "
+            f"{path!r}"
+        )
+
+    if path in _LEVEL_PATHS:
+        if not isinstance(
+            value,
+            PersonaLevel,
+        ):
+            raise TypeError(
+                f"{path!r} requires a PersonaLevel"
+            )
+
+        return
+
+    if path in _SCALAR_TEXT_PATHS:
+        if (
+            path
+            == "presentation.accent_notes"
+            and value is None
+        ):
+            return
+
+        if (
+            not isinstance(
+                value,
+                str,
+            )
+            or not value.strip()
+        ):
+            raise TypeError(
+                f"{path!r} requires nonblank text"
+            )
+
+        return
+
+    if path in _COLLECTION_PATHS:
+        if not isinstance(
+            value,
+            tuple,
+        ):
+            raise TypeError(
+                f"{path!r} requires an immutable "
+                "tuple of strings"
+            )
+
+        if not all(
+            isinstance(
+                item,
+                str,
+            )
+            and item.strip()
+            for item
+            in value
+        ):
+            raise TypeError(
+                f"{path!r} must contain only "
+                "nonblank strings"
+            )
+
+        return
+
+    raise QuestionnaireMappingError(
+        "Unhandled semantic binding path: "
+        f"{path!r}"
+    )
+
+
 def _option_label(
     question,
     value,
@@ -146,11 +227,23 @@ def _validate_binding_paths(
             raise QuestionnaireMappingError(str(exc)) from exc
 
 
-def _normalize_resolved_answers(
+def _normalize_question_subset(
     questionnaire,
+    questions,
     answers,
     skipped_question_ids,
+    *,
+    required_stage_id=None,
 ):
+    """
+    Validate and normalize a resolved ordered subset of questionnaire questions.
+
+    Conditions are evaluated from normalized answer tokens exactly as they are
+    for the full questionnaire. When required_stage_id is supplied, condition
+    dependencies must remain inside that stage so partial-stage evaluation
+    cannot silently depend on missing external state.
+    """
+
     if not isinstance(
         questionnaire,
         QuestionnaireDefinition,
@@ -158,6 +251,10 @@ def _normalize_resolved_answers(
         raise TypeError(
             "questionnaire must be a QuestionnaireDefinition"
         )
+
+    questions = tuple(
+        questions
+    )
 
     if not isinstance(
         answers,
@@ -177,11 +274,14 @@ def _normalize_resolved_answers(
 
     question_ids = {
         question.id
-        for question in questionnaire.questions
+        for question
+        in questions
     }
 
     unknown_answers = (
-        set(answers)
+        set(
+            answers
+        )
         - question_ids
     )
 
@@ -191,7 +291,8 @@ def _normalize_resolved_answers(
         )[0]
 
         raise QuestionnaireMappingError(
-            "Unknown questionnaire answer id: "
+            "Unknown questionnaire answer id "
+            "for this question set: "
             f"{question_id!r}"
         )
 
@@ -206,12 +307,15 @@ def _normalize_resolved_answers(
         )[0]
 
         raise QuestionnaireMappingError(
-            "Unknown skipped question id: "
+            "Unknown skipped question id "
+            "for this question set: "
             f"{question_id!r}"
         )
 
     conflicts = (
-        set(answers)
+        set(
+            answers
+        )
         & skipped
     )
 
@@ -221,24 +325,55 @@ def _normalize_resolved_answers(
         )[0]
 
         raise QuestionnaireMappingError(
-            "Question cannot be both answered and skipped: "
+            "Question cannot be both answered "
+            "and skipped: "
             f"{question_id!r}"
         )
 
     normalized = {}
 
-    for question in questionnaire.questions:
+    for question in questions:
+        if required_stage_id is not None:
+            if (
+                question.stage_id
+                != required_stage_id
+            ):
+                raise QuestionnaireMappingError(
+                    "Stage mapping received a question "
+                    "from another stage: "
+                    f"{question.id!r}"
+                )
+
+            if question.condition is not None:
+                controller = (
+                    questionnaire.question(
+                        question.condition.question_id
+                    )
+                )
+
+                if (
+                    controller.stage_id
+                    != required_stage_id
+                ):
+                    raise QuestionnaireMappingError(
+                        "Conditional question "
+                        f"{question.id!r} depends on "
+                        "a question from another stage"
+                    )
+
         visible = question_is_visible(
             question,
             normalized,
         )
 
         has_answer = (
-            question.id in answers
+            question.id
+            in answers
         )
 
         is_skipped = (
-            question.id in skipped
+            question.id
+            in skipped
         )
 
         if not visible:
@@ -283,6 +418,19 @@ def _normalize_resolved_answers(
         )
 
     return normalized
+
+
+def _normalize_resolved_answers(
+    questionnaire,
+    answers,
+    skipped_question_ids,
+):
+    return _normalize_question_subset(
+        questionnaire,
+        questionnaire.questions,
+        answers,
+        skipped_question_ids,
+    )
 
 
 def _map_answer_value(
@@ -480,6 +628,94 @@ def _apply_binding(
     )
 
 
+def _map_normalized_answers(
+    questions,
+    normalized,
+):
+    mapped = {}
+
+    for question in questions:
+        if question.id not in normalized:
+            continue
+
+        semantic_value = _map_answer_value(
+            question,
+            normalized[
+                question.id
+            ],
+        )
+
+        _apply_binding(
+            mapped,
+            question,
+            semantic_value,
+        )
+
+    return mapped
+
+
+def map_questionnaire_stage_answers(
+    questionnaire,
+    stage_id,
+    answers,
+    *,
+    skipped_question_ids=(),
+):
+    """
+    Map one fully resolved questionnaire stage into semantic binding values.
+
+    The returned mapping contains only paths owned by that stage. Conditions
+    must depend only on earlier questions in the same stage.
+    """
+
+    if not isinstance(
+        questionnaire,
+        QuestionnaireDefinition,
+    ):
+        raise TypeError(
+            "questionnaire must be a QuestionnaireDefinition"
+        )
+
+    if not isinstance(
+        stage_id,
+        str,
+    ):
+        raise TypeError(
+            "stage_id must be a string"
+        )
+
+    _validate_binding_paths(
+        questionnaire
+    )
+
+    questions = (
+        questionnaire.questions_for_stage(
+            stage_id
+        )
+    )
+
+    if not questions:
+        raise QuestionnaireMappingError(
+            "Questionnaire contains no questions "
+            f"for stage {stage_id!r}"
+        )
+
+    normalized = (
+        _normalize_question_subset(
+            questionnaire,
+            questions,
+            answers,
+            skipped_question_ids,
+            required_stage_id=stage_id,
+        )
+    )
+
+    return _map_normalized_answers(
+        questions,
+        normalized,
+    )
+
+
 def _require(
     mapped,
     path,
@@ -518,24 +754,10 @@ def map_questionnaire_answers(
         skipped_question_ids,
     )
 
-    mapped = {}
-
-    for question in questionnaire.questions:
-        if question.id not in normalized:
-            continue
-
-        semantic_value = _map_answer_value(
-            question,
-            normalized[
-                question.id
-            ],
-        )
-
-        _apply_binding(
-            mapped,
-            question,
-            semantic_value,
-        )
+    mapped = _map_normalized_answers(
+        questionnaire.questions,
+        normalized,
+    )
 
     temperament = TemperamentProfile(
         warmth=_require(

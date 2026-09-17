@@ -356,3 +356,32 @@ def test_authored_inner_life_projection_is_not_empty():
     )
 
     assert not provenance.is_empty
+
+
+def test_semantic_binding_validates_value_against_path():
+    with pytest.raises(
+        TypeError,
+        match="PersonaLevel",
+    ):
+        SemanticBinding(
+            "persona.temperament.warmth",
+            "high",
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="tuple",
+    ):
+        SemanticBinding(
+            "persona.identity_notes",
+            "A note",
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="nonblank text",
+    ):
+        SemanticBinding(
+            "identity.display_name",
+            None,
+        )
