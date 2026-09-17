@@ -190,3 +190,24 @@ def test_persona_schema_version_is_stable():
     )
 
     assert persona.schema_version == 1
+
+
+def test_identity_notes_and_presence_traits_are_normalized():
+    persona = PersonaBlueprint(
+        identity_summary="A companion.",
+        identity_notes=["  Fundamentally   independent. "],
+        temperament=TemperamentProfile(presence_traits=[" quietly   intense "]),
+    )
+    assert persona.identity_notes == ("Fundamentally independent.",)
+    assert persona.temperament.presence_traits == ("quietly intense",)
+    assert "custom_notes" not in {item.name for item in fields(PersonaBlueprint)}
+    with pytest.raises(TypeError):
+        PersonaBlueprint(identity_summary="A companion.", custom_notes=("Old input",))
+
+
+@pytest.mark.parametrize("value", ["not a collection", ("",), (42,)])
+def test_new_owned_collections_reject_invalid_values(value):
+    with pytest.raises((TypeError, ValueError)):
+        PersonaBlueprint(identity_summary="A companion.", identity_notes=value)
+    with pytest.raises((TypeError, ValueError)):
+        TemperamentProfile(presence_traits=value)

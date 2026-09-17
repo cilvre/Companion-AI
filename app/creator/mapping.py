@@ -19,6 +19,7 @@ from app.creator.questions import (
     QuestionKind,
     question_is_visible,
 )
+from app.creator.section_ownership import validate_binding_owner
 from app.creator.session import (
     CreationSession,
     validate_question_answer,
@@ -78,6 +79,7 @@ _SCALAR_TEXT_PATHS = frozenset(
 
 _COLLECTION_PATHS = frozenset(
     {
+        "persona.temperament.presence_traits",
         "persona.temperament.traits",
         "persona.temperament.notes",
         "persona.conversation.style_notes",
@@ -90,7 +92,7 @@ _COLLECTION_PATHS = frozenset(
         "persona.inner_life.preferences",
         "persona.inner_life.quirks",
         "persona.inner_life.notes",
-        "persona.custom_notes",
+        "persona.identity_notes",
         "presentation.voice_qualities",
         "presentation.notes",
         "context.user_facts",
@@ -137,6 +139,11 @@ def _validate_binding_paths(
                 "Unsupported questionnaire binding path: "
                 f"{path!r}"
             )
+
+        try:
+            validate_binding_owner(question.stage_id, path)
+        except ValueError as exc:
+            raise QuestionnaireMappingError(str(exc)) from exc
 
 
 def _normalize_resolved_answers(
@@ -574,6 +581,10 @@ def map_questionnaire_answers(
             mapped,
             "persona.temperament.independence",
         ),
+        presence_traits=mapped.get(
+            "persona.temperament.presence_traits",
+            (),
+        ),
         traits=mapped.get(
             "persona.temperament.traits",
             (),
@@ -704,8 +715,8 @@ def map_questionnaire_answers(
         conversation=conversation,
         relationship=relationship,
         inner_life=inner_life,
-        custom_notes=mapped.get(
-            "persona.custom_notes",
+        identity_notes=mapped.get(
+            "persona.identity_notes",
             (),
         ),
     )

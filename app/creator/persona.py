@@ -160,6 +160,7 @@ class TemperamentProfile:
         PersonaLevel.BALANCED
     )
 
+    presence_traits: tuple[str, ...] = ()
     traits: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
 
@@ -186,6 +187,7 @@ class TemperamentProfile:
             )
 
         for field_name in (
+            "presence_traits",
             "traits",
             "notes",
         ):
@@ -410,7 +412,7 @@ class PersonaBlueprint:
         default_factory=InnerLifeProfile
     )
 
-    custom_notes: tuple[str, ...] = ()
+    identity_notes: tuple[str, ...] = ()
 
     schema_version: int = field(
         default=1,
@@ -448,9 +450,9 @@ class PersonaBlueprint:
 
         object.__setattr__(
             self,
-            "custom_notes",
+            "identity_notes",
             _clean_text_items(
-                self.custom_notes,
-                "custom_notes",
+                self.identity_notes,
+                "identity_notes",
             ),
         )

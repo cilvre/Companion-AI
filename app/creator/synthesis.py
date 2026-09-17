@@ -143,7 +143,7 @@ class PersonaSynthesisRequest:
     presentation_notes: tuple[str, ...] = ()
 
     schema_version: int = field(
-        default=1,
+        default=2,
         init=False,
     )
 
@@ -216,7 +216,9 @@ class PersonaSynthesisRequest:
             "identity_summary": (
                 persona.identity_summary
             ),
+            "identity_notes": _list(persona.identity_notes),
             "temperament": {
+                "presence_traits": _list(temperament.presence_traits),
                 "warmth": _level(
                     temperament.warmth
                 ),
@@ -332,9 +334,6 @@ class PersonaSynthesisRequest:
                     inner_life.notes
                 ),
             },
-            "custom_notes": _list(
-                persona.custom_notes
-            ),
             "presentation": {
                 "vocal_presentation": (
                     self.vocal_presentation
@@ -677,7 +676,7 @@ def build_synthesis_prompt(
             "\"inner_life\": null. Do not infer or "
             "invent inner-life content from identity, "
             "temperament, conversation style, "
-            "relationship style, custom notes, or "
+            "relationship style, identity notes, or "
             "presentation."
         )
 

@@ -53,7 +53,7 @@ def draft():
                     "Becomes analytical under pressure.",
                 ),
             ),
-            custom_notes=(
+            identity_notes=(
                 (
                     "Warm with people they trust, "
                     "but strongly protective of "
@@ -205,7 +205,7 @@ def test_request_preserves_distinctive_trait_combinations():
     )
 
     assert (
-        payload["custom_notes"]
+        payload["identity_notes"]
         == [
             (
                 "Warm with people they trust, "
@@ -551,7 +551,7 @@ def test_canonical_prompt_requires_null_for_empty_inner_life():
     assert (
         "Do not infer or invent inner-life content "
         "from identity, temperament, conversation "
-        "style, relationship style, custom notes, "
+        "style, relationship style, identity notes, "
         "or presentation."
         in prompt
     )
@@ -630,3 +630,19 @@ def test_canonical_prompt_documents_nullable_inner_life():
         "Return exactly these six string fields"
         not in prompt
     )
+
+
+def test_request_serializes_owned_fields_without_global_notes():
+    from dataclasses import replace
+
+    value = draft()
+    value = replace(value, persona=replace(
+        value.persona,
+        temperament=replace(value.persona.temperament, presence_traits=("Quiet",)),
+    ))
+    payload = PersonaSynthesisRequest.from_draft(value).to_payload()
+    assert payload["schema_version"] == 2
+    assert "custom_notes" not in payload
+    assert payload["identity_notes"] == list(value.persona.identity_notes)
+    assert payload["temperament"]["presence_traits"] == ["Quiet"]
+    assert payload["temperament"]["traits"] == list(value.persona.temperament.traits)

@@ -144,7 +144,7 @@ BASICS_QUESTIONS = (
         ),
         kind=QuestionKind.MULTI_CHOICE,
         binding=AnswerBinding(
-            "persona.temperament.traits",
+            "persona.temperament.presence_traits",
             mode=BindingMode.EXTEND,
         ),
         options=(
@@ -264,7 +264,7 @@ BASICS_QUESTIONS = (
         ),
         kind=QuestionKind.SHORT_TEXT,
         binding=AnswerBinding(
-            "persona.temperament.traits",
+            "persona.temperament.presence_traits",
             mode=BindingMode.EXTEND,
         ),
         condition=QuestionCondition(
@@ -295,7 +295,7 @@ BASICS_QUESTIONS = (
         ),
         kind=QuestionKind.LONG_TEXT,
         binding=AnswerBinding(
-            "persona.custom_notes",
+            "persona.identity_notes",
             mode=BindingMode.EXTEND,
         ),
         required=False,
@@ -981,7 +981,7 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         kind=QuestionKind.LONG_TEXT,
         binding=AnswerBinding(
-            "persona.custom_notes",
+            "persona.temperament.notes",
             mode=BindingMode.EXTEND,
         ),
         required=False,

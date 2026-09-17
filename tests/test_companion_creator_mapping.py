@@ -161,12 +161,12 @@ def test_choice_tokens_become_human_facing_labels():
 
     assert (
         "Quiet"
-        in draft.persona.temperament.traits
+        in draft.persona.temperament.presence_traits
     )
 
     assert (
         "quiet"
-        not in draft.persona.temperament.traits
+        not in draft.persona.temperament.presence_traits
     )
 
 
@@ -194,22 +194,22 @@ def test_control_sentinel_is_not_written_into_persona():
 
     assert (
         "Quiet"
-        in draft.persona.temperament.traits
+        in draft.persona.temperament.presence_traits
     )
 
     assert (
         "Watchful"
-        in draft.persona.temperament.traits
+        in draft.persona.temperament.presence_traits
     )
 
     assert (
         "something_else"
-        not in draft.persona.temperament.traits
+        not in draft.persona.temperament.presence_traits
     )
 
     assert (
         "Something else entirely…"
-        not in draft.persona.temperament.traits
+        not in draft.persona.temperament.presence_traits
     )
 
 
@@ -403,7 +403,7 @@ def test_collection_extension_preserves_question_order():
     )
 
     assert (
-        draft.persona.temperament.traits[
+        draft.persona.temperament.presence_traits[
             :2
         ]
         == (
@@ -418,3 +418,22 @@ def test_control_option_values_are_explicit():
         "something_else",
         "none_fit",
     }
+
+
+def test_mapping_preserves_basics_and_personality_ownership():
+    answers, skipped = resolved_questionnaire()
+    answers.update({
+        "overall_presence": ("quiet",),
+        "essential_identity_detail": "A fundamentally independent person.",
+        "distinctive_personality": "Becomes animated when intrigued.",
+    })
+    skipped.difference_update({"essential_identity_detail", "distinctive_personality"})
+    draft = map_questionnaire_answers(
+        DEFAULT_CREATOR_QUESTIONNAIRE, answers, skipped_question_ids=skipped,
+    )
+    assert draft.persona.identity_notes == ("A fundamentally independent person.",)
+    assert "A fundamentally independent person." not in draft.persona.temperament.notes
+    assert "Becomes animated when intrigued." in draft.persona.temperament.notes
+    assert draft.persona.temperament.presence_traits == ("Quiet",)
+    assert "Quiet" not in draft.persona.temperament.traits
+    assert draft.persona.temperament.traits

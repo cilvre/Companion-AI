@@ -154,7 +154,7 @@ def test_question_stage_must_be_questionnaire_stage():
             prompt="Ready?",
             kind=QuestionKind.SHORT_TEXT,
             binding=AnswerBinding(
-                "persona.custom_notes"
+                "persona.temperament.notes"
             ),
         )
 
@@ -350,7 +350,7 @@ def test_question_examples_are_normalized():
         prompt="What makes them distinctive?",
         kind=QuestionKind.LONG_TEXT,
         binding=AnswerBinding(
-            "persona.custom_notes"
+            "persona.temperament.notes"
         ),
         help_text=(
             "Use this for personality details "
@@ -384,7 +384,7 @@ def test_question_examples_reject_blank_entries():
             prompt="What makes them distinctive?",
             kind=QuestionKind.LONG_TEXT,
             binding=AnswerBinding(
-                "persona.custom_notes"
+                "persona.temperament.notes"
             ),
             examples=(
                 "A real example.",
@@ -401,7 +401,7 @@ def test_question_guidance_fields_are_normalized():
         prompt="What makes them distinctive?",
         kind=QuestionKind.LONG_TEXT,
         binding=AnswerBinding(
-            "persona.custom_notes"
+            "persona.temperament.notes"
         ),
         help_text=(
             "  Think about the things you would "
