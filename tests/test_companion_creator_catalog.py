@@ -5,6 +5,7 @@ from app.creator.catalog import (
     OWN_LIFE_QUESTIONS,
     PERSONALITY_QUESTIONS,
     RELATIONSHIP_QUESTIONS,
+    STARTING_CONTEXT_QUESTIONS,
     VOICE_PRESENTATION_QUESTIONS,
 )
 from app.creator.questions import (
@@ -294,7 +295,7 @@ def test_personality_freeform_does_not_bind_to_context_or_memory():
         )
 
 
-def test_catalog_currently_contains_first_six_sections():
+def test_catalog_contains_all_questionnaire_sections():
     assert {
         item.stage_id
         for item in DEFAULT_CREATOR_QUESTIONNAIRE.questions
@@ -305,6 +306,7 @@ def test_catalog_currently_contains_first_six_sections():
         "relationship",
         "own_life",
         "voice_presentation",
+        "starting_context",
     }
 
 
@@ -318,6 +320,7 @@ def test_default_catalog_is_accepted_by_questionnaire_model():
             + RELATIONSHIP_QUESTIONS
             + OWN_LIFE_QUESTIONS
             + VOICE_PRESENTATION_QUESTIONS
+            + STARTING_CONTEXT_QUESTIONS
         )
     )
 
@@ -1292,4 +1295,222 @@ def test_voice_presentation_does_not_bind_to_persona_or_memory():
 
         assert "memory" not in (
             item.binding.path
+        )
+
+
+def test_starting_context_question_order_is_domain_explicit():
+    assert [
+        item.id
+        for item in STARTING_CONTEXT_QUESTIONS
+    ] == [
+        "starting_relationship",
+        "starting_relationship_other",
+        "initial_user_facts",
+        "initial_companion_facts",
+        "shared_history",
+        "ongoing_shared_context",
+        "additional_user_context",
+    ]
+
+
+def test_starting_context_uses_only_context_bindings():
+    for item in STARTING_CONTEXT_QUESTIONS:
+        assert (
+            item.binding.path.startswith(
+                "context."
+            )
+        )
+
+
+def test_starting_context_has_explicit_fact_domains():
+    binding_paths = {
+        item.binding.path
+        for item in STARTING_CONTEXT_QUESTIONS
+    }
+
+    assert {
+        "context.relationship_state",
+        "context.user_facts",
+        "context.companion_facts",
+        "context.shared_history",
+        "context.shared_context",
+    } <= binding_paths
+
+
+def test_relationship_state_is_required_but_history_is_optional():
+    relationship = question(
+        "starting_relationship"
+    )
+
+    history = question(
+        "shared_history"
+    )
+
+    assert relationship.required
+    assert not history.required
+
+
+def test_shared_history_is_hidden_for_first_meeting():
+    item = question(
+        "shared_history"
+    )
+
+    assert item.condition is not None
+
+    assert (
+        item.condition.question_id
+        == "starting_relationship"
+    )
+
+    assert (
+        item.condition.operator
+        is ConditionOperator.NOT_EQUALS
+    )
+
+    assert (
+        item.condition.value
+        == "first_meeting"
+    )
+
+
+def test_ongoing_context_is_hidden_for_first_meeting():
+    item = question(
+        "ongoing_shared_context"
+    )
+
+    assert item.condition is not None
+
+    assert (
+        item.condition.question_id
+        == "starting_relationship"
+    )
+
+    assert (
+        item.condition.operator
+        is ConditionOperator.NOT_EQUALS
+    )
+
+    assert (
+        item.condition.value
+        == "first_meeting"
+    )
+
+
+def test_companion_canon_is_optional_and_explicit():
+    item = question(
+        "initial_companion_facts"
+    )
+
+    assert not item.required
+
+    assert (
+        item.binding.path
+        == "context.companion_facts"
+    )
+
+    assert (
+        "companion canon"
+        in item.guidance_note
+    )
+
+
+def test_user_context_is_not_persona_configuration():
+    for question_id in (
+        "initial_user_facts",
+        "additional_user_context",
+    ):
+        item = question(
+            question_id
+        )
+
+        assert (
+            item.binding.path
+            == "context.user_facts"
+        )
+
+        assert not (
+            item.binding.path.startswith(
+                "persona."
+            )
+        )
+
+
+def test_starting_context_does_not_require_invented_history():
+    for question_id in (
+        "initial_user_facts",
+        "initial_companion_facts",
+        "shared_history",
+        "ongoing_shared_context",
+        "additional_user_context",
+    ):
+        assert not question(
+            question_id
+        ).required
+
+
+def test_first_meeting_session_hides_shared_history_fields():
+    from app.creator.session import CreationSession
+
+    session = CreationSession(
+        DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    session.go_to_question(
+        "starting_relationship"
+    )
+
+    session.answer_question(
+        "starting_relationship",
+        "first_meeting",
+    )
+
+    visible_ids = {
+        item.id
+        for item in session.visible_questions()
+    }
+
+    assert "shared_history" not in visible_ids
+    assert "ongoing_shared_context" not in visible_ids
+
+    assert "initial_user_facts" in visible_ids
+    assert "initial_companion_facts" in visible_ids
+
+
+def test_existing_relationship_session_reveals_shared_context():
+    from app.creator.session import CreationSession
+
+    session = CreationSession(
+        DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    session.go_to_question(
+        "starting_relationship"
+    )
+
+    session.answer_question(
+        "starting_relationship",
+        "familiar",
+    )
+
+    visible_ids = {
+        item.id
+        for item in session.visible_questions()
+    }
+
+    assert "shared_history" in visible_ids
+    assert "ongoing_shared_context" in visible_ids
+
+
+def test_starting_context_preserves_persona_memory_boundary():
+    for item in STARTING_CONTEXT_QUESTIONS:
+        assert not (
+            item.binding.path.startswith(
+                "persona."
+            )
+        )
+
+        assert not (
+            item.binding.path.startswith(
+                "presentation."
+            )
         )
