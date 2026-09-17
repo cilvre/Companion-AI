@@ -539,8 +539,39 @@ def build_synthesis_prompt(
             "request must be a PersonaSynthesisRequest"
         )
 
+    raw_payload = request.to_payload()
+
+    inner_life_payload = raw_payload[
+        "inner_life"
+    ]
+
+    inner_life_has_content = any(
+        inner_life_payload.values()
+    )
+
+    if inner_life_has_content:
+        inner_life_instruction = (
+            "- The inner_life domain contains "
+            "user-authored content. Return inner_life "
+            "as a JSON string synthesized only from "
+            "those inner_life fields. Do not add "
+            "values, motivations, interests, "
+            "preferences, quirks, beliefs, or internal "
+            "drives that are not represented there."
+        )
+    else:
+        inner_life_instruction = (
+            "- The inner_life domain contains no "
+            "user-authored content. Return exactly "
+            "\"inner_life\": null. Do not infer or "
+            "invent inner-life content from identity, "
+            "temperament, conversation style, "
+            "relationship style, custom notes, or "
+            "presentation."
+        )
+
     payload = json.dumps(
-        request.to_payload(),
+        raw_payload,
         ensure_ascii=False,
         indent=2,
         sort_keys=True,
@@ -557,21 +588,26 @@ Rules:
 - Do not infer factual history from personality traits, interests, values, relationship style, or presentation preferences.
 - Treat 1-to-5 numeric dimensions as degree, not quality. Translate them into natural behavioral language. Never mention scores or numeric values in the result.
 - Describe tendencies rather than rigid behaviors. Avoid turning every trait into something the companion must perform in every response.
+- Treat the structured input domains as source boundaries.
+- Use temperament to synthesize personality, conversation to synthesize conversational style, relationship to synthesize relationship style, inner_life to synthesize inner life, and presentation to synthesize voice and presentation.
+- Identity may summarize the identity summary and the overall authored design, but it must not create new factual claims.
+- Do not fill a missing or empty domain by borrowing, extrapolating, or inventing content from another domain.
 - Keep conversational style distinct from personality and relationship style.
 - Keep relationship style distinct from evidence that any relationship event actually happened.
 - Keep voice and presentation descriptions separate from personality claims.
+{inner_life_instruction}
 - Do not mention AI models, speech systems, configuration fields, questionnaire mechanics, or implementation details.
 - Do not create memory sections, factuality rules, runtime instructions, or template markers.
 - Avoid repetitive generic language. Prefer concrete behavioral descriptions grounded in the supplied structure.
 - Do not add qualities merely because they would make the companion seem nicer, healthier, wiser, or more useful.
 - Return JSON only. Do not use Markdown or code fences.
-- Return exactly these six string fields and no others:
-  identity
-  personality
-  conversation
-  relationship
-  inner_life
-  presentation
+- Return exactly these six fields and no others:
+  identity: string
+  personality: string
+  conversation: string
+  relationship: string
+  inner_life: string or null according to the inner-life rule above
+  presentation: string
 
 Structured companion configuration:
 {payload}

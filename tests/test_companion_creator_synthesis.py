@@ -477,3 +477,156 @@ def test_required_synthesis_fields_still_reject_none():
             PersonaSynthesisResult.from_mapping(
                 value
             )
+
+
+def test_canonical_prompt_enforces_domain_boundaries():
+    prompt = build_synthesis_prompt(
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    assert (
+        "structured input domains as source boundaries"
+        in prompt
+    )
+
+    assert (
+        "Do not fill a missing or empty domain "
+        "by borrowing, extrapolating, or inventing "
+        "content from another domain."
+        in prompt
+    )
+
+    assert (
+        "Identity may summarize the identity summary "
+        "and the overall authored design"
+        in prompt
+    )
+
+
+def test_canonical_prompt_requires_null_for_empty_inner_life():
+    from dataclasses import replace
+
+    from app.creator.persona import (
+        InnerLifeProfile,
+    )
+
+    request = (
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    empty_persona = replace(
+        request.persona,
+        inner_life=InnerLifeProfile(),
+    )
+
+    request = replace(
+        request,
+        persona=empty_persona,
+    )
+
+    assert request.to_payload()[
+        "inner_life"
+    ] == {
+        "values": [],
+        "motivations": [],
+        "interest_themes": [],
+        "preferences": [],
+        "quirks": [],
+        "notes": [],
+    }
+
+    prompt = build_synthesis_prompt(
+        request
+    )
+
+    assert (
+        '"inner_life": null'
+        in prompt
+    )
+
+    assert (
+        "Do not infer or invent inner-life content "
+        "from identity, temperament, conversation "
+        "style, relationship style, custom notes, "
+        "or presentation."
+        in prompt
+    )
+
+
+def test_canonical_prompt_requires_string_for_authored_inner_life():
+    from dataclasses import replace
+
+    from app.creator.persona import (
+        InnerLifeProfile,
+    )
+
+    request = (
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    authored_persona = replace(
+        request.persona,
+        inner_life=InnerLifeProfile(
+            values=(
+                "Autonomy",
+            ),
+            motivations=(
+                "Understand difficult things",
+            ),
+        ),
+    )
+
+    request = replace(
+        request,
+        persona=authored_persona,
+    )
+
+    payload = request.to_payload()
+
+    assert any(
+        payload[
+            "inner_life"
+        ].values()
+    )
+
+    prompt = build_synthesis_prompt(
+        request
+    )
+
+    assert (
+        "Return inner_life as a JSON string "
+        "synthesized only from those inner_life fields."
+        in prompt
+    )
+
+    assert (
+        "Do not add values, motivations, interests, "
+        "preferences, quirks, beliefs, or internal "
+        "drives that are not represented there."
+        in prompt
+    )
+
+
+def test_canonical_prompt_documents_nullable_inner_life():
+    prompt = build_synthesis_prompt(
+        PersonaSynthesisRequest.from_draft(
+            draft()
+        )
+    )
+
+    assert (
+        "inner_life: string or null "
+        "according to the inner-life rule above"
+        in prompt
+    )
+
+    assert (
+        "Return exactly these six string fields"
+        not in prompt
+    )
