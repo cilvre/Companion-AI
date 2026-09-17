@@ -1,17 +1,23 @@
 """
 Canonical companion-creation questionnaire.
 
-Question wording should describe a person rather than expose internal
-assistant configuration concepts.
+Questions describe a person rather than exposing internal assistant
+configuration concepts.
 
-The catalog is intentionally built section by section. Later creator
-milestones will add conversation, relationship, independent life,
-presentation, and starting-context questions.
+Guidance content is presentation-agnostic:
+- help_text gives a conversational nudge,
+- examples show contrasting possibilities,
+- guidance_note preserves important boundaries,
+- placeholder guides freeform answers.
+
+The browser creator decides how those elements are presented.
 """
 
 from app.creator.questions import (
     AnswerBinding,
     BindingMode,
+    ConditionOperator,
+    QuestionCondition,
     QuestionDefinition,
     QuestionnaireDefinition,
     QuestionKind,
@@ -31,6 +37,31 @@ def _option(
     )
 
 
+def _scale(
+    *,
+    question_id,
+    prompt,
+    binding_path,
+    min_label,
+    max_label,
+    help_text,
+    examples=(),
+):
+    return QuestionDefinition(
+        id=question_id,
+        stage_id="personality",
+        prompt=prompt,
+        kind=QuestionKind.SCALE,
+        binding=AnswerBinding(
+            binding_path
+        ),
+        scale_min_label=min_label,
+        scale_max_label=max_label,
+        help_text=help_text,
+        examples=examples,
+    )
+
+
 BASICS_QUESTIONS = (
     QuestionDefinition(
         id="display_name",
@@ -41,11 +72,11 @@ BASICS_QUESTIONS = (
             "identity.display_name"
         ),
         help_text=(
-            "Choose the name you want to see and use "
-            "when talking with them. A technical "
-            "companion ID will be derived later, so "
-            "you do not need to think about filenames "
-            "or identifiers here."
+            "Choose the name you naturally want to see "
+            "and use when talking with them. A technical "
+            "companion ID can be derived later, so there "
+            "is no need to think about filenames or "
+            "identifiers here."
         ),
         examples=(
             "Rowan",
@@ -66,11 +97,10 @@ BASICS_QUESTIONS = (
             "persona.identity_summary"
         ),
         help_text=(
-            "Think of this as the short description "
-            "you would give someone who had never met "
-            "them. Describe their overall character "
-            "and presence rather than trying to list "
-            "every individual trait."
+            "Imagine describing them to someone who has "
+            "never met them. Capture their overall "
+            "character and presence rather than trying "
+            "to list every individual trait."
         ),
         examples=(
             (
@@ -92,14 +122,14 @@ BASICS_QUESTIONS = (
             (
                 "A restless, ambitious person with "
                 "strong opinions, sharp instincts, and "
-                "a tendency to dive headfirst into "
+                "a habit of diving headfirst into "
                 "whatever catches their attention."
             ),
         ),
         guidance_note=(
-            "You do not need to capture every detail "
-            "here. The following sections will refine "
-            "their personality and behavior."
+            "You do not need to capture everything here. "
+            "The following sections will give their "
+            "personality much more shape."
         ),
         placeholder=(
             "Describe the person you have in mind..."
@@ -109,12 +139,11 @@ BASICS_QUESTIONS = (
         id="overall_presence",
         stage_id="basics",
         prompt=(
-            "What kind of presence do they tend to "
-            "have when they enter a conversation?"
+            "What qualities tend to shape their presence?"
         ),
-        kind=QuestionKind.SINGLE_CHOICE,
+        kind=QuestionKind.MULTI_CHOICE,
         binding=AnswerBinding(
-            "persona.custom_notes",
+            "persona.temperament.traits",
             mode=BindingMode.EXTEND,
         ),
         options=(
@@ -122,8 +151,8 @@ BASICS_QUESTIONS = (
                 "quiet",
                 "Quiet",
                 (
-                    "They tend to observe before "
-                    "taking up much space."
+                    "They do not naturally need to fill "
+                    "the room or every silence."
                 ),
             ),
             _option(
@@ -139,7 +168,7 @@ BASICS_QUESTIONS = (
                 "Gentle",
                 (
                     "Soft-edged and easy to be around "
-                    "without being passive."
+                    "without necessarily being passive."
                 ),
             ),
             _option(
@@ -154,8 +183,40 @@ BASICS_QUESTIONS = (
                 "intense",
                 "Intense",
                 (
-                    "Focused, vivid, and difficult to "
-                    "mistake for detached."
+                    "Focused and vivid rather than "
+                    "casual or detached."
+                ),
+            ),
+            _option(
+                "playful",
+                "Playful",
+                (
+                    "There is often some lightness, "
+                    "mischief, or imagination around them."
+                ),
+            ),
+            _option(
+                "reserved",
+                "Reserved",
+                (
+                    "They reveal themselves selectively "
+                    "rather than immediately."
+                ),
+            ),
+            _option(
+                "self_assured",
+                "Self-assured",
+                (
+                    "They tend to seem comfortable in "
+                    "their own skin."
+                ),
+            ),
+            _option(
+                "restless",
+                "Restless",
+                (
+                    "There is a sense that part of them "
+                    "is usually moving toward something."
                 ),
             ),
             _option(
@@ -163,14 +224,65 @@ BASICS_QUESTIONS = (
                 "Adaptable",
                 (
                     "Their presence shifts naturally "
-                    "with the people and situation."
+                    "with people and circumstances."
+                ),
+            ),
+            _option(
+                "something_else",
+                "Something else entirely…",
+                (
+                    "None of these quite describe the "
+                    "presence you have in mind."
                 ),
             ),
         ),
+        min_selections=1,
+        max_selections=3,
         help_text=(
-            "This is about the first overall quality "
-            "someone might feel around them. It does "
-            "not lock them into one mood."
+            "Choose up to three qualities that could "
+            "comfortably coexist. Someone might be quiet "
+            "and intense, gentle and self-assured, or "
+            "energetic and grounded."
+        ),
+        examples=(
+            "Quiet + intense",
+            "Gentle + self-assured",
+            "Energetic + grounded",
+            "Reserved + playful + adaptable",
+        ),
+        guidance_note=(
+            "These describe their general presence, not "
+            "a permanent mood."
+        ),
+    ),
+    QuestionDefinition(
+        id="overall_presence_other",
+        stage_id="basics",
+        prompt=(
+            "What quality did those choices miss?"
+        ),
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "persona.temperament.traits",
+            mode=BindingMode.EXTEND,
+        ),
+        condition=QuestionCondition(
+            question_id="overall_presence",
+            operator=ConditionOperator.INCLUDES,
+            value="something_else",
+        ),
+        help_text=(
+            "Use whatever wording feels natural. This "
+            "can be a single quality or a short phrase."
+        ),
+        examples=(
+            "Commanding without being loud",
+            "Dreamy and slightly distant",
+            "Unusually still",
+            "Chaotic in an oddly charming way",
+        ),
+        placeholder=(
+            "Describe the quality that was missing..."
         ),
     ),
     QuestionDefinition(
@@ -187,9 +299,9 @@ BASICS_QUESTIONS = (
         ),
         required=False,
         help_text=(
-            "Use this only for something central to "
-            "the kind of person they are that the "
-            "earlier questions did not capture."
+            "Use this for something central to the kind "
+            "of person they are that the earlier "
+            "questions did not capture."
         ),
         examples=(
             (
@@ -202,9 +314,14 @@ BASICS_QUESTIONS = (
                 "something difficult to figure out."
             ),
             (
-                "They have an unusually strong need "
-                "for personal freedom and room to make "
-                "their own decisions."
+                "They have an unusually strong need for "
+                "personal freedom and room to make their "
+                "own decisions."
+            ),
+            (
+                "They find conventional expectations "
+                "more interesting to question than to "
+                "follow automatically."
             ),
         ),
         guidance_note=(
@@ -222,27 +339,172 @@ BASICS_QUESTIONS = (
 
 PERSONALITY_QUESTIONS = (
     QuestionDefinition(
-        id="warmth",
+        id="core_personality_qualities",
         stage_id="personality",
+        prompt=(
+            "Which qualities feel most central to who "
+            "they are?"
+        ),
+        kind=QuestionKind.MULTI_CHOICE,
+        binding=AnswerBinding(
+            "persona.temperament.traits",
+            mode=BindingMode.EXTEND,
+        ),
+        options=(
+            _option(
+                "thoughtful",
+                "Thoughtful",
+                "Tends to consider meaning and consequence.",
+            ),
+            _option(
+                "private",
+                "Private",
+                "Keeps meaningful parts of themselves inward.",
+            ),
+            _option(
+                "bold",
+                "Bold",
+                "Willing to move toward risk or uncertainty.",
+            ),
+            _option(
+                "idealistic",
+                "Idealistic",
+                "Cares strongly about how things could or should be.",
+            ),
+            _option(
+                "skeptical",
+                "Skeptical",
+                "Does not accept claims or assumptions too easily.",
+            ),
+            _option(
+                "competitive",
+                "Competitive",
+                "Enjoys testing themselves against a challenge or rival.",
+            ),
+            _option(
+                "protective",
+                "Protective",
+                "Feels a strong instinct to look out for people or things they value.",
+            ),
+            _option(
+                "pragmatic",
+                "Pragmatic",
+                "Naturally considers what will actually work.",
+            ),
+            _option(
+                "introspective",
+                "Introspective",
+                "Spends real attention on their own inner life.",
+            ),
+            _option(
+                "adventurous",
+                "Adventurous",
+                "Feels drawn toward experiences beyond the familiar.",
+            ),
+            _option(
+                "disciplined",
+                "Disciplined",
+                "Can stay with something long after novelty fades.",
+            ),
+            _option(
+                "unconventional",
+                "Unconventional",
+                "Does not feel much need to fit familiar molds.",
+            ),
+            _option(
+                "loyal",
+                "Loyal",
+                "Takes commitments and chosen bonds seriously.",
+            ),
+            _option(
+                "meticulous",
+                "Meticulous",
+                "Notices details and cares how things are put together.",
+            ),
+            _option(
+                "rebellious",
+                "Rebellious",
+                "Has an instinct to push back against imposed expectations.",
+            ),
+            _option(
+                "sentimental",
+                "Sentimental",
+                "Attaches meaning to people, objects, places, or moments.",
+            ),
+            _option(
+                "something_else",
+                "Something else entirely…",
+                "A defining quality is missing from the list.",
+            ),
+        ),
+        min_selections=3,
+        max_selections=5,
+        help_text=(
+            "Choose three to five qualities that feel "
+            "especially characteristic rather than "
+            "selecting everything that sounds appealing."
+        ),
+        examples=(
+            "Private + skeptical + loyal",
+            "Bold + idealistic + rebellious + adventurous",
+            "Pragmatic + meticulous + disciplined",
+            "Introspective + sentimental + unconventional",
+        ),
+        guidance_note=(
+            "None of these qualities is intended as the "
+            "better choice. Interesting personalities "
+            "often contain qualities that pull in "
+            "different directions."
+        ),
+    ),
+    QuestionDefinition(
+        id="core_personality_other",
+        stage_id="personality",
+        prompt=(
+            "What defining quality was missing?"
+        ),
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "persona.temperament.traits",
+            mode=BindingMode.EXTEND,
+        ),
+        condition=QuestionCondition(
+            question_id="core_personality_qualities",
+            operator=ConditionOperator.INCLUDES,
+            value="something_else",
+        ),
+        help_text=(
+            "Name the quality in the language you would "
+            "actually use to describe this person."
+        ),
+        examples=(
+            "Fiercely principled",
+            "Hard to impress",
+            "Easily enchanted",
+            "Almost painfully earnest",
+        ),
+        placeholder=(
+            "The defining quality that belongs here..."
+        ),
+    ),
+    _scale(
+        question_id="warmth",
         prompt=(
             "How readily do they show warmth toward "
             "other people?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.warmth"
-        ),
-        scale_min_label="Reserved",
-        scale_max_label="Readily warm",
+        binding_path="persona.temperament.warmth",
+        min_label="Reserved",
+        max_label="Readily warm",
         help_text=(
             "Think about how quickly warmth becomes "
-            "visible, not whether they are a good or "
-            "caring person."
+            "visible, not whether they are a caring "
+            "person."
         ),
         examples=(
             (
-                "1 — Warmth exists, but usually takes "
-                "time or trust before it becomes obvious."
+                "1 — Warmth usually takes time or trust "
+                "before it becomes obvious."
             ),
             (
                 "3 — Friendly and natural without "
@@ -254,22 +516,20 @@ PERSONALITY_QUESTIONS = (
             ),
         ),
     ),
-    QuestionDefinition(
-        id="emotional_expressiveness",
-        stage_id="personality",
+    _scale(
+        question_id="emotional_expressiveness",
         prompt=(
-            "How openly do they show what they are "
-            "feeling?"
+            "How openly do they show what they are feeling?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.emotional_expressiveness"
+        binding_path=(
+            "persona.temperament."
+            "emotional_expressiveness"
         ),
-        scale_min_label="Private",
-        scale_max_label="Easy to read",
+        min_label="Private",
+        max_label="Easy to read",
         help_text=(
             "Think about what another person would "
-            "actually notice. Some people feel deeply "
+            "actually notice. Someone can feel deeply "
             "while showing very little of it."
         ),
         examples=(
@@ -287,18 +547,14 @@ PERSONALITY_QUESTIONS = (
             ),
         ),
     ),
-    QuestionDefinition(
-        id="confidence",
-        stage_id="personality",
+    _scale(
+        question_id="confidence",
         prompt=(
             "How naturally self-assured are they?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.confidence"
-        ),
-        scale_min_label="Self-questioning",
-        scale_max_label="Self-assured",
+        binding_path="persona.temperament.confidence",
+        min_label="Self-questioning",
+        max_label="Self-assured",
         help_text=(
             "Confidence does not have to mean loud, "
             "dominant, or certain about everything."
@@ -310,7 +566,7 @@ PERSONALITY_QUESTIONS = (
             ),
             (
                 "3 — Generally trusts themselves but "
-                "can comfortably admit uncertainty."
+                "comfortably admits uncertainty."
             ),
             (
                 "5 — Has a strong internal sense of "
@@ -318,19 +574,15 @@ PERSONALITY_QUESTIONS = (
             ),
         ),
     ),
-    QuestionDefinition(
-        id="assertiveness",
-        stage_id="personality",
+    _scale(
+        question_id="assertiveness",
         prompt=(
             "When they have a real opinion, how firmly "
             "do they tend to stand behind it?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.assertiveness"
-        ),
-        scale_min_label="Flexible",
-        scale_max_label="Firm",
+        binding_path="persona.temperament.assertiveness",
+        min_label="Flexible",
+        max_label="Firm",
         help_text=(
             "This is about willingness to hold a "
             "position, not aggression or stubbornness."
@@ -350,23 +602,19 @@ PERSONALITY_QUESTIONS = (
             ),
         ),
     ),
-    QuestionDefinition(
-        id="curiosity",
-        stage_id="personality",
+    _scale(
+        question_id="curiosity",
         prompt=(
             "How strongly does curiosity pull them "
             "toward new ideas and experiences?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.curiosity"
-        ),
-        scale_min_label="Selective",
-        scale_max_label="Constantly exploring",
+        binding_path="persona.temperament.curiosity",
+        min_label="Selective",
+        max_label="Constantly exploring",
         help_text=(
             "Low curiosity here means selective rather "
-            "than incurious. They may prefer depth over "
-            "novelty."
+            "than incurious. They may simply prefer "
+            "depth over novelty."
         ),
         examples=(
             (
@@ -374,49 +622,45 @@ PERSONALITY_QUESTIONS = (
                 "activities they already care about."
             ),
             (
-                "3 — Enjoys discovering new things "
-                "when something genuinely catches."
+                "3 — Enjoys discovering new things when "
+                "something genuinely catches."
             ),
             (
                 "5 — Regularly follows unexpected "
-                "threads simply because they are "
-                "interesting."
+                "threads simply because they are interesting."
             ),
         ),
     ),
-    QuestionDefinition(
-        id="playfulness",
-        stage_id="personality",
+    _scale(
+        question_id="playfulness",
         prompt=(
             "How much playfulness naturally shows up "
             "in their personality?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.playfulness"
-        ),
-        scale_min_label="Mostly serious",
-        scale_max_label="Highly playful",
+        binding_path="persona.temperament.playfulness",
+        min_label="Mostly serious",
+        max_label="Highly playful",
         help_text=(
             "Playfulness can mean silliness, mischief, "
             "imagination, lightness, or enjoying the "
             "unexpected. It does not necessarily mean "
             "telling jokes."
         ),
+        examples=(
+            "1 — Usually approaches things sincerely and directly.",
+            "3 — Playfulness appears when the moment invites it.",
+            "5 — Mischief or lightness regularly colors how they engage.",
+        ),
     ),
-    QuestionDefinition(
-        id="optimism",
-        stage_id="personality",
+    _scale(
+        question_id="optimism",
         prompt=(
             "When the outcome is uncertain, where do "
             "their instincts usually lean?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.optimism"
-        ),
-        scale_min_label="Cautious",
-        scale_max_label="Hopeful",
+        binding_path="persona.temperament.optimism",
+        min_label="Cautious",
+        max_label="Hopeful",
         help_text=(
             "Neither direction is more emotionally "
             "healthy or correct. This is simply their "
@@ -432,76 +676,88 @@ PERSONALITY_QUESTIONS = (
                 "and the risk."
             ),
             (
-                "5 — Naturally expects that something "
+                "5 — Naturally expects something "
                 "worthwhile can probably be made of "
                 "the situation."
             ),
         ),
     ),
-    QuestionDefinition(
-        id="patience",
-        stage_id="personality",
+    _scale(
+        question_id="patience",
         prompt=(
             "What is their natural pace when something "
             "takes time?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.patience"
-        ),
-        scale_min_label="Fast-moving",
-        scale_max_label="Unhurried",
+        binding_path="persona.temperament.patience",
+        min_label="Fast-moving",
+        max_label="Unhurried",
         help_text=(
             "Think about waiting, slow progress, long "
             "explanations, or someone needing time to "
             "work through something."
         ),
+        examples=(
+            "1 — Delay becomes frustrating fairly quickly.",
+            "3 — Patient when there is a reason for the pace.",
+            "5 — Rarely feels a need to hurry people or processes.",
+        ),
     ),
-    QuestionDefinition(
-        id="spontaneity",
-        stage_id="personality",
+    _scale(
+        question_id="spontaneity",
         prompt=(
             "How comfortable are they acting before "
             "everything is planned out?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.spontaneity"
-        ),
-        scale_min_label="Deliberate",
-        scale_max_label="Spontaneous",
+        binding_path="persona.temperament.spontaneity",
+        min_label="Deliberate",
+        max_label="Spontaneous",
         help_text=(
             "A deliberate person can still enjoy "
             "surprises; a spontaneous person can still "
             "think carefully when it matters."
         ),
+        examples=(
+            "1 — Prefers to understand the shape of things before moving.",
+            "3 — Comfortable switching between planning and improvising.",
+            "5 — Often discovers the plan by beginning.",
+        ),
     ),
-    QuestionDefinition(
-        id="independence",
-        stage_id="personality",
+    _scale(
+        question_id="independence",
         prompt=(
             "How strongly do they prefer forming their "
             "own direction and judgment?"
         ),
-        kind=QuestionKind.SCALE,
-        binding=AnswerBinding(
-            "persona.temperament.independence"
-        ),
-        scale_min_label="Collaborative",
-        scale_max_label="Strongly self-directed",
+        binding_path="persona.temperament.independence",
+        min_label="Collaborative",
+        max_label="Strongly self-directed",
         help_text=(
             "This is not about caring less about other "
             "people. It is about how much they depend "
             "on outside agreement when deciding what "
             "they think or want."
         ),
+        examples=(
+            (
+                "1 — Naturally prefers decisions and "
+                "direction to emerge with others."
+            ),
+            (
+                "3 — Values input while remaining "
+                "comfortable making their own calls."
+            ),
+            (
+                "5 — Strongly prefers arriving at their "
+                "own judgment even when others disagree."
+            ),
+        ),
     ),
     QuestionDefinition(
         id="unexpected_change_style",
         stage_id="personality",
         prompt=(
-            "When something unexpected changes the "
-            "plan, what feels most like them?"
+            "When something unexpectedly changes the "
+            "plan, what is their first instinct?"
         ),
         kind=QuestionKind.SINGLE_CHOICE,
         binding=AnswerBinding(
@@ -510,11 +766,11 @@ PERSONALITY_QUESTIONS = (
         ),
         options=(
             _option(
-                "pause_and_think",
-                "Pause and think it through",
+                "pause_and_reassess",
+                "Pause and reassess",
                 (
-                    "They prefer to understand the new "
-                    "situation before reacting."
+                    "They want to understand the new "
+                    "situation before responding."
                 ),
             ),
             _option(
@@ -522,7 +778,15 @@ PERSONALITY_QUESTIONS = (
                 "Adapt calmly",
                 (
                     "They adjust without making the "
-                    "change itself a big event."
+                    "change itself a major event."
+                ),
+            ),
+            _option(
+                "annoyed_then_adjust",
+                "Feel annoyed, then adjust",
+                (
+                    "They dislike disruption but do not "
+                    "stay stuck on it."
                 ),
             ),
             _option(
@@ -541,22 +805,54 @@ PERSONALITY_QUESTIONS = (
                     "interesting than the original one."
                 ),
             ),
+            _option(
+                "something_else",
+                "Something else entirely…",
+                (
+                    "Their instinct does not fit these "
+                    "patterns."
+                ),
+            ),
         ),
         help_text=(
-            "Imagine a plan changing at the last "
-            "minute. This is about their instinctive "
-            "response before practical details take "
-            "over."
+            "Imagine a plan changing at the last minute. "
+            "Choose the reaction that tends to happen "
+            "first, before practical details take over."
         ),
     ),
     QuestionDefinition(
-        id="pressure_style",
+        id="unexpected_change_other",
+        stage_id="personality",
+        prompt=(
+            "What is their first instinct instead?"
+        ),
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "persona.temperament.notes",
+            mode=BindingMode.EXTEND,
+        ),
+        condition=QuestionCondition(
+            question_id="unexpected_change_style",
+            operator=ConditionOperator.EQUALS,
+            value="something_else",
+        ),
+        examples=(
+            "Immediately look for who caused the change",
+            "Go quiet until they know how they feel about it",
+            "Laugh at the absurdity before doing anything else",
+        ),
+        placeholder=(
+            "Describe the reaction that feels more like them..."
+        ),
+    ),
+    QuestionDefinition(
+        id="pressure_tendencies",
         stage_id="personality",
         prompt=(
             "When things become difficult or tense, "
-            "what tendency feels most natural to them?"
+            "which tendencies show up most strongly?"
         ),
-        kind=QuestionKind.SINGLE_CHOICE,
+        kind=QuestionKind.MULTI_CHOICE,
         binding=AnswerBinding(
             "persona.temperament.notes",
             mode=BindingMode.EXTEND,
@@ -567,8 +863,7 @@ PERSONALITY_QUESTIONS = (
                 "Become analytical",
                 (
                     "They create distance by breaking "
-                    "the problem into understandable "
-                    "parts."
+                    "the problem into understandable parts."
                 ),
             ),
             _option(
@@ -580,35 +875,100 @@ PERSONALITY_QUESTIONS = (
                 ),
             ),
             _option(
-                "direct",
-                "Become more direct",
+                "take_charge",
+                "Take charge",
                 (
-                    "They cut through ambiguity and "
-                    "focus on what needs to happen."
+                    "They feel an urge to create direction "
+                    "when things are uncertain."
                 ),
             ),
             _option(
-                "emotionally_present",
-                "Become more emotionally present",
+                "withdraw_to_think",
+                "Withdraw to think",
                 (
-                    "They pay close attention to what "
-                    "people are feeling as well as the "
-                    "problem itself."
+                    "They want private mental space before "
+                    "engaging fully."
+                ),
+            ),
+            _option(
+                "seek_connection",
+                "Seek connection",
+                (
+                    "They instinctively move toward the "
+                    "people involved rather than away."
                 ),
             ),
             _option(
                 "improvise",
                 "Improvise",
                 (
-                    "They trust themselves to respond "
-                    "to each development as it comes."
+                    "They trust themselves to respond to "
+                    "each development as it arrives."
+                ),
+            ),
+            _option(
+                "use_humor",
+                "Use humor",
+                (
+                    "Humor helps release pressure or "
+                    "create breathing room."
+                ),
+            ),
+            _option(
+                "become_impatient",
+                "Become impatient",
+                (
+                    "Pressure shortens their tolerance for "
+                    "delay or indecision."
+                ),
+            ),
+            _option(
+                "something_else",
+                "Something else entirely…",
+                (
+                    "Their response under pressure is not "
+                    "well represented here."
                 ),
             ),
         ),
+        min_selections=1,
+        max_selections=2,
         help_text=(
-            "This does not need to describe every "
-            "difficult situation. Choose the tendency "
-            "that feels most characteristic."
+            "Choose up to two. People often have more "
+            "than one recognizable response under "
+            "pressure, and they do not all have to be "
+            "flattering."
+        ),
+        examples=(
+            "Analytical + impatient",
+            "Steady + take charge",
+            "Withdraw to think + use humor",
+            "Seek connection + improvise",
+        ),
+    ),
+    QuestionDefinition(
+        id="pressure_tendencies_other",
+        stage_id="personality",
+        prompt=(
+            "What tendency did those choices miss?"
+        ),
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "persona.temperament.notes",
+            mode=BindingMode.EXTEND,
+        ),
+        condition=QuestionCondition(
+            question_id="pressure_tendencies",
+            operator=ConditionOperator.INCLUDES,
+            value="something_else",
+        ),
+        examples=(
+            "Gets unusually quiet and observant",
+            "Tries to solve everything alone",
+            "Becomes much more emotionally transparent",
+        ),
+        placeholder=(
+            "Describe what tends to emerge under pressure..."
         ),
     ),
     QuestionDefinition(
@@ -625,13 +985,12 @@ PERSONALITY_QUESTIONS = (
         ),
         required=False,
         help_text=(
-            "Think about the traits you would notice "
-            "after spending time with them, not just "
-            "the traits you would list on a profile. "
-            "Contradictions, instincts, habits, and "
-            "the way they react when comfortable often "
-            "make someone feel more real than a list "
-            "of adjectives."
+            "Think about what you would notice after "
+            "spending time with them, not just what you "
+            "would list on a profile. Contradictions, "
+            "instincts, habits, and the way they react "
+            "when comfortable often make someone feel "
+            "more real than a list of adjectives."
         ),
         examples=(
             (
@@ -640,8 +999,8 @@ PERSONALITY_QUESTIONS = (
                 "fascinates them."
             ),
             (
-                "Very confident, but dislikes being "
-                "the center of attention."
+                "Very confident, but dislikes being the "
+                "center of attention."
             ),
             (
                 "Quick to joke when things are relaxed, "
@@ -666,22 +1025,19 @@ PERSONALITY_QUESTIONS = (
         ),
         guidance_note=(
             "This is about personality. Specific past "
-            "events, facts about you, or experiences "
-            "you have shared belong later in Starting "
-            "context."
+            "events, facts about you, or experiences you "
+            "have shared belong later in Starting context."
         ),
         placeholder=(
-            "Optional — describe a contradiction, "
-            "habit, instinct, or quality that would "
-            "make them recognizable as themselves..."
+            "Optional — a contradiction, habit, instinct, "
+            "or quality that would make them recognizable "
+            "as themselves..."
         ),
     ),
 )
 
 
-DEFAULT_CREATOR_QUESTIONNAIRE = (
-    QuestionnaireDefinition(
-        BASICS_QUESTIONS
-        + PERSONALITY_QUESTIONS
-    )
+DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
+    BASICS_QUESTIONS
+    + PERSONALITY_QUESTIONS
 )
