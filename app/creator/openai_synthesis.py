@@ -10,8 +10,11 @@ import requests
 from app.creator.synthesis import (
     PersonaSynthesisRequest,
     PersonaSynthesisResult,
+    SectionSynthesisRequest,
+    SectionSynthesisResult,
     SynthesisReadiness,
     SynthesisReadinessFailureKind,
+    build_section_synthesis_prompt,
     build_synthesis_prompt,
 )
 
@@ -615,9 +618,30 @@ class OpenAICompatibleSynthesisBackend:
         self,
         request,
     ):
-        prompt = build_synthesis_prompt(
-            request
-        )
+        if isinstance(
+            request,
+            PersonaSynthesisRequest,
+        ):
+            prompt = build_synthesis_prompt(
+                request
+            )
+
+        elif isinstance(
+            request,
+            SectionSynthesisRequest,
+        ):
+            prompt = (
+                build_section_synthesis_prompt(
+                    request
+                )
+            )
+
+        else:
+            raise TypeError(
+                "request must be a "
+                "PersonaSynthesisRequest or "
+                "SectionSynthesisRequest"
+            )
 
         payload = {
             "model": self.model,
@@ -732,18 +756,17 @@ class OpenAICompatibleSynthesisBackend:
             )
         )
 
-    def synthesize(
+    def _generate_content(
         self,
         request,
     ):
-        if not isinstance(
-            request,
-            PersonaSynthesisRequest,
-        ):
-            raise TypeError(
-                "request must be a "
-                "PersonaSynthesisRequest"
-            )
+        """
+        Execute one strict OpenAI-compatible synthesis generation.
+
+        Request-specific prompt construction happens in _request_payload().
+        This method owns only shared transport, endpoint-response validation,
+        metadata recording, and extraction of exact assistant content.
+        """
 
         # Metadata belongs to one exact generation attempt.
         # A failure before response metadata is available must
@@ -869,9 +892,61 @@ class OpenAICompatibleSynthesisBackend:
         # Deliberately strict: do not strip markdown fences,
         # recover reasoning text, or extract a JSON-looking
         # substring. Invalid model output must fail closed.
+        return content
+
+    def synthesize(
+        self,
+        request,
+    ):
+        if not isinstance(
+            request,
+            PersonaSynthesisRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "PersonaSynthesisRequest"
+            )
+
+        content = self._generate_content(
+            request
+        )
+
         try:
             return PersonaSynthesisResult.from_json(
                 content
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SynthesisContractError(
+                str(
+                    exc
+                ),
+                raw_content=content,
+            ) from exc
+
+    def synthesize_section(
+        self,
+        request,
+    ):
+        if not isinstance(
+            request,
+            SectionSynthesisRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "SectionSynthesisRequest"
+            )
+
+        content = self._generate_content(
+            request
+        )
+
+        try:
+            return SectionSynthesisResult.from_json(
+                request,
+                content,
             )
         except (
             TypeError,
