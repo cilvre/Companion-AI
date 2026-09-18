@@ -22,6 +22,14 @@ const synthesisAlertRoot = document.querySelector(
   "#creator-synthesis-alert"
 );
 
+const stopForNowButton = document.querySelector(
+  "#creator-stop-button"
+);
+
+const stopForNowNote = document.querySelector(
+  "#creator-stop-note"
+);
+
 
 const synthesisOutputLabels = {
   identity: "Identity",
@@ -1279,6 +1287,42 @@ async function continueSection() {
 }
 
 
+function updateStopForNow(
+  creator
+) {
+  const durablySaved = (
+    creator.draft
+    && creator.draft.saved === true
+  );
+
+  stopForNowButton.disabled = (
+    !durablySaved
+  );
+
+  if (durablySaved) {
+    stopForNowNote.textContent = (
+      "Your progress is saved automatically."
+    );
+  } else {
+    stopForNowNote.textContent = (
+      "Stay on this page until your progress "
+      + "can be saved."
+    );
+  }
+}
+
+
+function stopForNow() {
+  if (stopForNowButton.disabled) {
+    return;
+  }
+
+  window.location.assign(
+    "/"
+  );
+}
+
+
 function renderCreatorState(
   creator,
   {
@@ -1288,6 +1332,10 @@ function renderCreatorState(
   if (!preserveError) {
     clearCreatorError();
   }
+
+  updateStopForNow(
+    creator
+  );
 
   if (
     creator.draft
@@ -1465,6 +1513,12 @@ async function loadCreatorState(
     );
   }
 }
+
+
+stopForNowButton.addEventListener(
+  "click",
+  stopForNow
+);
 
 
 loadCreatorState();

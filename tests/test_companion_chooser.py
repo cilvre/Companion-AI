@@ -3955,3 +3955,68 @@ def test_creator_javascript_can_regenerate_stale_synthesis(
         "/api/creator/retry"
         in javascript
     )
+
+
+def test_creator_page_has_stop_for_now_action(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "Stop for now" in html
+    assert 'id="creator-stop-button"' in html
+    assert "Your progress is saved automatically." in html
+    assert "Back to companions" not in html
+
+
+def test_creator_stop_for_now_requires_durable_save(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "creator.draft.saved === true"
+        in javascript
+    )
+
+    assert (
+        "stopForNowButton.disabled"
+        in javascript
+    )
+
+    assert (
+        'window.location.assign('
+        in javascript
+    )
+
+    assert (
+        '"Stay on this page until your progress "'
+        in javascript
+    )
