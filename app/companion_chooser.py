@@ -6,7 +6,7 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from threading import Event, RLock
+from threading import Event, RLock, Thread
 from urllib.parse import parse_qs, urlparse
 
 from app.companion import CompanionProfile
@@ -22,6 +22,10 @@ from app.creator.section_revision import (
 )
 from app.creator.section_synthesis import (
     SectionSynthesisState,
+    complete_section_synthesis_task,
+    execute_section_synthesis_task,
+    fail_section_synthesis_task,
+    plan_confirmed_section,
 )
 from app.creator.synthesis import (
     SectionSynthesisBackend,
@@ -250,6 +254,7 @@ class CompanionCreatorWebState:
         self._session = None
         self._revisions = {}
         self._synthesis_state = None
+        self._session_token = None
 
     def require_synthesis_readiness(
         self,
@@ -316,11 +321,16 @@ class CompanionCreatorWebState:
             SectionSynthesisState.empty()
         )
 
+        session_token = object()
+
         with self._lock:
             self._session = session
             self._revisions = {}
             self._synthesis_state = (
                 synthesis_state
+            )
+            self._session_token = (
+                session_token
             )
 
         return session
@@ -447,14 +457,127 @@ class CompanionCreatorWebState:
                 question_id
             )
 
+    def _run_synthesis_task(
+        self,
+        task,
+        session_token,
+    ):
+        """
+        Execute one model request without holding creator mutable-state locks.
+
+        Settlement is accepted only while this is still the same creation
+        session and the generation attempt remains current.
+        """
+
+        with self._lock:
+            if (
+                session_token
+                is not self._session_token
+            ):
+                return
+
+            backend = self._synthesis_backend
+
+        try:
+            result = (
+                execute_section_synthesis_task(
+                    backend,
+                    task,
+                )
+            )
+        except Exception as exc:
+            with self._lock:
+                if (
+                    session_token
+                    is not self._session_token
+                    or self._session is None
+                    or self._synthesis_state
+                    is None
+                ):
+                    return
+
+                try:
+                    next_state = (
+                        fail_section_synthesis_task(
+                            self._session
+                            .questionnaire,
+                            self._revisions,
+                            self._synthesis_state,
+                            task,
+                            exc,
+                        )
+                    )
+                except ValueError:
+                    # The task became obsolete while its model request
+                    # was in flight. Fail closed and leave newer state
+                    # authoritative.
+                    return
+
+                self._synthesis_state = (
+                    next_state
+                )
+
+            return
+
+        with self._lock:
+            if (
+                session_token
+                is not self._session_token
+                or self._session is None
+                or self._synthesis_state
+                is None
+            ):
+                return
+
+            try:
+                next_state = (
+                    complete_section_synthesis_task(
+                        self._session
+                        .questionnaire,
+                        self._revisions,
+                        self._synthesis_state,
+                        task,
+                        result,
+                    )
+                )
+            except ValueError:
+                # A later revision or retry superseded this result.
+                return
+
+            self._synthesis_state = (
+                next_state
+            )
+
+    def _launch_synthesis_tasks(
+        self,
+        tasks,
+        session_token,
+    ):
+        for task in tasks:
+            worker = Thread(
+                target=self._run_synthesis_task,
+                args=(
+                    task,
+                    session_token,
+                ),
+                name=(
+                    "creator-synthesis-"
+                    f"{task.output.value}"
+                ),
+                daemon=True,
+            )
+
+            worker.start()
+
     def confirm_current_section(
         self,
     ):
         """
-        Confirm the complete current questionnaire section and advance.
+        Confirm the current section, plan its isolated synthesis, and advance.
 
-        This checkpoint owns revision confirmation only. It deliberately
-        does not plan, execute, or mutate synthesis generation state.
+        Model requests run after the mutable checkpoint is committed and after
+        the creator lock is released, so questionnaire navigation never waits
+        for synthesis network latency.
         """
 
         with self._lock:
@@ -462,6 +585,12 @@ class CompanionCreatorWebState:
                 raise RuntimeError(
                     "Companion creator has not "
                     "been started"
+                )
+
+            if self._synthesis_state is None:
+                raise RuntimeError(
+                    "Companion creator synthesis "
+                    "state is unavailable"
                 )
 
             stage_id = (
@@ -550,6 +679,21 @@ class CompanionCreatorWebState:
                 )
             )
 
+            next_revisions = dict(
+                self._revisions
+            )
+
+            next_revisions[
+                stage_id
+            ] = revision
+
+            plan = plan_confirmed_section(
+                self._session.questionnaire,
+                revision,
+                next_revisions,
+                self._synthesis_state,
+            )
+
             # Review & continue advances the whole completed section,
             # regardless of which question was most recently visited.
             visible = (
@@ -566,11 +710,25 @@ class CompanionCreatorWebState:
 
             self._session.next()
 
-            self._revisions[
-                stage_id
-            ] = revision
+            self._revisions = (
+                next_revisions
+            )
 
-            return revision
+            self._synthesis_state = (
+                plan.state
+            )
+
+            tasks = plan.tasks
+            session_token = (
+                self._session_token
+            )
+
+        self._launch_synthesis_tasks(
+            tasks,
+            session_token,
+        )
+
+        return revision
 
     def serialized_state(
         self,
@@ -624,6 +782,28 @@ class CompanionCreatorWebState:
                     snapshot
                     .completed_stage_ids
                 ),
+                "synthesis": {
+                    generation.output.value: {
+                        "status": (
+                            generation
+                            .status
+                            .value
+                        ),
+                        "attempt_number": (
+                            generation
+                            .attempt_number
+                        ),
+                        "error_message": (
+                            generation
+                            .error_message
+                        ),
+                    }
+                    for generation
+                    in (
+                        self._synthesis_state
+                        .generations
+                    )
+                },
             }
 
     def revisions(

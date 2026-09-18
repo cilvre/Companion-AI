@@ -1,7 +1,7 @@
 import ast
 import json
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from urllib.error import HTTPError
 from urllib.request import (
     Request,
@@ -19,6 +19,7 @@ from app.creator.section_synthesis import (
     SectionSynthesisState,
 )
 from app.creator.synthesis import (
+    SectionSynthesisResult,
     SynthesisReadiness,
     SynthesisReadinessFailureKind,
 )
@@ -32,9 +33,19 @@ class FakeCreatorSynthesisBackend:
         self,
         *,
         ready=True,
+        synthesis_gate=None,
+        synthesis_error=None,
     ):
         self.ready = ready
         self.readiness_calls = 0
+        self.synthesis_gate = (
+            synthesis_gate
+        )
+        self.synthesis_error = (
+            synthesis_error
+        )
+        self.synthesis_started = Event()
+        self.synthesis_calls = []
 
     def check_readiness(
         self,
@@ -67,9 +78,31 @@ class FakeCreatorSynthesisBackend:
         self,
         request,
     ):
-        raise AssertionError(
-            "Section synthesis must not run "
-            "during readiness tests"
+        self.synthesis_calls.append(
+            request.output
+        )
+
+        self.synthesis_started.set()
+
+        if self.synthesis_gate is not None:
+            if not self.synthesis_gate.wait(
+                timeout=2
+            ):
+                raise RuntimeError(
+                    "test synthesis gate timed out"
+                )
+
+        if self.synthesis_error is not None:
+            raise RuntimeError(
+                self.synthesis_error
+            )
+
+        return SectionSynthesisResult(
+            output=request.output,
+            text=(
+                "Generated "
+                f"{request.output.value} section."
+            ),
         )
 
 
@@ -1079,11 +1112,6 @@ def test_creator_continue_confirms_revision_and_advances(
         .creator_state()
     )
 
-    synthesis_state_before = (
-        creator_state
-        .synthesis_state()
-    )
-
     resolve_current_creator_section(
         chooser_server
     )
@@ -1126,12 +1154,33 @@ def test_creator_continue_confirms_revision_and_advances(
         == "Rowan Vale"
     )
 
-    # Checkpointing alone never touches generated-artifact state.
-    assert (
+    identity = (
         creator_state
         .synthesis_state()
-        is synthesis_state_before
+        .generation(
+            "identity"
+        )
     )
+
+    assert identity.attempt_number == 1
+
+    assert (
+        identity.status.value
+        in {
+            "synthesizing",
+            "ready",
+        }
+    )
+
+    assert payload[
+        "creator"
+    ][
+        "synthesis"
+    ][
+        "identity"
+    ][
+        "attempt_number"
+    ] == 1
 
 
 def test_creator_reconfirm_unchanged_section_preserves_revision(
@@ -1676,3 +1725,241 @@ def test_chooser_javascript_checks_model_before_actions(
     assert "updateChooserButtons" in javascript
     assert "initializeModelStatus" in javascript
 
+
+def test_creator_continue_returns_while_synthesis_is_running(
+    tmp_path,
+):
+    gate = Event()
+
+    backend = FakeCreatorSynthesisBackend(
+        synthesis_gate=gate
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        post_json(
+            server,
+            "/api/creator/start",
+            {},
+        )
+
+        resolve_current_creator_section(
+            server
+        )
+
+        payload = post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        assert backend.synthesis_started.wait(
+            timeout=1
+        )
+
+        assert payload[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "personality"
+
+        assert payload[
+            "creator"
+        ][
+            "synthesis"
+        ][
+            "identity"
+        ][
+            "status"
+        ] == "synthesizing"
+
+        gate.set()
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        for _ in range(100):
+            generation = (
+                creator_state
+                .synthesis_state()
+                .generation(
+                    "identity"
+                )
+            )
+
+            if generation.status.value == "ready":
+                break
+
+            Event().wait(
+                0.01
+            )
+        else:
+            raise AssertionError(
+                "identity synthesis did not finish"
+            )
+
+        assert generation.text == (
+            "Generated identity section."
+        )
+    finally:
+        gate.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_failed_section_synthesis_does_not_reverse_navigation(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend(
+        synthesis_error="model generation failed"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        post_json(
+            server,
+            "/api/creator/start",
+            {},
+        )
+
+        resolve_current_creator_section(
+            server
+        )
+
+        payload = post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        assert payload[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "personality"
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        for _ in range(100):
+            generation = (
+                creator_state
+                .synthesis_state()
+                .generation(
+                    "identity"
+                )
+            )
+
+            if generation.status.value == "failed":
+                break
+
+            Event().wait(
+                0.01
+            )
+        else:
+            raise AssertionError(
+                "identity synthesis failure "
+                "was not recorded"
+            )
+
+        assert generation.error_message == (
+            "model generation failed"
+        )
+
+        current = (
+            creator_state
+            .serialized_state()
+        )
+
+        assert current[
+            "stage"
+        ][
+            "id"
+        ] == "personality"
+
+        assert current[
+            "synthesis"
+        ][
+            "identity"
+        ] == {
+            "status": "failed",
+            "attempt_number": 1,
+            "error_message": (
+                "model generation failed"
+            ),
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
