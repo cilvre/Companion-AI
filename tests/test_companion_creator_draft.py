@@ -1,211 +1,808 @@
+import json
+from datetime import (
+    datetime,
+    timezone,
+)
+from uuid import uuid4
+
 import pytest
 
-from app.creator.draft import (
-    CompanionCreationDraft,
-    PresentationBlueprint,
-    StartingContextBlueprint,
+from app.creator.catalog import (
+    DEFAULT_CREATOR_QUESTIONNAIRE,
 )
-from app.creator.persona import (
-    PersonaBlueprint,
-    PersonaLevel,
+from app.creator.creator_draft import (
+    CREATOR_DRAFT_SCHEMA_VERSION,
+    CreatorDraft,
+    CreatorDraftSessionState,
+)
+from app.creator.flow import (
+    DEFAULT_CREATION_STAGES,
+    QUESTIONNAIRE_STAGE_IDS,
+)
+from app.creator.output_provenance import (
+    derive_output_provenance,
+)
+from app.creator.questions import (
+    QuestionKind,
+)
+from app.creator.section_generation import (
+    SectionGeneration,
+    SectionGenerationStatus,
+)
+from app.creator.section_ownership import (
+    SYNTHESIS_INPUT_PATHS,
+    SynthesisOutput,
+    binding_owner,
+)
+from app.creator.section_revision import (
+    SectionInputSnapshot,
+    SectionRevision,
+)
+from app.creator.section_synthesis import (
+    SectionSynthesisState,
+)
+from app.creator.session import (
+    CreationSession,
+)
+from app.creator.synthesis import (
+    PersonaSynthesisResult,
 )
 
 
-def presentation():
-    return PresentationBlueprint(
-        vocal_presentation="feminine",
-        voice_qualities=(
-            "Warm",
-            "Grounded",
-        ),
-        vocal_energy=PersonaLevel.BALANCED,
-        speaking_pace="measured",
-    )
+def sample_answer(
+    question,
+):
+    if question.kind is QuestionKind.SCALE:
+        return 3
 
-
-def context():
-    return StartingContextBlueprint(
-        relationship_state="first_meeting",
-    )
-
-
-def persona():
-    return PersonaBlueprint(
-        identity_summary=(
-            "A thoughtful and independent person."
-        ),
-    )
-
-
-def test_presentation_normalizes_vocal_description():
-    value = PresentationBlueprint(
-        vocal_presentation="  feminine  ",
-        voice_qualities=(
-            " Warm ",
-            "Grounded",
-            "Warm",
-        ),
-        vocal_energy=3,
-        speaking_pace="  measured ",
-        accent_notes="  natural   English ",
-        notes=(
-            " Gets quieter when serious. ",
-        ),
-    )
-
-    assert value.vocal_presentation == "feminine"
-
-    assert value.voice_qualities == (
-        "Warm",
-        "Grounded",
-    )
-
-    assert (
-        value.vocal_energy
-        is PersonaLevel.BALANCED
-    )
-
-    assert value.speaking_pace == "measured"
-
-    assert (
-        value.accent_notes
-        == "natural English"
-    )
-
-    assert value.notes == (
-        "Gets quieter when serious.",
-    )
-
-
-def test_presentation_does_not_require_concrete_tts_voice():
-    value = presentation()
-
-    assert value.voice_provider is None
-    assert value.voice_name is None
-
-
-def test_presentation_can_receive_voice_selection_later():
-    value = PresentationBlueprint(
-        vocal_presentation="feminine",
-        voice_qualities=(
-            "Warm",
-            "Textured",
-        ),
-        vocal_energy=4,
-        speaking_pace="adaptive",
-        voice_provider="alltalk",
-        voice_name="voice.wav",
-    )
-
-    assert value.voice_provider == "alltalk"
-    assert value.voice_name == "voice.wav"
-
-
-def test_presentation_requires_voice_qualities():
-    with pytest.raises(
-        ValueError,
-        match="at least one",
+    if (
+        question.kind
+        is QuestionKind.SINGLE_CHOICE
     ):
-        PresentationBlueprint(
-            vocal_presentation="androgynous",
-            voice_qualities=(),
-            vocal_energy=3,
-            speaking_pace="natural",
+        return question.options[
+            0
+        ].value
+
+    if (
+        question.kind
+        is QuestionKind.MULTI_CHOICE
+    ):
+        count = max(
+            1,
+            question.min_selections
+            or 1,
+        )
+
+        return tuple(
+            option.value
+            for option
+            in question.options[
+                :count
+            ]
+        )
+
+    if (
+        question.id
+        == "display_name"
+    ):
+        return "Rowan Vale"
+
+    if (
+        question.kind
+        is QuestionKind.SHORT_TEXT
+    ):
+        return (
+            f"Sample answer for "
+            f"{question.id}"
+        )
+
+    if (
+        question.kind
+        is QuestionKind.LONG_TEXT
+    ):
+        return (
+            f"Sample notes for "
+            f"{question.id}."
+        )
+
+    raise AssertionError(
+        f"Unhandled question kind: "
+        f"{question.kind}"
+    )
+
+
+def resolve_stage(
+    session,
+    stage_id,
+):
+    while True:
+        answers = session.answers
+
+        skipped = set(
+            session.skipped_question_ids
+        )
+
+        unresolved = [
+            question
+            for question
+            in session.visible_questions(
+                stage_id
+            )
+            if (
+                question.id
+                not in answers
+                and question.id
+                not in skipped
+            )
+        ]
+
+        if not unresolved:
+            return
+
+        question = unresolved[
+            0
+        ]
+
+        session.answer_question(
+            question.id,
+            sample_answer(
+                question
+            ),
         )
 
 
-def test_starting_context_keeps_fact_domains_separate():
-    value = StartingContextBlueprint(
-        relationship_state="familiar",
-        user_facts=(
-            "The user works nights.",
+def capture_revision(
+    session,
+    stage_id,
+):
+    questions = (
+        session.questionnaire
+        .questions_for_stage(
+            stage_id
+        )
+    )
+
+    snapshot = (
+        SectionInputSnapshot
+        .capture(
+            stage_id,
+            {
+                question.id: (
+                    session.answers[
+                        question.id
+                    ]
+                )
+                for question
+                in questions
+                if question.id
+                in session.answers
+            },
+            skipped_question_ids=tuple(
+                question.id
+                for question
+                in questions
+                if question.id
+                in (
+                    session
+                    .skipped_question_ids
+                )
+            ),
+        )
+    )
+
+    return SectionRevision(
+        number=1,
+        snapshot=snapshot,
+    )
+
+
+def complete_questionnaire_revisions():
+    session = CreationSession(
+        DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    revisions = {}
+
+    for stage in DEFAULT_CREATION_STAGES:
+        if (
+            stage.id
+            not in QUESTIONNAIRE_STAGE_IDS
+        ):
+            continue
+
+        resolve_stage(
+            session,
+            stage.id,
+        )
+
+        revisions[
+            stage.id
+        ] = capture_revision(
+            session,
+            stage.id,
+        )
+
+    return session, revisions
+
+
+def provenance_for(
+    output,
+    revisions,
+):
+    required_stages = {
+        binding_owner(
+            path
+        )
+        for path
+        in SYNTHESIS_INPUT_PATHS[
+            output
+        ]
+    }
+
+    return derive_output_provenance(
+        DEFAULT_CREATOR_QUESTIONNAIRE,
+        output,
+        {
+            stage_id: revisions[
+                stage_id
+            ]
+            for stage_id
+            in required_stages
+        },
+    )
+
+
+def ready_synthesis_state(
+    revisions,
+):
+    generations = []
+
+    for output in SynthesisOutput:
+        provenance = provenance_for(
+            output,
+            revisions,
+        )
+
+        generations.append(
+            SectionGeneration(
+                output=output,
+                status=(
+                    SectionGenerationStatus
+                    .READY
+                ),
+                attempt_number=1,
+                provenance=provenance,
+                text=(
+                    f"Generated "
+                    f"{output.value} section."
+                ),
+            )
+        )
+
+    return SectionSynthesisState(
+        tuple(
+            generations
+        )
+    )
+
+
+def test_creator_draft_round_trips_through_json():
+    session = CreationSession(
+        DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    session.answer_question(
+        "display_name",
+        "Rowan Vale",
+    )
+
+    draft = CreatorDraft.capture(
+        draft_id=str(
+            uuid4()
         ),
-        companion_facts=(
-            "They grew up near the coast.",
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
         ),
-        shared_history=(
-            "They met while discussing books.",
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            5,
+            tzinfo=timezone.utc,
         ),
-        shared_context=(
-            "They are reading the same novel.",
+        session=session,
+        revisions={},
+        synthesis_state=(
+            SectionSynthesisState
+            .empty()
         ),
     )
 
-    assert value.user_facts == (
-        "The user works nights.",
+    encoded = json.dumps(
+        draft.to_mapping()
     )
 
-    assert value.companion_facts == (
-        "They grew up near the coast.",
+    restored = (
+        CreatorDraft.from_mapping(
+            json.loads(
+                encoded
+            )
+        )
     )
 
-    assert value.shared_history == (
-        "They met while discussing books.",
+    assert restored == draft
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
     )
 
-    assert value.shared_context == (
-        "They are reading the same novel.",
+    assert (
+        restored.display_name
+        == "Rowan Vale"
     )
 
 
-def test_starting_context_requires_relationship_state():
+def test_creator_draft_round_trips_revisions_and_provenance():
+    session, revisions = (
+        complete_questionnaire_revisions()
+    )
+
+    synthesis_state = (
+        ready_synthesis_state(
+            revisions
+        )
+    )
+
+    state = CreatorDraftSessionState(
+        current_stage_id="persona_synthesis",
+        current_question_id=None,
+        answers=tuple(
+            session.answers.items()
+        ),
+        skipped_question_ids=(
+            session.skipped_question_ids
+        ),
+        completed_stage_ids=tuple(
+            stage.id
+            for stage
+            in DEFAULT_CREATION_STAGES
+            if (
+                stage.id
+                in QUESTIONNAIRE_STAGE_IDS
+            )
+        ),
+        overall_floor=0.83,
+    )
+
+    draft = CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            15,
+            tzinfo=timezone.utc,
+        ),
+        display_name="Rowan Vale",
+        session=state,
+        revisions=tuple(
+            revisions.values()
+        ),
+        synthesis_state=(
+            synthesis_state
+        ),
+    )
+
+    restored = (
+        CreatorDraft.from_mapping(
+            json.loads(
+                json.dumps(
+                    draft.to_mapping()
+                )
+            )
+        )
+    )
+
+    assert restored == draft
+
+    assert (
+        restored
+        .synthesis_state
+        .generation(
+            "personality"
+        )
+        .provenance
+        is not None
+    )
+
+
+def test_creator_draft_converts_inflight_generation_to_stale():
+    _session, revisions = (
+        complete_questionnaire_revisions()
+    )
+
+    provenance = provenance_for(
+        SynthesisOutput.IDENTITY,
+        revisions,
+    )
+
+    generations = []
+
+    for output in SynthesisOutput:
+        if (
+            output
+            is SynthesisOutput.IDENTITY
+        ):
+            generation = SectionGeneration(
+                output=output,
+                status=(
+                    SectionGenerationStatus
+                    .SYNTHESIZING
+                ),
+                attempt_number=2,
+                provenance=provenance,
+            )
+        else:
+            generation = (
+                SectionGeneration.absent(
+                    output
+                )
+            )
+
+        generations.append(
+            generation
+        )
+
+    state = CreatorDraftSessionState(
+        current_stage_id="personality",
+        current_question_id=None,
+        answers=(
+            (
+                "display_name",
+                "Rowan Vale",
+            ),
+        ),
+        overall_floor=0.2,
+    )
+
+    draft = CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            1,
+            tzinfo=timezone.utc,
+        ),
+        display_name="Rowan Vale",
+        session=state,
+        revisions=(),
+        synthesis_state=(
+            SectionSynthesisState(
+                tuple(
+                    generations
+                )
+            )
+        ),
+    )
+
+    identity = (
+        draft
+        .synthesis_state
+        .generation(
+            "identity"
+        )
+    )
+
+    assert (
+        identity.status
+        is SectionGenerationStatus.STALE
+    )
+
+    assert identity.attempt_number == 2
+    assert identity.provenance == provenance
+
+    assert (
+        draft
+        .to_mapping()[
+            "synthesis"
+        ][
+            "identity"
+        ][
+            "status"
+        ]
+        == "stale"
+    )
+
+
+def test_creator_draft_round_trips_edited_review():
+    session, revisions = (
+        complete_questionnaire_revisions()
+    )
+
+    synthesis_state = (
+        ready_synthesis_state(
+            revisions
+        )
+    )
+
+    generated = {
+        generation.output.value: (
+            generation.text
+        )
+        for generation
+        in synthesis_state.generations
+    }
+
+    generated[
+        "identity"
+    ] = (
+        "Human-edited identity section."
+    )
+
+    review_synthesis = (
+        PersonaSynthesisResult
+        .from_mapping(
+            generated
+        )
+    )
+
+    state = CreatorDraftSessionState(
+        current_stage_id="review",
+        current_question_id=None,
+        answers=tuple(
+            session.answers.items()
+        ),
+        skipped_question_ids=(
+            session.skipped_question_ids
+        ),
+        completed_stage_ids=tuple(
+            stage.id
+            for stage
+            in DEFAULT_CREATION_STAGES
+            if (
+                stage.id
+                != "review"
+                and stage.id
+                != "creation"
+            )
+        ),
+        overall_floor=0.98,
+    )
+
+    draft = CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            30,
+            tzinfo=timezone.utc,
+        ),
+        display_name="Rowan Vale",
+        session=state,
+        revisions=tuple(
+            revisions.values()
+        ),
+        synthesis_state=(
+            synthesis_state
+        ),
+        review_synthesis=(
+            review_synthesis
+        ),
+        review_synthesis_edited=True,
+    )
+
+    restored = (
+        CreatorDraft.from_mapping(
+            json.loads(
+                json.dumps(
+                    draft.to_mapping()
+                )
+            )
+        )
+    )
+
+    assert restored == draft
+
+    assert (
+        restored
+        .review_synthesis
+        .identity
+        == (
+            "Human-edited identity section."
+        )
+    )
+
+    assert (
+        restored.review_synthesis_edited
+        is True
+    )
+
+
+def test_creator_draft_rejects_unknown_top_level_field():
+    session = CreatorDraftSessionState(
+        current_stage_id="basics",
+        current_question_id=None,
+        answers=(),
+    )
+
+    draft = CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        display_name=None,
+        session=session,
+        revisions=(),
+        synthesis_state=(
+            SectionSynthesisState
+            .empty()
+        ),
+    )
+
+    payload = draft.to_mapping()
+
+    payload[
+        "unexpected"
+    ] = True
+
     with pytest.raises(
         ValueError,
-        match="relationship_state is required",
+        match="unknown field",
     ):
-        StartingContextBlueprint(
-            relationship_state="   ",
+        CreatorDraft.from_mapping(
+            payload
         )
 
 
-def test_starting_context_deduplicates_without_reordering():
-    value = StartingContextBlueprint(
-        relationship_state="close",
-        user_facts=(
-            "Works nights.",
-            "Likes direct answers.",
-            "Works nights.",
+def test_creator_draft_rejects_unsupported_schema_version():
+    session = CreatorDraftSessionState(
+        current_stage_id="basics",
+        current_question_id=None,
+        answers=(),
+    )
+
+    draft = CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            16,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        display_name=None,
+        session=session,
+        revisions=(),
+        synthesis_state=(
+            SectionSynthesisState
+            .empty()
         ),
     )
 
-    assert value.user_facts == (
-        "Works nights.",
-        "Likes direct answers.",
-    )
+    payload = draft.to_mapping()
 
+    payload[
+        "schema_version"
+    ] = 999
 
-def test_creation_draft_combines_structured_domains():
-    value = CompanionCreationDraft(
-        display_name="  Rowan Vale ",
-        persona=persona(),
-        presentation=presentation(),
-        context=context(),
-    )
-
-    assert value.display_name == "Rowan Vale"
-    assert isinstance(
-        value.persona,
-        PersonaBlueprint,
-    )
-    assert isinstance(
-        value.presentation,
-        PresentationBlueprint,
-    )
-    assert isinstance(
-        value.context,
-        StartingContextBlueprint,
-    )
-    assert value.schema_version == 1
-
-
-def test_creation_draft_rejects_unstructured_persona():
     with pytest.raises(
-        TypeError,
-        match="PersonaBlueprint",
+        ValueError,
+        match="schema_version",
     ):
-        CompanionCreationDraft(
-            display_name="Rowan",
-            persona={},
-            presentation=presentation(),
-            context=context(),
+        CreatorDraft.from_mapping(
+            payload
+        )
+
+
+def test_creator_draft_rejects_display_name_drift():
+    with pytest.raises(
+        ValueError,
+        match="does not match",
+    ):
+        CreatorDraft(
+            draft_id=str(
+                uuid4()
+            ),
+            created_at=datetime(
+                2026,
+                9,
+                18,
+                16,
+                0,
+                tzinfo=timezone.utc,
+            ),
+            updated_at=datetime(
+                2026,
+                9,
+                18,
+                16,
+                0,
+                tzinfo=timezone.utc,
+            ),
+            display_name="Ember Vale",
+            session=(
+                CreatorDraftSessionState(
+                    current_stage_id="basics",
+                    current_question_id=None,
+                    answers=(
+                        (
+                            "display_name",
+                            "Rowan Vale",
+                        ),
+                    ),
+                )
+            ),
+            revisions=(),
+            synthesis_state=(
+                SectionSynthesisState
+                .empty()
+            ),
         )
