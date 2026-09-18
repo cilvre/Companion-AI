@@ -5502,3 +5502,145 @@ def test_browser_creator_concurrent_create_requests_persist_once(
         state.selected_companion()
         is None
     )
+
+
+
+def test_creator_javascript_returns_created_companion_to_chooser(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    start = javascript.index(
+        "async function "
+        "createCompanionFromReview"
+    )
+
+    end = javascript.index(
+        "async function loadCreatorVoices",
+        start,
+    )
+
+    creation_flow = javascript[
+        start:end
+    ]
+
+    assert (
+        '"/api/creator/create"'
+        in creation_flow
+    )
+
+    assert (
+        "window.location.assign("
+        in creation_flow
+    )
+
+    assert (
+        '"/"'
+        in creation_flow
+    )
+
+
+def test_created_browser_companion_can_be_selected_for_runtime_handoff(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    complete_browser_creator_with_voice(
+        chooser_server
+    )
+
+    created_payload = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert created_payload == {
+        "created": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+    }
+
+    state = (
+        chooser_server
+        .chooser_state
+    )
+
+    created = (
+        state
+        .created_companion()
+    )
+
+    assert created is not None
+
+    assert (
+        state.selected_companion()
+        is None
+    )
+
+    assert (
+        state.wait_for_selection(
+            timeout=0
+        )
+        is None
+    )
+
+    selected_payload = post_json(
+        chooser_server,
+        "/api/select",
+        {
+            "companion_id": (
+                created.id
+            ),
+        },
+    )
+
+    assert selected_payload == {
+        "selected": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+    }
+
+    selected = (
+        state
+        .selected_companion()
+    )
+
+    assert selected is created
+
+    handed_off = (
+        state
+        .wait_for_selection(
+            timeout=0
+        )
+    )
+
+    assert handed_off is created
+
+    assert (
+        handed_off.definition_dir
+        == created.definition_dir
+    )
+
+    assert (
+        handed_off.data_dir
+        == created.data_dir
+    )
