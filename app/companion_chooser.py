@@ -525,6 +525,37 @@ class CompanionCreatorWebState:
 
         self._review = review
 
+    def _serialize_review_locked(
+        self,
+    ):
+        status = self._review_status_locked()
+
+        payload = {
+            "status": status,
+        }
+
+        if self._review is None:
+            return payload
+
+        payload.update(
+            {
+                "display_name": (
+                    self._review.display_name
+                ),
+                "synthesis": (
+                    self._review
+                    .synthesis
+                    .to_mapping()
+                ),
+                "synthesis_edited": (
+                    self._review
+                    .synthesis_edited
+                ),
+            }
+        )
+
+        return payload
+
     def _run_synthesis_task(
         self,
         task,
@@ -919,11 +950,9 @@ class CompanionCreatorWebState:
                     snapshot
                     .completed_stage_ids
                 ),
-                "review": {
-                    "status": (
-                        self._review_status_locked()
-                    ),
-                },
+                "review": (
+                    self._serialize_review_locked()
+                ),
                 "synthesis": {
                     generation.output.value: {
                         "status": (
@@ -963,6 +992,53 @@ class CompanionCreatorWebState:
                     ),
                 },
             }
+
+    def update_review_synthesis(
+        self,
+        changes,
+    ):
+        """
+        Apply human edits to synthesized review prose.
+
+        Starting Context and other structured questionnaire data remain
+        authoritative in the review draft and cannot be edited here.
+        """
+
+        if not isinstance(
+            changes,
+            dict,
+        ):
+            raise TypeError(
+                "changes must be an object"
+            )
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            if (
+                self._review is None
+                or self._session.current_stage.id
+                != "review"
+            ):
+                raise RuntimeError(
+                    "Companion review is not ready"
+                )
+
+            if not changes:
+                return self._review
+
+            self._review = (
+                self._review
+                .with_synthesis_edits(
+                    **changes
+                )
+            )
+
+            return self._review
 
     def review(
         self,
@@ -1668,6 +1744,73 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_review(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        allowed = {
+            "changes",
+        }
+
+        unknown = set(payload) - allowed
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator review field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        if "changes" not in payload:
+            self._send_json_error(
+                "changes is required",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.update_review_synthesis(
+                payload["changes"]
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_continue(
         self,
     ):
@@ -1998,6 +2141,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/retry"
         ):
             self._handle_creator_retry()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/review"
+        ):
+            self._handle_creator_review()
             return
 
         if (

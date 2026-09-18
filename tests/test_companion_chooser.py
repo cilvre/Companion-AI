@@ -2507,9 +2507,9 @@ def test_browser_creator_builds_review_from_isolated_sections(
 
     assert state[
         "review"
-    ] == {
-        "status": "ready",
-    }
+    ][
+        "status"
+    ] == "ready"
 
     review = creator_state.review()
 
@@ -2664,3 +2664,267 @@ def test_browser_creator_waits_for_running_synthesis_before_review(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def complete_browser_creator_to_review(
+    server,
+):
+    post_json(
+        server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        server
+        .chooser_state
+        .creator_state()
+    )
+
+    while (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        in chooser.QUESTIONNAIRE_STAGE_IDS
+    ):
+        resolve_current_creator_section(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+    return (
+        creator_state,
+        wait_for_creator_review(
+            creator_state
+        ),
+    )
+
+
+def test_ready_creator_review_serializes_editable_synthesis(
+    chooser_server,
+):
+    creator_state, state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    assert state[
+        "review"
+    ][
+        "display_name"
+    ] == "Rowan Vale"
+
+    assert state[
+        "review"
+    ][
+        "synthesis"
+    ][
+        "identity"
+    ] == "Generated identity section."
+
+    assert state[
+        "review"
+    ][
+        "synthesis"
+    ][
+        "presentation"
+    ] == "Generated presentation section."
+
+    assert state[
+        "review"
+    ][
+        "synthesis_edited"
+    ] is False
+
+    assert creator_state.review() is not None
+
+
+def test_creator_review_endpoint_applies_partial_synthesis_edits(
+    chooser_server,
+):
+    creator_state, before = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    original_personality = before[
+        "review"
+    ][
+        "synthesis"
+    ][
+        "personality"
+    ]
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/review",
+        {
+            "changes": {
+                "identity": (
+                    "Rowan is calm, observant, "
+                    "and unmistakably herself."
+                ),
+            },
+        },
+    )
+
+    assert payload[
+        "creator"
+    ][
+        "review"
+    ][
+        "synthesis"
+    ][
+        "identity"
+    ] == (
+        "Rowan is calm, observant, "
+        "and unmistakably herself."
+    )
+
+    assert payload[
+        "creator"
+    ][
+        "review"
+    ][
+        "synthesis"
+    ][
+        "personality"
+    ] == original_personality
+
+    assert payload[
+        "creator"
+    ][
+        "review"
+    ][
+        "synthesis_edited"
+    ] is True
+
+    assert (
+        creator_state
+        .review()
+        .synthesis
+        .identity
+        == (
+            "Rowan is calm, observant, "
+            "and unmistakably herself."
+        )
+    )
+
+
+def test_creator_review_endpoint_allows_clearing_inner_life(
+    chooser_server,
+):
+    complete_browser_creator_to_review(
+        chooser_server
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/review",
+        {
+            "changes": {
+                "inner_life": None,
+            },
+        },
+    )
+
+    assert payload[
+        "creator"
+    ][
+        "review"
+    ][
+        "synthesis"
+    ][
+        "inner_life"
+    ] is None
+
+
+def test_creator_review_endpoint_rejects_unknown_synthesis_field(
+    chooser_server,
+):
+    complete_browser_creator_to_review(
+        chooser_server
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/review",
+            {
+                "changes": {
+                    "starting_context": (
+                        "must stay structured"
+                    ),
+                },
+            },
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+
+def test_creator_review_endpoint_requires_ready_review(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/review",
+            {
+                "changes": {
+                    "identity": "Too early",
+                },
+            },
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 409
+    finally:
+        error.close()
+
+
+def test_creator_javascript_renders_and_edits_final_review(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/review" in javascript
+    assert "renderFinalReview" in javascript
+    assert "saveReviewChanges" in javascript
+    assert "Save review changes" in javascript
+    assert "reviewFieldOrder" in javascript

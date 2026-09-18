@@ -1019,6 +1019,236 @@ function scheduleSynthesisPoll(
 }
 
 
+const reviewFieldLabels = {
+  identity: "Identity",
+  personality: "Personality",
+  conversation: "Conversation style",
+  relationship: "Relationship style",
+  inner_life: "Their own life",
+  presentation: "Voice and presentation",
+};
+
+const reviewFieldOrder = [
+  "identity",
+  "personality",
+  "conversation",
+  "relationship",
+  "inner_life",
+  "presentation",
+];
+
+
+async function saveReviewChanges(
+  form,
+  creator
+) {
+  try {
+    const changes = {};
+
+    for (
+      const field
+      of reviewFieldOrder
+    ) {
+      const input = form.elements[
+        field
+      ];
+
+      const original = (
+        creator.review.synthesis[
+          field
+        ]
+      );
+
+      let value = input.value;
+
+      if (
+        field === "inner_life"
+        && value.trim() === ""
+      ) {
+        value = null;
+      }
+
+      if (value !== original) {
+        changes[field] = value;
+      }
+    }
+
+    const updated = await creatorPost(
+      "/api/creator/review",
+      {
+        changes,
+      }
+    );
+
+    renderCreatorState(
+      updated
+    );
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not save review changes."
+    );
+  }
+}
+
+
+function renderFinalReview(
+  creator
+) {
+  const review = creator.review;
+
+  const introduction = document.createElement(
+    "div"
+  );
+
+  introduction.className = (
+    "creator-review-introduction"
+  );
+
+  const heading = document.createElement(
+    "h2"
+  );
+
+  heading.textContent = (
+    `Review ${review.display_name}`
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "These are the generated persona sections. "
+    + "Edit anything that does not feel right before "
+    + "moving on to voice selection."
+  );
+
+  introduction.append(
+    heading,
+    guidance
+  );
+
+  if (review.synthesis_edited) {
+    const edited = document.createElement(
+      "p"
+    );
+
+    edited.className = (
+      "creator-review-saved"
+    );
+
+    edited.textContent = (
+      "Manual review changes saved."
+    );
+
+    introduction.appendChild(
+      edited
+    );
+  }
+
+  questionsRoot.appendChild(
+    introduction
+  );
+
+  const form = document.createElement(
+    "form"
+  );
+
+  form.className = (
+    "creator-review-form"
+  );
+
+  for (
+    const field
+    of reviewFieldOrder
+  ) {
+    const section = document.createElement(
+      "section"
+    );
+
+    section.className = (
+      "settings-card creator-review-section"
+    );
+
+    const label = document.createElement(
+      "label"
+    );
+
+    label.htmlFor = (
+      `creator-review-${field}`
+    );
+
+    label.textContent = (
+      reviewFieldLabels[field]
+    );
+
+    const textarea = document.createElement(
+      "textarea"
+    );
+
+    textarea.id = (
+      `creator-review-${field}`
+    );
+
+    textarea.name = field;
+    textarea.rows = 7;
+    textarea.value = (
+      review.synthesis[field]
+      ?? ""
+    );
+
+    section.append(
+      label,
+      textarea
+    );
+
+    form.appendChild(
+      section
+    );
+  }
+
+  const actions = document.createElement(
+    "div"
+  );
+
+  actions.className = (
+    "creator-review-actions"
+  );
+
+  const save = document.createElement(
+    "button"
+  );
+
+  save.type = "submit";
+  save.className = "primary-button";
+  save.textContent = "Save review changes";
+
+  actions.appendChild(
+    save
+  );
+
+  form.appendChild(
+    actions
+  );
+
+  form.addEventListener(
+    "submit",
+    (event) => {
+      event.preventDefault();
+
+      saveReviewChanges(
+        form,
+        creator
+      );
+    }
+  );
+
+  questionsRoot.appendChild(
+    form
+  );
+}
+
+
 async function continueSection() {
   try {
     const creator = await creatorPost(
@@ -1062,11 +1292,26 @@ function renderCreatorState(
     creator.stage.title
   );
 
-  progressText.textContent = (
-    `${creator.section_progress.resolved_questions}`
-    + ` of ${creator.section_progress.visible_questions}`
-    + " questions resolved in this section."
-  );
+  if (
+    creator.stage.id === "review"
+    && creator.review.status === "ready"
+  ) {
+    progressText.textContent = (
+      "Review the generated persona before continuing."
+    );
+  } else if (
+    creator.stage.id === "persona_synthesis"
+  ) {
+    progressText.textContent = (
+      "Finishing the generated persona sections…"
+    );
+  } else {
+    progressText.textContent = (
+      `${creator.section_progress.resolved_questions}`
+      + ` of ${creator.section_progress.visible_questions}`
+      + " questions resolved in this section."
+    );
+  }
 
   renderSynthesisStatus(
     creator
@@ -1077,6 +1322,38 @@ function renderCreatorState(
   );
 
   questionsRoot.replaceChildren();
+
+  if (
+    creator.stage.id === "review"
+    && creator.review.status === "ready"
+  ) {
+    renderFinalReview(
+      creator
+    );
+
+    scheduleSynthesisPoll(
+      creator
+    );
+
+    return;
+  }
+
+  if (
+    creator.stage.id === "persona_synthesis"
+  ) {
+    appendText(
+      questionsRoot,
+      "p",
+      "Preparing the final review. "
+      + "This page will update automatically."
+    );
+
+    scheduleSynthesisPoll(
+      creator
+    );
+
+    return;
+  }
 
   for (
     const question

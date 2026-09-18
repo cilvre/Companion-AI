@@ -1792,3 +1792,65 @@ select {
     justify-self: start;
   }
 }
+
+
+/* ============================================================
+   Final companion review
+   ============================================================ */
+
+.creator-review-introduction {
+  margin-bottom: 20px;
+}
+
+.creator-review-introduction h2 {
+  margin: 0;
+}
+
+.creator-review-introduction p {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.creator-review-saved {
+  font-weight: 600;
+}
+
+.creator-review-form {
+  display: grid;
+  gap: 14px;
+}
+
+.creator-review-section {
+  display: grid;
+  gap: 10px;
+}
+
+.creator-review-section label {
+  font-weight: 700;
+}
+
+.creator-review-section textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 150px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.creator-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+@media (max-width: 620px) {
+  .creator-review-actions {
+    justify-content: stretch;
+  }
+
+  .creator-review-actions .primary-button {
+    width: 100%;
+  }
+}
