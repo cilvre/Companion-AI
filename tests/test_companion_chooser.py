@@ -1217,3 +1217,52 @@ def test_creator_javascript_exposes_review_and_continue(
         in javascript
     )
 
+
+def test_creator_stage_identity_drives_visual_theme(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/styles.css",
+        ),
+        timeout=2,
+    ) as response:
+        stylesheet = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "document.body.dataset.creatorStage"
+        in javascript
+    )
+
+    for stage_id in (
+        "basics",
+        "personality",
+        "conversation",
+        "relationship",
+        "own_life",
+        "voice_presentation",
+        "starting_context",
+    ):
+        assert (
+            f'data-creator-stage="{stage_id}"'
+            in stylesheet
+        )
+

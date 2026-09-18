@@ -614,6 +614,10 @@ async function continueSection() {
 function renderCreatorState(creator) {
   clearCreatorError();
 
+  document.body.dataset.creatorStage = (
+    creator.stage.id
+  );
+
   stageTitle.textContent = (
     creator.stage.title
   );

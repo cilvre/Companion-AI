@@ -1364,3 +1364,181 @@ select {
     padding: 14px;
   }
 }
+
+
+/* ============================================================
+   Companion creator section identity
+   ============================================================ */
+
+.creator-body {
+  --creator-accent: #e0aa63;
+  --creator-accent-rgb: 224, 170, 99;
+}
+
+.creator-body[data-creator-stage="basics"] {
+  --creator-accent: #e0aa63;
+  --creator-accent-rgb: 224, 170, 99;
+}
+
+.creator-body[data-creator-stage="personality"] {
+  --creator-accent: #d98274;
+  --creator-accent-rgb: 217, 130, 116;
+}
+
+.creator-body[data-creator-stage="conversation"] {
+  --creator-accent: #d1879b;
+  --creator-accent-rgb: 209, 135, 155;
+}
+
+.creator-body[data-creator-stage="relationship"] {
+  --creator-accent: #b181a9;
+  --creator-accent-rgb: 177, 129, 169;
+}
+
+.creator-body[data-creator-stage="own_life"] {
+  --creator-accent: #a08ac7;
+  --creator-accent-rgb: 160, 138, 199;
+}
+
+.creator-body[data-creator-stage="voice_presentation"] {
+  --creator-accent: #c58a66;
+  --creator-accent-rgb: 197, 138, 102;
+}
+
+.creator-body[data-creator-stage="starting_context"] {
+  --creator-accent: #c9a45e;
+  --creator-accent-rgb: 201, 164, 94;
+}
+
+.creator-card {
+  position: relative;
+  overflow: hidden;
+  border-color:
+    rgba(
+      var(--creator-accent-rgb),
+      0.30
+    );
+  background:
+    radial-gradient(
+      circle at 0 0,
+      rgba(
+        var(--creator-accent-rgb),
+        0.13
+      ) 0,
+      rgba(
+        var(--creator-accent-rgb),
+        0.045
+      ) 27%,
+      transparent 54%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(32, 44, 64, 0.94),
+      rgba(24, 34, 52, 0.96)
+    );
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.18),
+    0 0 32px
+      rgba(
+        var(--creator-accent-rgb),
+        0.045
+      );
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background 180ms ease;
+}
+
+.creator-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 72%;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(
+        var(--creator-accent-rgb),
+        0.95
+      ),
+      rgba(
+        var(--creator-accent-rgb),
+        0.34
+      ) 58%,
+      transparent
+    );
+}
+
+.creator-card > .chooser-card-copy {
+  padding-bottom: 16px;
+  border-bottom:
+    1px solid
+    rgba(
+      var(--creator-accent-rgb),
+      0.14
+    );
+}
+
+#creator-stage-title {
+  text-shadow:
+    0 0 22px
+    rgba(
+      var(--creator-accent-rgb),
+      0.12
+    );
+}
+
+#creator-progress {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 28px;
+  align-items: center;
+  padding: 4px 10px;
+  border:
+    1px solid
+    rgba(
+      var(--creator-accent-rgb),
+      0.27
+    );
+  border-radius: 999px;
+  background:
+    rgba(
+      var(--creator-accent-rgb),
+      0.075
+    );
+  color: var(--creator-accent);
+}
+
+.creator-card .settings-card {
+  border-color:
+    rgba(
+      var(--creator-accent-rgb),
+      0.17
+    );
+  box-shadow:
+    inset 3px 0 0
+      rgba(
+        var(--creator-accent-rgb),
+        0.42
+      ),
+    0 18px 50px rgba(0, 0, 0, 0.12);
+}
+
+.creator-card input[type="radio"],
+.creator-card input[type="checkbox"] {
+  accent-color: var(--creator-accent);
+}
+
+.creator-card input:focus-visible,
+.creator-card textarea:focus-visible,
+.creator-card button:focus-visible,
+.creator-card a:focus-visible {
+  outline-color:
+    rgba(
+      var(--creator-accent-rgb),
+      0.85
+    );
+}
