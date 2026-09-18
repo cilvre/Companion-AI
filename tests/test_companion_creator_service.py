@@ -8,9 +8,22 @@ from app.creator.catalog import (
 from app.creator.finalize import (
     MaterializedVoiceAsset,
 )
+from app.creator.flow import (
+    QUESTIONNAIRE_STAGE_IDS,
+)
 from app.creator.questions import (
     QuestionKind,
     question_is_visible,
+)
+from app.creator.section_revision import (
+    SectionInputSnapshot,
+    confirm_section_revision,
+)
+from app.creator.section_synthesis import (
+    SectionSynthesisState,
+    complete_section_synthesis_task,
+    execute_section_synthesis_task,
+    plan_confirmed_section,
 )
 from app.creator.service import (
     CompanionCreationService,
@@ -21,6 +34,7 @@ from app.creator.session import (
 from app.creator.synthesis import (
     PersonaSynthesisRequest,
     PersonaSynthesisResult,
+    SectionSynthesisResult,
 )
 from app.creator.voice_selection import (
     ClonedVoiceSelection,
@@ -76,6 +90,29 @@ class FakeSynthesisBackend:
             presentation=(
                 "Their spoken presence follows the "
                 "selected presentation qualities."
+            ),
+        )
+
+
+class FakeSectionSynthesisBackend:
+    def __init__(
+        self,
+    ):
+        self.requests = []
+
+    def synthesize_section(
+        self,
+        request,
+    ):
+        self.requests.append(
+            request
+        )
+
+        return SectionSynthesisResult(
+            output=request.output,
+            text=(
+                f"{request.output.value} "
+                "isolated prose."
             ),
         )
 
@@ -196,6 +233,106 @@ def resolved_session():
             )
 
     return session
+
+
+def confirmed_section_revisions(
+    session,
+):
+    revisions = {}
+
+    for stage_id in (
+        QUESTIONNAIRE_STAGE_IDS
+    ):
+        questions = (
+            session.questionnaire
+            .questions_for_stage(
+                stage_id
+            )
+        )
+
+        snapshot = (
+            SectionInputSnapshot.capture(
+                stage_id,
+                {
+                    question.id: (
+                        session.answers[
+                            question.id
+                        ]
+                    )
+                    for question
+                    in questions
+                    if question.id
+                    in session.answers
+                },
+                skipped_question_ids=tuple(
+                    question.id
+                    for question
+                    in questions
+                    if question.id
+                    in session.skipped_question_ids
+                ),
+            )
+        )
+
+        revisions[
+            stage_id
+        ] = confirm_section_revision(
+            snapshot
+        )
+
+    return revisions
+
+
+def ready_section_synthesis(
+    session,
+    revisions,
+):
+    state = SectionSynthesisState.empty()
+    backend = FakeSectionSynthesisBackend()
+    current_revisions = {}
+
+    for stage_id in (
+        QUESTIONNAIRE_STAGE_IDS
+    ):
+        revision = revisions[
+            stage_id
+        ]
+
+        current_revisions[
+            stage_id
+        ] = revision
+
+        plan = plan_confirmed_section(
+            session.questionnaire,
+            revision,
+            current_revisions,
+            state,
+        )
+
+        state = plan.state
+
+        for task in plan.tasks:
+            result = (
+                execute_section_synthesis_task(
+                    backend,
+                    task,
+                )
+            )
+
+            state = (
+                complete_section_synthesis_task(
+                    session.questionnaire,
+                    current_revisions,
+                    state,
+                    task,
+                    result,
+                )
+            )
+
+    return (
+        state,
+        backend,
+    )
 
 
 def existing_voice():
@@ -533,3 +670,193 @@ def test_service_does_not_activate_created_companion(
         "COMPANION_ACTIVE_ID"
         not in os.environ
     )
+
+
+def test_service_builds_review_from_isolated_section_state_without_model_call():
+    session = resolved_session()
+
+    revisions = (
+        confirmed_section_revisions(
+            session
+        )
+    )
+
+    (
+        synthesis_state,
+        section_backend,
+    ) = ready_section_synthesis(
+        session,
+        revisions,
+    )
+
+    monolithic_backend = (
+        FakeSynthesisBackend()
+    )
+
+    service = CompanionCreationService(
+        monolithic_backend
+    )
+
+    calls_before = len(
+        section_backend.requests
+    )
+
+    review = service.build_section_review(
+        session,
+        revisions,
+        synthesis_state,
+    )
+
+    assert review.display_name == "Rowan Vale"
+
+    assert (
+        review.synthesis.identity
+        == "identity isolated prose."
+    )
+
+    assert (
+        review.synthesis.personality
+        == "personality isolated prose."
+    )
+
+    assert (
+        review.synthesis.conversation
+        == "conversation isolated prose."
+    )
+
+    assert (
+        review.synthesis.relationship
+        == "relationship isolated prose."
+    )
+
+    assert (
+        review.synthesis.presentation
+        == "presentation isolated prose."
+    )
+
+    # The bridge assembles existing artifacts. It calls neither backend.
+    assert monolithic_backend.requests == []
+
+    assert len(
+        section_backend.requests
+    ) == calls_before
+
+
+def test_section_review_requires_confirmed_starting_context():
+    session = resolved_session()
+
+    revisions = (
+        confirmed_section_revisions(
+            session
+        )
+    )
+
+    synthesis_state, _backend = (
+        ready_section_synthesis(
+            session,
+            revisions,
+        )
+    )
+
+    del revisions[
+        "starting_context"
+    ]
+
+    service = CompanionCreationService(
+        FakeSynthesisBackend()
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "every questionnaire stage"
+        ),
+    ):
+        service.build_section_review(
+            session,
+            revisions,
+            synthesis_state,
+        )
+
+
+def test_section_review_rejects_revision_not_current_for_session():
+    session = resolved_session()
+
+    revisions = (
+        confirmed_section_revisions(
+            session
+        )
+    )
+
+    synthesis_state, _backend = (
+        ready_section_synthesis(
+            session,
+            revisions,
+        )
+    )
+
+    basics = revisions[
+        "basics"
+    ]
+
+    changed_answers = (
+        basics.snapshot.answer_mapping()
+    )
+
+    changed_answers[
+        "display_name"
+    ] = "Different Name"
+
+    revisions[
+        "basics"
+    ] = confirm_section_revision(
+        SectionInputSnapshot.capture(
+            "basics",
+            changed_answers,
+            skipped_question_ids=(
+                basics.snapshot
+                .skipped_question_ids
+            ),
+        ),
+        basics,
+    )
+
+    service = CompanionCreationService(
+        FakeSynthesisBackend()
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "basics.*not current"
+        ),
+    ):
+        service.build_section_review(
+            session,
+            revisions,
+            synthesis_state,
+        )
+
+
+def test_section_review_rejects_non_ready_synthesis_state():
+    session = resolved_session()
+
+    revisions = (
+        confirmed_section_revisions(
+            session
+        )
+    )
+
+    service = CompanionCreationService(
+        FakeSynthesisBackend()
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="not ready",
+    ):
+        service.build_section_review(
+            session,
+            revisions,
+            SectionSynthesisState.empty(),
+        )
