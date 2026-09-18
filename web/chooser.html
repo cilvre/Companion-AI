@@ -57,6 +57,7 @@
           id="meet-someone-new-button"
           class="secondary-button chooser-button"
           type="button"
+          disabled
         >
           Meet someone new
         </button>
@@ -76,6 +77,71 @@
       role="alert"
       hidden
     ></div>
+
+    <section
+      class="model-status-panel"
+      aria-label="Model status"
+    >
+      <div class="model-status-top">
+        <div>
+          <div class="model-status-heading">
+            <span
+              id="model-status-dot"
+              class="model-status-dot"
+              data-state="checking"
+              aria-hidden="true"
+            ></span>
+
+            <strong>Model status</strong>
+          </div>
+
+          <p
+            id="model-status-summary"
+            class="model-status-summary"
+            aria-live="polite"
+          >
+            Checking configured model…
+          </p>
+        </div>
+
+        <button
+          id="model-check-button"
+          class="secondary-button"
+          type="button"
+        >
+          Check again
+        </button>
+      </div>
+
+      <dl class="model-status-details">
+        <div>
+          <dt>Host</dt>
+          <dd id="model-status-host">—</dd>
+        </div>
+
+        <div>
+          <dt>Endpoint</dt>
+          <dd id="model-status-endpoint">—</dd>
+        </div>
+
+        <div>
+          <dt>Requested model</dt>
+          <dd id="model-status-requested">—</dd>
+        </div>
+
+        <div>
+          <dt>Loaded model</dt>
+          <dd id="model-status-loaded">—</dd>
+        </div>
+      </dl>
+
+      <p
+        id="model-status-message"
+        class="model-status-message"
+        hidden
+      ></p>
+    </section>
+
   </main>
 
   <script src="/chooser.js"></script>

@@ -1,12 +1,14 @@
 import importlib
 import os
 from threading import Thread
+from urllib.parse import urlsplit
 
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
 from app.companion import discover_companions
 from app.companion_chooser import (
+    BootstrapModelInfo,
     create_companion_chooser_server,
 )
 from app.creator.openai_synthesis import (
@@ -61,6 +63,43 @@ def _create_creator_synthesis_backend():
     )
 
 
+def _create_creator_model_info(
+    backend,
+):
+    """
+    Extract only safe display metadata from the configured endpoint.
+
+    URL credentials, query strings, fragments, headers, and request fields
+    are deliberately excluded.
+    """
+
+    parsed = urlsplit(
+        backend.endpoint_url
+    )
+
+    host = parsed.hostname
+
+    if not host:
+        raise ValueError(
+            "Creator synthesis endpoint must "
+            "include a host"
+        )
+
+    port = parsed.port
+
+    if port is not None:
+        host = f"{host}:{port}"
+
+    return BootstrapModelInfo(
+        host=host,
+        endpoint=(
+            parsed.path
+            or "/"
+        ),
+        requested_model=backend.model,
+    )
+
+
 def _choose_companion(
     companions,
     *,
@@ -76,11 +115,18 @@ def _choose_companion(
         _create_creator_synthesis_backend()
     )
 
+    model_info = (
+        _create_creator_model_info(
+            synthesis_backend
+        )
+    )
+
     server = create_companion_chooser_server(
         companions,
         synthesis_backend=(
             synthesis_backend
         ),
+        model_info=model_info,
         host=host,
         port=port,
     )

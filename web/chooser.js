@@ -19,6 +19,43 @@ const chooserError = document.querySelector(
 );
 
 
+const modelStatusDot = document.querySelector(
+  "#model-status-dot"
+);
+
+const modelStatusSummary = document.querySelector(
+  "#model-status-summary"
+);
+
+const modelStatusHost = document.querySelector(
+  "#model-status-host"
+);
+
+const modelStatusEndpoint = document.querySelector(
+  "#model-status-endpoint"
+);
+
+const modelStatusRequested = document.querySelector(
+  "#model-status-requested"
+);
+
+const modelStatusLoaded = document.querySelector(
+  "#model-status-loaded"
+);
+
+const modelStatusMessage = document.querySelector(
+  "#model-status-message"
+);
+
+const modelCheckButton = document.querySelector(
+  "#model-check-button"
+);
+
+
+let chooserBusy = false;
+let modelReady = false;
+
+
 function showChooserError(message) {
   chooserError.textContent = message;
   chooserError.hidden = false;
@@ -31,12 +68,194 @@ function clearChooserError() {
 }
 
 
-function setChooserBusy(busy) {
+function updateChooserButtons() {
   document
     .querySelectorAll(".chooser-button")
     .forEach((button) => {
-      button.disabled = busy;
+      button.disabled = (
+        chooserBusy
+        || !modelReady
+      );
     });
+}
+
+
+function setChooserBusy(busy) {
+  chooserBusy = busy;
+  updateChooserButtons();
+}
+
+
+function modelValue(value) {
+  if (
+    typeof value === "string"
+    && value.trim()
+  ) {
+    return value;
+  }
+
+  return "—";
+}
+
+
+function renderModelStatus(model) {
+  modelReady = (
+    model.ready === true
+  );
+
+  modelStatusDot.dataset.state = (
+    model.state
+    || (
+      modelReady
+        ? "ready"
+        : "unavailable"
+    )
+  );
+
+  if (modelReady) {
+    modelStatusSummary.textContent = (
+      "Ready"
+    );
+  } else if (
+    model.state === "unchecked"
+  ) {
+    modelStatusSummary.textContent = (
+      "Not checked yet"
+    );
+  } else {
+    modelStatusSummary.textContent = (
+      "Model unavailable"
+    );
+  }
+
+  modelStatusHost.textContent = (
+    modelValue(
+      model.host
+    )
+  );
+
+  modelStatusEndpoint.textContent = (
+    modelValue(
+      model.endpoint
+    )
+  );
+
+  modelStatusRequested.textContent = (
+    modelValue(
+      model.requested_model
+    )
+  );
+
+  modelStatusLoaded.textContent = (
+    modelValue(
+      model.reported_model
+    )
+  );
+
+  if (model.message) {
+    modelStatusMessage.textContent = (
+      model.message
+    );
+
+    modelStatusMessage.hidden = false;
+  } else {
+    modelStatusMessage.textContent = "";
+    modelStatusMessage.hidden = true;
+  }
+
+  updateChooserButtons();
+}
+
+
+function setModelChecking() {
+  modelReady = false;
+
+  modelStatusDot.dataset.state = (
+    "checking"
+  );
+
+  modelStatusSummary.textContent = (
+    "Checking configured model…"
+  );
+
+  modelStatusMessage.textContent = "";
+  modelStatusMessage.hidden = true;
+
+  modelCheckButton.disabled = true;
+
+  updateChooserButtons();
+}
+
+
+async function checkModelReadiness() {
+  setModelChecking();
+
+  try {
+    const response = await fetch(
+      "/api/model/check",
+      {
+        method: "POST",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not check model readiness."
+      );
+    }
+
+    renderModelStatus(
+      payload.model
+    );
+  } catch (error) {
+    modelReady = false;
+
+    modelStatusDot.dataset.state = (
+      "unavailable"
+    );
+
+    modelStatusSummary.textContent = (
+      "Model check failed"
+    );
+
+    modelStatusMessage.textContent = (
+      error.message
+      || "Could not check model readiness."
+    );
+
+    modelStatusMessage.hidden = false;
+
+    updateChooserButtons();
+  } finally {
+    modelCheckButton.disabled = false;
+  }
+}
+
+
+async function initializeModelStatus() {
+  try {
+    const response = await fetch(
+      "/api/model/status",
+      {
+        cache: "no-store",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (response.ok) {
+      renderModelStatus(
+        payload.model
+      );
+    }
+  } catch (_error) {
+    // The active readiness check below owns user-visible errors.
+  }
+
+  await checkModelReadiness();
 }
 
 
@@ -238,6 +457,11 @@ function buildCompanionCard(companion) {
     `Talk with ${companion.display_name}`
   );
 
+  button.disabled = (
+    chooserBusy
+    || !modelReady
+  );
+
   button.addEventListener(
     "click",
     () => selectCompanion(
@@ -319,6 +543,12 @@ async function startCreator() {
     const payload = await response.json();
 
     if (!response.ok) {
+      if (payload.model) {
+        renderModelStatus(
+          payload.model
+        );
+      }
+
       throw new Error(
         payload.error
         || "Could not start companion creation."
@@ -346,5 +576,11 @@ meetSomeoneNewButton.addEventListener(
   startCreator
 );
 
+modelCheckButton.addEventListener(
+  "click",
+  checkModelReadiness
+);
+
 
 loadCompanions();
+initializeModelStatus();

@@ -139,10 +139,19 @@ def chooser_server(tmp_path):
             synthesis_backend=(
                 FakeCreatorSynthesisBackend()
             ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
             host="127.0.0.1",
             port=0,
         )
     )
+
+    server.chooser_state.refresh_model_readiness()
 
     thread = Thread(
         target=server.serve_forever,
@@ -1462,4 +1471,208 @@ def test_creator_start_without_backend_fails_closed(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_model_status_exposes_safe_ready_configuration(
+    chooser_server,
+):
+    payload = read_json(
+        chooser_server,
+        "/api/model/status",
+    )
+
+    assert payload["model"] == {
+        "state": "ready",
+        "ready": True,
+        "host": "127.0.0.1:1234",
+        "endpoint": "/v1/chat/completions",
+        "requested_model": "test-model",
+        "reported_model": "test-model",
+        "elapsed_seconds": 0.01,
+        "failure_kind": None,
+        "message": None,
+    }
+
+
+def test_model_check_reports_unavailable_without_starting_creator(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend(
+        ready=False
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = post_json(
+            server,
+            "/api/model/check",
+            {},
+        )
+
+        model = payload["model"]
+
+        assert model["state"] == "unavailable"
+        assert model["ready"] is False
+        assert model["host"] == "127.0.0.1:1234"
+        assert model["requested_model"] == "test-model"
+        assert model["reported_model"] is None
+        assert model["failure_kind"] == "contract"
+
+        assert (
+            server
+            .chooser_state
+            .creator_state()
+            .started()
+            is False
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_selection_requires_successful_model_check(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend()
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/select",
+                {
+                    "companion_id": "rowan",
+                },
+            )
+
+        assert exc_info.value.code == 503
+
+        post_json(
+            server,
+            "/api/model/check",
+            {},
+        )
+
+        payload = post_json(
+            server,
+            "/api/select",
+            {
+                "companion_id": "rowan",
+            },
+        )
+
+        assert payload[
+            "selected"
+        ][
+            "id"
+        ] == "rowan"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_chooser_page_contains_model_status_panel(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "Model status" in html
+    assert "model-status-requested" in html
+    assert "model-status-loaded" in html
+    assert "model-check-button" in html
+
+
+def test_chooser_javascript_checks_model_before_actions(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/chooser.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/model/status" in javascript
+    assert "/api/model/check" in javascript
+    assert "modelReady" in javascript
+    assert "updateChooserButtons" in javascript
+    assert "initializeModelStatus" in javascript
 

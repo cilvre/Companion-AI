@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import json
 import mimetypes
 from http.server import (
@@ -38,8 +38,58 @@ WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
 
 
-class CompanionCreatorSynthesisUnavailable(
+@dataclass(frozen=True)
+class BootstrapModelInfo:
+    """
+    Safe presentation metadata for the pre-runtime model connection.
+
+    This deliberately contains no credentials, headers, query parameters,
+    or provider-specific request fields.
+    """
+
+    host: str
+    endpoint: str
+    requested_model: str
+
+    def __post_init__(
+        self,
+    ):
+        for field_name in (
+            "host",
+            "endpoint",
+            "requested_model",
+        ):
+            value = getattr(
+                self,
+                field_name,
+            )
+
+            if (
+                not isinstance(
+                    value,
+                    str,
+                )
+                or not value.strip()
+            ):
+                raise ValueError(
+                    f"{field_name} is required"
+                )
+
+            object.__setattr__(
+                self,
+                field_name,
+                value.strip(),
+            )
+
+
+class CompanionModelUnavailable(
     RuntimeError
+):
+    pass
+
+
+class CompanionCreatorSynthesisUnavailable(
+    CompanionModelUnavailable
 ):
     """
     Creator entrance failed because its synthesis backend is unavailable.
@@ -603,7 +653,19 @@ class CompanionChooserState:
         self,
         companions,
         synthesis_backend=None,
+        model_info=None,
     ):
+        if (
+            model_info is not None
+            and not isinstance(
+                model_info,
+                BootstrapModelInfo,
+            )
+        ):
+            raise TypeError(
+                "model_info must be a "
+                "BootstrapModelInfo or None"
+            )
         ordered = sorted(
             companions,
             key=lambda companion: (
@@ -628,11 +690,130 @@ class CompanionChooserState:
         self._ordered = tuple(ordered)
         self._profiles = profiles
         self._selected = None
+
+        self._model_info = model_info
+        self._model_readiness = None
+        self._model_error = None
+
         self._creator_state = (
             CompanionCreatorWebState(
                 synthesis_backend
             )
         )
+
+    def serialized_model_status(
+        self,
+    ):
+        with self._lock:
+            info = self._model_info
+            readiness = self._model_readiness
+            error = self._model_error
+
+        if readiness is not None:
+            readiness_payload = (
+                _serialize_synthesis_readiness(
+                    readiness
+                )
+            )
+        else:
+            readiness_payload = {
+                "ready": False,
+                "requested_model": (
+                    info.requested_model
+                    if info is not None
+                    else None
+                ),
+                "reported_model": None,
+                "elapsed_seconds": None,
+                "failure_kind": None,
+                "message": error,
+            }
+
+        if readiness is not None and readiness.ready:
+            state = "ready"
+        elif readiness is not None or error is not None:
+            state = "unavailable"
+        else:
+            state = "unchecked"
+
+        return {
+            "state": state,
+            "ready": bool(
+                readiness is not None
+                and readiness.ready
+            ),
+            "host": (
+                info.host
+                if info is not None
+                else None
+            ),
+            "endpoint": (
+                info.endpoint
+                if info is not None
+                else None
+            ),
+            "requested_model": (
+                readiness_payload[
+                    "requested_model"
+                ]
+            ),
+            "reported_model": (
+                readiness_payload[
+                    "reported_model"
+                ]
+            ),
+            "elapsed_seconds": (
+                readiness_payload[
+                    "elapsed_seconds"
+                ]
+            ),
+            "failure_kind": (
+                readiness_payload[
+                    "failure_kind"
+                ]
+            ),
+            "message": (
+                readiness_payload[
+                    "message"
+                ]
+                or error
+            ),
+        }
+
+    def refresh_model_readiness(
+        self,
+    ):
+        try:
+            readiness = (
+                self._creator_state
+                .require_synthesis_readiness()
+            )
+        except CompanionCreatorSynthesisUnavailable as exc:
+            with self._lock:
+                self._model_readiness = (
+                    exc.readiness
+                )
+                self._model_error = str(
+                    exc
+                )
+
+            return self.serialized_model_status()
+
+        with self._lock:
+            self._model_readiness = readiness
+            self._model_error = None
+
+        return self.serialized_model_status()
+
+    def model_ready(
+        self,
+    ) -> bool:
+        with self._lock:
+            return bool(
+                self._model_readiness
+                is not None
+                and self._model_readiness.ready
+            )
 
     def creator_state(
         self,
@@ -651,7 +832,19 @@ class CompanionChooserState:
 
         # Do not hold the chooser selection lock across a network-backed
         # readiness check.
-        self._creator_state.require_synthesis_readiness()
+        status = self.refresh_model_readiness()
+
+        if not status["ready"]:
+            with self._lock:
+                readiness = (
+                    self._model_readiness
+                )
+
+            raise CompanionCreatorSynthesisUnavailable(
+                status["message"]
+                or "Companion AI model is not ready",
+                readiness=readiness,
+            )
 
         with self._lock:
             if self._selected is not None:
@@ -707,6 +900,11 @@ class CompanionChooserState:
         if companion is None:
             raise KeyError(
                 companion_id
+            )
+
+        if not self.model_ready():
+            raise CompanionModelUnavailable(
+                "Companion AI model is not ready"
             )
 
         with self._lock:
@@ -1112,6 +1310,20 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_model_check(
+        self,
+    ):
+        status = (
+            self.chooser_state
+            .refresh_model_readiness()
+        )
+
+        self._send_json(
+            {
+                "model": status,
+            }
+        )
+
     def _serve_creator_state(
         self,
     ):
@@ -1222,6 +1434,20 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/model/status"
+        ):
+            self._send_json(
+                {
+                    "model": (
+                        self.chooser_state
+                        .serialized_model_status()
+                    ),
+                }
+            )
+            return
+
+        if (
+            parsed.path
             == "/api/creator/state"
         ):
             self._serve_creator_state()
@@ -1269,6 +1495,13 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/model/check"
+        ):
+            self._handle_model_check()
+            return
+
+        if (
+            parsed.path
             == "/api/creator/start"
         ):
             try:
@@ -1286,6 +1519,11 @@ class CompanionChooserRequestHandler(
                             exc.readiness
                         )
                     )
+
+                payload["model"] = (
+                    self.chooser_state
+                    .serialized_model_status()
+                )
 
                 self._send_json(
                     payload,
@@ -1371,6 +1609,12 @@ class CompanionChooserRequestHandler(
                 status=404,
             )
             return
+        except CompanionModelUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
         except RuntimeError as exc:
             self._send_json_error(
                 str(exc),
@@ -1394,12 +1638,14 @@ def create_companion_chooser_server(
     companions,
     *,
     synthesis_backend=None,
+    model_info=None,
     host="127.0.0.1",
     port=0,
 ):
     state = CompanionChooserState(
         companions,
         synthesis_backend=synthesis_backend,
+        model_info=model_info,
     )
 
     server = ThreadingHTTPServer(

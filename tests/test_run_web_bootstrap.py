@@ -279,7 +279,13 @@ def test_web_chooser_receives_creator_synthesis_backend(
         "ember"
     )
 
-    synthesis_backend = object()
+    synthesis_backend = SimpleNamespace(
+        endpoint_url=(
+            "http://127.0.0.1:1234/"
+            "v1/chat/completions"
+        ),
+        model="creator-model",
+    )
 
     monkeypatch.setattr(
         run_web,
@@ -350,6 +356,22 @@ def test_web_chooser_receives_creator_synthesis_backend(
         "synthesis_backend"
     ] is synthesis_backend
 
+    model_info = captured[
+        "model_info"
+    ]
+
+    assert model_info.host == (
+        "127.0.0.1:1234"
+    )
+
+    assert model_info.endpoint == (
+        "/v1/chat/completions"
+    )
+
+    assert model_info.requested_model == (
+        "creator-model"
+    )
+
     assert captured[
         "host"
     ] == "127.0.0.1"
@@ -357,3 +379,40 @@ def test_web_chooser_receives_creator_synthesis_backend(
     assert captured[
         "port"
     ] == 0
+
+
+def test_creator_model_info_excludes_url_secrets():
+    backend = SimpleNamespace(
+        endpoint_url=(
+            "http://user:secret@127.0.0.1:1234"
+            "/v1/chat/completions"
+            "?api_key=hidden#fragment"
+        ),
+        model="creator-model",
+    )
+
+    info = (
+        run_web
+        ._create_creator_model_info(
+            backend
+        )
+    )
+
+    assert info.host == "127.0.0.1:1234"
+
+    assert info.endpoint == (
+        "/v1/chat/completions"
+    )
+
+    assert info.requested_model == (
+        "creator-model"
+    )
+
+    serialized = repr(
+        info
+    )
+
+    assert "secret" not in serialized
+    assert "api_key" not in serialized
+    assert "hidden" not in serialized
+
