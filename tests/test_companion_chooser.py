@@ -466,7 +466,15 @@ def test_unknown_selection_fails_closed(
             },
         )
 
-    assert exc_info.value.code == 404
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 404
+
+    finally:
+
+        error.close()
 
     assert (
         chooser_server
@@ -498,7 +506,15 @@ def test_second_different_selection_is_rejected(
             },
         )
 
-    assert exc_info.value.code == 409
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 409
+
+    finally:
+
+        error.close()
 
     assert (
         chooser_server
@@ -654,7 +670,15 @@ def test_creator_page_requires_started_creator(
             timeout=2,
         )
 
-    assert exc_info.value.code == 409
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 409
+
+    finally:
+
+        error.close()
 
 
 def test_creator_page_is_served_after_start(
@@ -719,7 +743,15 @@ def test_creator_state_requires_started_creator(
             timeout=2,
         )
 
-    assert exc_info.value.code == 409
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 409
+
+    finally:
+
+        error.close()
 
 
 def test_creator_state_exposes_current_questionnaire_section(
@@ -839,7 +871,15 @@ def test_creator_answer_requires_started_creator(
             },
         )
 
-    assert exc_info.value.code == 409
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 409
+
+    finally:
+
+        error.close()
 
 
 def test_creator_answer_normalizes_and_advances_within_section(
@@ -934,7 +974,15 @@ def test_creator_rejects_stale_question_submission(
             },
         )
 
-    assert exc_info.value.code == 409
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 409
+
+    finally:
+
+        error.close()
 
 
 def test_creator_answer_uses_domain_validation(
@@ -958,7 +1006,15 @@ def test_creator_answer_uses_domain_validation(
             },
         )
 
-    assert exc_info.value.code == 400
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 400
+
+    finally:
+
+        error.close()
 
 
 def test_creator_can_skip_current_optional_question(
@@ -1039,7 +1095,15 @@ def test_creator_cannot_skip_required_question(
             },
         )
 
-    assert exc_info.value.code == 400
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 400
+
+    finally:
+
+        error.close()
 
 
 def test_creator_javascript_posts_answers_and_skips(
@@ -1086,7 +1150,15 @@ def test_creator_continue_requires_complete_section(
             {},
         )
 
-    assert exc_info.value.code == 400
+    error = exc_info.value
+
+    try:
+
+        assert error.code == 400
+
+    finally:
+
+        error.close()
 
     assert (
         chooser_server
@@ -1435,11 +1507,16 @@ def test_creator_start_fails_closed_when_synthesis_not_ready(
                 {},
             )
 
-        assert exc_info.value.code == 503
+        error = exc_info.value
 
-        payload = json.loads(
-            exc_info.value.read()
-        )
+        assert error.code == 503
+
+        try:
+            payload = json.loads(
+                error.read()
+            )
+        finally:
+            error.close()
 
         assert payload[
             "readiness"
@@ -1507,7 +1584,15 @@ def test_creator_start_without_backend_fails_closed(
                 {},
             )
 
-        assert exc_info.value.code == 503
+        error = exc_info.value
+
+        try:
+
+            assert error.code == 503
+
+        finally:
+
+            error.close()
 
         assert (
             server
@@ -1654,7 +1739,15 @@ def test_selection_requires_successful_model_check(
                 },
             )
 
-        assert exc_info.value.code == 503
+        error = exc_info.value
+
+        try:
+
+            assert error.code == 503
+
+        finally:
+
+            error.close()
 
         post_json(
             server,
@@ -1963,3 +2056,370 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def wait_for_synthesis_status(
+    creator_state,
+    output,
+    status,
+    *,
+    attempt_number=None,
+):
+    for _ in range(200):
+        generation = (
+            creator_state
+            .synthesis_state()
+            .generation(
+                output
+            )
+        )
+
+        if (
+            generation.status.value
+            == status
+            and (
+                attempt_number is None
+                or generation.attempt_number
+                == attempt_number
+            )
+        ):
+            return generation
+
+        Event().wait(
+            0.01
+        )
+
+    raise AssertionError(
+        f"{output} did not reach "
+        f"{status!r}"
+    )
+
+
+def test_successful_retry_clears_synthesis_failure_streak(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend(
+        synthesis_error="model generation failed"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        post_json(
+            server,
+            "/api/creator/start",
+            {},
+        )
+
+        resolve_current_creator_section(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        wait_for_synthesis_status(
+            creator_state,
+            "identity",
+            "failed",
+            attempt_number=1,
+        )
+
+        state = creator_state.serialized_state()
+
+        assert state[
+            "synthesis_health"
+        ][
+            "consecutive_failures"
+        ] == 1
+
+        backend.synthesis_error = None
+
+        post_json(
+            server,
+            "/api/creator/retry",
+            {
+                "output": "identity",
+            },
+        )
+
+        wait_for_synthesis_status(
+            creator_state,
+            "identity",
+            "ready",
+            attempt_number=2,
+        )
+
+        state = creator_state.serialized_state()
+
+        assert state[
+            "synthesis_health"
+        ] == {
+            "consecutive_failures": 0,
+            "failure_limit": 3,
+            "progression_blocked": False,
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_three_consecutive_synthesis_failures_block_progression(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend(
+        synthesis_error="model generation failed"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        post_json(
+            server,
+            "/api/creator/start",
+            {},
+        )
+
+        resolve_current_creator_section(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        wait_for_synthesis_status(
+            creator_state,
+            "identity",
+            "failed",
+            attempt_number=1,
+        )
+
+        for attempt in (
+            2,
+            3,
+        ):
+            post_json(
+                server,
+                "/api/creator/retry",
+                {
+                    "output": "identity",
+                },
+            )
+
+            wait_for_synthesis_status(
+                creator_state,
+                "identity",
+                "failed",
+                attempt_number=attempt,
+            )
+
+        state = creator_state.serialized_state()
+
+        assert state[
+            "synthesis_health"
+        ] == {
+            "consecutive_failures": 3,
+            "failure_limit": 3,
+            "progression_blocked": True,
+        }
+
+        resolve_current_creator_section(
+            server
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/continue",
+                {},
+            )
+
+        error = exc_info.value
+
+        assert error.code == 409
+
+        try:
+            payload = json.loads(
+                error.read()
+            )
+        finally:
+            error.close()
+
+        assert payload[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "personality"
+
+        assert payload[
+            "creator"
+        ][
+            "synthesis_health"
+        ][
+            "progression_blocked"
+        ] is True
+
+        backend.synthesis_error = None
+
+        post_json(
+            server,
+            "/api/creator/retry",
+            {
+                "output": "identity",
+            },
+        )
+
+        wait_for_synthesis_status(
+            creator_state,
+            "identity",
+            "ready",
+            attempt_number=4,
+        )
+
+        payload = post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        assert payload[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "conversation"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_creator_page_exposes_synthesis_status_and_alert(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "creator-synthesis-status" in html
+    assert "creator-synthesis-alert" in html
+
+
+def test_creator_javascript_supports_synthesis_retry_and_polling(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/retry" in javascript
+    assert "/api/model/check" in javascript
+    assert "scheduleSynthesisPoll" in javascript
+    assert "progression_blocked" in javascript
+    assert "Retry failed" in javascript

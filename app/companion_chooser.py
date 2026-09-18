@@ -26,6 +26,7 @@ from app.creator.section_synthesis import (
     execute_section_synthesis_task,
     fail_section_synthesis_task,
     plan_confirmed_section,
+    retry_failed_output,
 )
 from app.creator.synthesis import (
     SectionSynthesisBackend,
@@ -40,6 +41,8 @@ from app.paths import PROJECT_ROOT
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
+
+MAX_CONSECUTIVE_SYNTHESIS_FAILURES = 3
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,12 @@ class BootstrapModelInfo:
 
 
 class CompanionModelUnavailable(
+    RuntimeError
+):
+    pass
+
+
+class CompanionCreatorProgressionBlocked(
     RuntimeError
 ):
     pass
@@ -255,6 +264,7 @@ class CompanionCreatorWebState:
         self._revisions = {}
         self._synthesis_state = None
         self._session_token = None
+        self._consecutive_synthesis_failures = 0
 
     def require_synthesis_readiness(
         self,
@@ -332,6 +342,7 @@ class CompanionCreatorWebState:
             self._session_token = (
                 session_token
             )
+            self._consecutive_synthesis_failures = 0
 
         return session
 
@@ -517,6 +528,8 @@ class CompanionCreatorWebState:
                     next_state
                 )
 
+                self._consecutive_synthesis_failures += 1
+
             return
 
         with self._lock:
@@ -547,6 +560,59 @@ class CompanionCreatorWebState:
             self._synthesis_state = (
                 next_state
             )
+
+            self._consecutive_synthesis_failures = 0
+
+    def retry_synthesis_output(
+        self,
+        output,
+    ):
+        """
+        Explicitly retry one current FAILED synthesis output.
+
+        Retry remains available even when the consecutive-failure safety
+        threshold is blocking questionnaire progression.
+        """
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            if self._synthesis_state is None:
+                raise RuntimeError(
+                    "Companion creator synthesis "
+                    "state is unavailable"
+                )
+
+            plan = retry_failed_output(
+                self._session.questionnaire,
+                output,
+                self._revisions,
+                self._synthesis_state,
+            )
+
+            if len(plan.tasks) != 1:
+                raise RuntimeError(
+                    "Synthesis retry did not produce "
+                    "exactly one task"
+                )
+
+            self._synthesis_state = (
+                plan.state
+            )
+
+            tasks = plan.tasks
+            session_token = (
+                self._session_token
+            )
+
+        self._launch_synthesis_tasks(
+            tasks,
+            session_token,
+        )
 
     def _launch_synthesis_tasks(
         self,
@@ -591,6 +657,16 @@ class CompanionCreatorWebState:
                 raise RuntimeError(
                     "Companion creator synthesis "
                     "state is unavailable"
+                )
+
+            if (
+                self._consecutive_synthesis_failures
+                >= MAX_CONSECUTIVE_SYNTHESIS_FAILURES
+            ):
+                raise CompanionCreatorProgressionBlocked(
+                    "Three consecutive synthesis attempts "
+                    "have failed. Retry a failed persona "
+                    "section successfully before continuing."
                 )
 
             stage_id = (
@@ -803,6 +879,22 @@ class CompanionCreatorWebState:
                         self._synthesis_state
                         .generations
                     )
+                },
+                "synthesis_health": {
+                    "consecutive_failures": (
+                        self
+                        ._consecutive_synthesis_failures
+                    ),
+                    "failure_limit": (
+                        MAX_CONSECUTIVE_SYNTHESIS_FAILURES
+                    ),
+                    "progression_blocked": (
+                        self
+                        ._consecutive_synthesis_failures
+                        >= (
+                            MAX_CONSECUTIVE_SYNTHESIS_FAILURES
+                        )
+                    ),
                 },
             }
 
@@ -1427,6 +1519,83 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_retry(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        allowed = {
+            "output",
+        }
+
+        unknown = set(payload) - allowed
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator retry field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        output = payload.get(
+            "output"
+        )
+
+        if (
+            not isinstance(
+                output,
+                str,
+            )
+            or not output.strip()
+        ):
+            self._send_json_error(
+                "output is required",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.retry_synthesis_output(
+                output
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_continue(
         self,
     ):
@@ -1457,6 +1626,18 @@ class CompanionChooserRequestHandler(
                 creator_state
                 .confirm_current_section()
             )
+        except CompanionCreatorProgressionBlocked as exc:
+            self._send_json(
+                {
+                    "error": str(exc),
+                    "creator": (
+                        creator_state
+                        .serialized_state()
+                    ),
+                },
+                status=409,
+            )
+            return
         except RuntimeError as exc:
             self._send_json_error(
                 str(exc),
@@ -1738,6 +1919,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/skip"
         ):
             self._handle_creator_skip()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/retry"
+        ):
+            self._handle_creator_retry()
             return
 
         if (

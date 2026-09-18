@@ -14,6 +14,43 @@ const creatorError = document.querySelector(
   "#creator-error"
 );
 
+const synthesisStatusRoot = document.querySelector(
+  "#creator-synthesis-status"
+);
+
+const synthesisAlertRoot = document.querySelector(
+  "#creator-synthesis-alert"
+);
+
+
+const synthesisOutputLabels = {
+  identity: "Identity",
+  personality: "Personality",
+  conversation: "Conversation",
+  relationship: "Relationship",
+  inner_life: "Own life",
+  presentation: "Voice presentation",
+};
+
+const synthesisOutputOrder = [
+  "identity",
+  "personality",
+  "conversation",
+  "relationship",
+  "inner_life",
+  "presentation",
+];
+
+const synthesisStatusLabels = {
+  absent: "Not generated yet",
+  synthesizing: "Generating…",
+  ready: "Ready",
+  stale: "Needs regeneration",
+  failed: "Failed",
+};
+
+let synthesisPollTimer = null;
+
 
 function showCreatorError(message) {
   creatorError.textContent = message;
@@ -301,10 +338,16 @@ async function creatorPost(
   const result = await response.json();
 
   if (!response.ok) {
-    throw new Error(
+    const error = new Error(
       result.error
       || "Could not update creator state."
     );
+
+    if (result.creator) {
+      error.creator = result.creator;
+    }
+
+    throw error;
   }
 
   return result.creator;
@@ -592,6 +635,390 @@ function renderQuestion(
 }
 
 
+async function retrySynthesisOutput(
+  output
+) {
+  try {
+    const creator = await creatorPost(
+      "/api/creator/retry",
+      {
+        output,
+      }
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    if (error.creator) {
+      renderCreatorState(
+        error.creator
+      );
+    }
+
+    showCreatorError(
+      error.message
+      || "Could not retry persona generation."
+    );
+  }
+}
+
+
+async function checkCreatorModel() {
+  const result = synthesisAlertRoot.querySelector(
+    ".creator-synthesis-model-result"
+  );
+
+  if (result) {
+    result.textContent = (
+      "Checking model…"
+    );
+  }
+
+  try {
+    const response = await fetch(
+      "/api/model/check",
+      {
+        method: "POST",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not check the model."
+      );
+    }
+
+    if (result) {
+      result.textContent = (
+        payload.model.ready
+          ? (
+              "The model is reachable. "
+              + "Retry a failed persona section "
+              + "successfully to continue."
+            )
+          : (
+              payload.model.message
+              || "The model is still unavailable."
+            )
+      );
+    }
+  } catch (error) {
+    if (result) {
+      result.textContent = (
+        error.message
+        || "Could not check the model."
+      );
+    }
+  }
+}
+
+
+function renderSynthesisStatus(
+  creator
+) {
+  synthesisStatusRoot.replaceChildren();
+
+  const heading = document.createElement(
+    "div"
+  );
+
+  heading.className = (
+    "creator-synthesis-heading"
+  );
+
+  const title = document.createElement(
+    "h2"
+  );
+
+  title.textContent = "Persona generation";
+
+  const summary = document.createElement(
+    "p"
+  );
+
+  summary.textContent = (
+    "Generated sections are built independently "
+    + "while you continue the questionnaire."
+  );
+
+  heading.append(
+    title,
+    summary
+  );
+
+  synthesisStatusRoot.appendChild(
+    heading
+  );
+
+  const list = document.createElement(
+    "div"
+  );
+
+  list.className = (
+    "creator-synthesis-list"
+  );
+
+  for (
+    const output
+    of synthesisOutputOrder
+  ) {
+    const generation = (
+      creator.synthesis[output]
+    );
+
+    const row = document.createElement(
+      "div"
+    );
+
+    row.className = (
+      "creator-synthesis-row"
+    );
+
+    row.dataset.status = (
+      generation.status
+    );
+
+    const copy = document.createElement(
+      "div"
+    );
+
+    const label = document.createElement(
+      "strong"
+    );
+
+    label.textContent = (
+      synthesisOutputLabels[output]
+    );
+
+    const state = document.createElement(
+      "span"
+    );
+
+    state.className = (
+      "creator-synthesis-state"
+    );
+
+    state.textContent = (
+      synthesisStatusLabels[
+        generation.status
+      ]
+      || generation.status
+    );
+
+    copy.append(
+      label,
+      state
+    );
+
+    row.appendChild(
+      copy
+    );
+
+    if (
+      generation.status === "failed"
+    ) {
+      const retry = document.createElement(
+        "button"
+      );
+
+      retry.type = "button";
+      retry.className = (
+        "secondary-button "
+        + "creator-synthesis-retry"
+      );
+
+      retry.textContent = "Retry";
+
+      retry.addEventListener(
+        "click",
+        () => retrySynthesisOutput(
+          output
+        )
+      );
+
+      row.appendChild(
+        retry
+      );
+    }
+
+    if (generation.error_message) {
+      const error = document.createElement(
+        "p"
+      );
+
+      error.className = (
+        "creator-synthesis-error"
+      );
+
+      error.textContent = (
+        generation.error_message
+      );
+
+      row.appendChild(
+        error
+      );
+    }
+
+    list.appendChild(
+      row
+    );
+  }
+
+  synthesisStatusRoot.appendChild(
+    list
+  );
+}
+
+
+function renderSynthesisAlert(
+  creator
+) {
+  const health = (
+    creator.synthesis_health
+  );
+
+  synthesisAlertRoot.replaceChildren();
+
+  if (!health.progression_blocked) {
+    synthesisAlertRoot.hidden = true;
+    return;
+  }
+
+  synthesisAlertRoot.hidden = false;
+
+  const title = document.createElement(
+    "h2"
+  );
+
+  title.textContent = (
+    "Model generation needs attention"
+  );
+
+  const message = document.createElement(
+    "p"
+  );
+
+  message.textContent = (
+    `${health.consecutive_failures} synthesis attempts `
+    + "have failed in a row. Check the model and "
+    + "successfully retry a failed persona section "
+    + "before continuing."
+  );
+
+  const actions = document.createElement(
+    "div"
+  );
+
+  actions.className = (
+    "creator-synthesis-alert-actions"
+  );
+
+  const check = document.createElement(
+    "button"
+  );
+
+  check.type = "button";
+  check.className = "secondary-button";
+  check.textContent = "Check model";
+
+  check.addEventListener(
+    "click",
+    checkCreatorModel
+  );
+
+  actions.appendChild(
+    check
+  );
+
+  const firstFailed = (
+    synthesisOutputOrder.find(
+      (output) => (
+        creator.synthesis[
+          output
+        ].status === "failed"
+      )
+    )
+  );
+
+  if (firstFailed) {
+    const retry = document.createElement(
+      "button"
+    );
+
+    retry.type = "button";
+    retry.className = "primary-button";
+    retry.textContent = "Retry failed";
+
+    retry.addEventListener(
+      "click",
+      () => retrySynthesisOutput(
+        firstFailed
+      )
+    );
+
+    actions.appendChild(
+      retry
+    );
+  }
+
+  const result = document.createElement(
+    "p"
+  );
+
+  result.className = (
+    "creator-synthesis-model-result"
+  );
+
+  synthesisAlertRoot.append(
+    title,
+    message,
+    actions,
+    result
+  );
+}
+
+
+function scheduleSynthesisPoll(
+  creator
+) {
+  if (synthesisPollTimer !== null) {
+    clearTimeout(
+      synthesisPollTimer
+    );
+
+    synthesisPollTimer = null;
+  }
+
+  const generating = Object.values(
+    creator.synthesis
+  ).some(
+    (generation) => (
+      generation.status
+      === "synthesizing"
+    )
+  );
+
+  if (!generating) {
+    return;
+  }
+
+  synthesisPollTimer = setTimeout(
+    () => {
+      synthesisPollTimer = null;
+
+      loadCreatorState({
+        preserveError: true,
+      });
+    },
+    700
+  );
+}
+
+
 async function continueSection() {
   try {
     const creator = await creatorPost(
@@ -603,6 +1030,12 @@ async function continueSection() {
       creator
     );
   } catch (error) {
+    if (error.creator) {
+      renderCreatorState(
+        error.creator
+      );
+    }
+
     showCreatorError(
       error.message
       || "Could not confirm section."
@@ -611,8 +1044,15 @@ async function continueSection() {
 }
 
 
-function renderCreatorState(creator) {
-  clearCreatorError();
+function renderCreatorState(
+  creator,
+  {
+    preserveError = false,
+  } = {}
+) {
+  if (!preserveError) {
+    clearCreatorError();
+  }
 
   document.body.dataset.creatorStage = (
     creator.stage.id
@@ -626,6 +1066,14 @@ function renderCreatorState(creator) {
     `${creator.section_progress.resolved_questions}`
     + ` of ${creator.section_progress.visible_questions}`
     + " questions resolved in this section."
+  );
+
+  renderSynthesisStatus(
+    creator
+  );
+
+  renderSynthesisAlert(
+    creator
   );
 
   questionsRoot.replaceChildren();
@@ -663,6 +1111,11 @@ function renderCreatorState(creator) {
     continueButton.type = "button";
     continueButton.className = "primary-button";
     continueButton.textContent = "Review & continue";
+    continueButton.disabled = (
+      creator
+      .synthesis_health
+      .progression_blocked
+    );
 
     continueButton.addEventListener(
       "click",
@@ -673,10 +1126,18 @@ function renderCreatorState(creator) {
       continueButton
     );
   }
+
+  scheduleSynthesisPoll(
+    creator
+  );
 }
 
 
-async function loadCreatorState() {
+async function loadCreatorState(
+  {
+    preserveError = false,
+  } = {}
+) {
   try {
     const response = await fetch(
       "/api/creator/state",
@@ -695,7 +1156,10 @@ async function loadCreatorState() {
     }
 
     renderCreatorState(
-      payload.creator
+      payload.creator,
+      {
+        preserveError,
+      }
     );
   } catch (error) {
     showCreatorError(
