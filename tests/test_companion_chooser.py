@@ -12,6 +12,15 @@ import pytest
 
 import app.companion_chooser as chooser
 from app.companion import CompanionProfile
+from app.creator.catalog import (
+    DEFAULT_CREATOR_QUESTIONNAIRE,
+)
+from app.creator.section_synthesis import (
+    SectionSynthesisState,
+)
+from app.creator.session import (
+    CreationSession,
+)
 
 
 def make_profile(
@@ -362,3 +371,168 @@ def test_empty_chooser_is_supported():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_creator_start_initializes_separate_creator_state(
+    chooser_server,
+):
+    payload = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    assert payload == {
+        "creator": {
+            "started": True,
+        }
+    }
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    session = creator_state.session()
+
+    assert isinstance(
+        session,
+        CreationSession,
+    )
+
+    assert (
+        session.questionnaire
+        is DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    assert creator_state.revisions() == {}
+
+    assert isinstance(
+        creator_state.synthesis_state(),
+        SectionSynthesisState,
+    )
+
+    # Entering creation is not companion selection.
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+    assert (
+        chooser_server
+        .chooser_state
+        .wait_for_selection(
+            timeout=0
+        )
+        is None
+    )
+
+
+def test_starting_creator_again_resets_creation_attempt(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    first_session = (
+        creator_state.session()
+    )
+
+    first_synthesis_state = (
+        creator_state.synthesis_state()
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    assert (
+        creator_state.session()
+        is not first_session
+    )
+
+    assert (
+        creator_state.synthesis_state()
+        is not first_synthesis_state
+    )
+
+    assert creator_state.revisions() == {}
+
+
+def test_creator_page_requires_started_creator(
+    chooser_server,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        urlopen(
+            server_url(
+                chooser_server,
+                "/creator",
+            ),
+            timeout=2,
+        )
+
+    assert exc_info.value.code == 409
+
+
+def test_creator_page_is_served_after_start(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "Create a companion" in html
+    assert "Creator ready" in html
+
+
+def test_chooser_javascript_enters_creator_via_api(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/chooser.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/start" in javascript
+    assert 'window.location.assign(' in javascript
+    assert '"/creator"' in javascript
+

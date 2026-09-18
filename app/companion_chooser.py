@@ -9,11 +9,84 @@ from threading import Event, RLock
 from urllib.parse import parse_qs, urlparse
 
 from app.companion import CompanionProfile
+from app.creator.catalog import (
+    DEFAULT_CREATOR_QUESTIONNAIRE,
+)
+from app.creator.section_synthesis import (
+    SectionSynthesisState,
+)
+from app.creator.session import (
+    CreationSession,
+)
 from app.paths import PROJECT_ROOT
 
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
+
+
+class CompanionCreatorWebState:
+    """
+    Bootstrap-safe browser creator state.
+
+    Questionnaire navigation, confirmed section revisions, and synthesized
+    artifact state remain separate. Starting again replaces all three with
+    a fresh creation attempt.
+    """
+
+    def __init__(
+        self,
+    ):
+        self._lock = RLock()
+        self._session = None
+        self._revisions = {}
+        self._synthesis_state = None
+
+    def start(
+        self,
+    ) -> CreationSession:
+        session = CreationSession(
+            DEFAULT_CREATOR_QUESTIONNAIRE
+        )
+
+        synthesis_state = (
+            SectionSynthesisState.empty()
+        )
+
+        with self._lock:
+            self._session = session
+            self._revisions = {}
+            self._synthesis_state = (
+                synthesis_state
+            )
+
+        return session
+
+    def started(
+        self,
+    ) -> bool:
+        with self._lock:
+            return self._session is not None
+
+    def session(
+        self,
+    ) -> CreationSession | None:
+        with self._lock:
+            return self._session
+
+    def revisions(
+        self,
+    ):
+        with self._lock:
+            return dict(
+                self._revisions
+            )
+
+    def synthesis_state(
+        self,
+    ) -> SectionSynthesisState | None:
+        with self._lock:
+            return self._synthesis_state
 
 
 class CompanionChooserState:
@@ -52,6 +125,26 @@ class CompanionChooserState:
         self._ordered = tuple(ordered)
         self._profiles = profiles
         self._selected = None
+        self._creator_state = (
+            CompanionCreatorWebState()
+        )
+
+    def creator_state(
+        self,
+    ) -> CompanionCreatorWebState:
+        return self._creator_state
+
+    def start_creator(
+        self,
+    ) -> CreationSession:
+        with self._lock:
+            if self._selected is not None:
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+            return self._creator_state.start()
 
     def companions(
         self,
@@ -326,6 +419,24 @@ class CompanionChooserRequestHandler(
             )
             return
 
+        if parsed.path == "/creator":
+            if not (
+                self.chooser_state
+                .creator_state()
+                .started()
+            ):
+                self._send_json_error(
+                    "Companion creator has not "
+                    "been started",
+                    status=409,
+                )
+                return
+
+            self._send_static(
+                "creator.html"
+            )
+            return
+
         if parsed.path == "/chooser.js":
             self._send_static(
                 "chooser.js"
@@ -377,6 +488,28 @@ class CompanionChooserRequestHandler(
         parsed = urlparse(
             self.path
         )
+
+        if (
+            parsed.path
+            == "/api/creator/start"
+        ):
+            try:
+                self.chooser_state.start_creator()
+            except RuntimeError as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=409,
+                )
+                return
+
+            self._send_json(
+                {
+                    "creator": {
+                        "started": True,
+                    }
+                }
+            )
+            return
 
         if parsed.path != "/api/select":
             self.send_error(404)

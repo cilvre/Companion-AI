@@ -300,16 +300,50 @@ async function loadCompanions() {
 }
 
 
+async function startCreator() {
+  clearChooserError();
+  setChooserBusy(true);
+
+  chooserStatus.textContent = (
+    "Preparing companion creator…"
+  );
+
+  try {
+    const response = await fetch(
+      "/api/creator/start",
+      {
+        method: "POST",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not start companion creation."
+      );
+    }
+
+    window.location.assign(
+      "/creator"
+    );
+  } catch (error) {
+    chooserStatus.textContent = "";
+
+    showChooserError(
+      error.message
+      || "Could not start companion creation."
+    );
+
+    setChooserBusy(false);
+  }
+}
+
+
 meetSomeoneNewButton.addEventListener(
   "click",
-  () => {
-    clearChooserError();
-
-    chooserStatus.textContent = (
-      "Companion creation will be connected "
-      + "to this chooser next."
-    );
-  }
+  startCreator
 );
 
 
