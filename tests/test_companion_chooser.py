@@ -12,6 +12,9 @@ import pytest
 
 import app.companion_chooser as chooser
 from app.companion import CompanionProfile
+from app.voice_catalog import (
+    AvailableVoice,
+)
 from app.creator.voice_selection import (
     ExistingVoiceSelection,
 )
@@ -4290,3 +4293,76 @@ def test_creator_voice_selection_autosaves_and_restores(
         review.voice_selection
         == selection
     )
+
+
+def test_creator_voices_endpoint_hides_provider_identity(
+    tmp_path,
+):
+    class FakeVoiceCatalog:
+        def list_voices(
+            self,
+        ):
+            return (
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="voice-17.wav",
+                    display_name="Warm Voice",
+                ),
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="voice-23.wav",
+                    display_name="Bright Voice",
+                ),
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            voice_catalog=(
+                FakeVoiceCatalog()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        assert payload == {
+            "voices": [
+                {
+                    "id": "voice-23.wav",
+                    "display_name": (
+                        "Bright Voice"
+                    ),
+                },
+                {
+                    "id": "voice-17.wav",
+                    "display_name": (
+                        "Warm Voice"
+                    ),
+                },
+            ]
+        }
+
+        assert (
+            "provider_id"
+            not in json.dumps(
+                payload
+            )
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

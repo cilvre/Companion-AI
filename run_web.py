@@ -3,6 +3,9 @@ import os
 from threading import Thread
 from urllib.parse import urlsplit
 
+from app.alltalk_voice_catalog import (
+    AllTalkVoiceCatalog,
+)
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
@@ -26,11 +29,19 @@ CREATOR_SYNTHESIS_MODEL_ENV = (
     "COMPANION_CREATOR_SYNTHESIS_MODEL"
 )
 
+CREATOR_VOICE_CATALOG_URL_ENV = (
+    "COMPANION_CREATOR_VOICE_CATALOG_URL"
+)
+
 DEFAULT_CREATOR_SYNTHESIS_URL = (
     "http://127.0.0.1:1234/v1/chat/completions"
 )
 DEFAULT_CREATOR_SYNTHESIS_MODEL = (
     "hermes-3-llama-3.1-8b"
+)
+
+DEFAULT_CREATOR_VOICE_CATALOG_URL = (
+    "http://127.0.0.1:7851/api/voices"
 )
 
 
@@ -60,6 +71,21 @@ def _create_creator_synthesis_backend():
                 "enable_thinking": False,
             },
         },
+    )
+
+
+def _create_creator_voice_catalog():
+    """
+    Build pre-runtime installed-voice discovery without importing app.config.
+    """
+
+    endpoint_url = os.environ.get(
+        CREATOR_VOICE_CATALOG_URL_ENV,
+        DEFAULT_CREATOR_VOICE_CATALOG_URL,
+    )
+
+    return AllTalkVoiceCatalog(
+        endpoint_url
     )
 
 
@@ -121,12 +147,17 @@ def _choose_companion(
         )
     )
 
+    voice_catalog = (
+        _create_creator_voice_catalog()
+    )
+
     server = create_companion_chooser_server(
         companions,
         synthesis_backend=(
             synthesis_backend
         ),
         model_info=model_info,
+        voice_catalog=voice_catalog,
         host=host,
         port=port,
     )

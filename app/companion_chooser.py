@@ -57,6 +57,11 @@ from app.creator.voice_selection import (
 from app.creator.session import (
     CreationSession,
 )
+from app.voice_catalog import (
+    AvailableVoice,
+    VoiceCatalog,
+    VoiceCatalogUnavailable,
+)
 from app.paths import PROJECT_ROOT
 
 
@@ -1536,6 +1541,7 @@ class CompanionChooserState:
         synthesis_backend=None,
         model_info=None,
         draft_store=None,
+        voice_catalog=None,
     ):
         if (
             model_info is not None
@@ -1548,6 +1554,18 @@ class CompanionChooserState:
                 "model_info must be a "
                 "BootstrapModelInfo or None"
             )
+        if (
+            voice_catalog is not None
+            and not isinstance(
+                voice_catalog,
+                VoiceCatalog,
+            )
+        ):
+            raise TypeError(
+                "voice_catalog must implement "
+                "VoiceCatalog or be None"
+            )
+
         ordered = sorted(
             companions,
             key=lambda companion: (
@@ -1578,6 +1596,9 @@ class CompanionChooserState:
         self._model_error = None
 
         self._draft_store = draft_store
+        self._voice_catalog = (
+            voice_catalog
+        )
 
         self._creator_state = (
             CompanionCreatorWebState(
@@ -1585,6 +1606,74 @@ class CompanionChooserState:
                 draft_store=draft_store,
             )
         )
+
+    def available_creator_voices(
+        self,
+    ):
+        catalog = self._voice_catalog
+
+        if catalog is None:
+            raise VoiceCatalogUnavailable(
+                "Creator voice catalog "
+                "is not configured"
+            )
+
+        voices = tuple(
+            catalog.list_voices()
+        )
+
+        seen = set()
+
+        for voice in voices:
+            if not isinstance(
+                voice,
+                AvailableVoice,
+            ):
+                raise TypeError(
+                    "voice catalog must return "
+                    "AvailableVoice values"
+                )
+
+            key = (
+                voice.provider_id,
+                voice.voice_id,
+            )
+
+            if key in seen:
+                raise ValueError(
+                    "voice catalog returned "
+                    "duplicate voices"
+                )
+
+            seen.add(
+                key
+            )
+
+        return tuple(
+            sorted(
+                voices,
+                key=lambda voice: (
+                    voice
+                    .display_name
+                    .casefold(),
+                    voice.voice_id,
+                ),
+            )
+        )
+
+    def serialized_creator_voices(
+        self,
+    ):
+        return [
+            {
+                "id": voice.voice_id,
+                "display_name": (
+                    voice.display_name
+                ),
+            }
+            for voice
+            in self.available_creator_voices()
+        ]
 
     def serialized_model_status(
         self,
@@ -2623,6 +2712,39 @@ class CompanionChooserRequestHandler(
             )
             return
 
+        if (
+            parsed.path
+            == "/api/creator/voices"
+        ):
+            try:
+                voices = (
+                    self.chooser_state
+                    .serialized_creator_voices()
+                )
+            except VoiceCatalogUnavailable as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=503,
+                )
+                return
+            except (
+                TypeError,
+                ValueError,
+            ):
+                self._send_json_error(
+                    "Voice catalog returned "
+                    "invalid data",
+                    status=500,
+                )
+                return
+
+            self._send_json(
+                {
+                    "voices": voices,
+                }
+            )
+            return
+
         if parsed.path == "/api/companions":
             self._send_json(
                 {
@@ -3036,6 +3158,7 @@ def create_companion_chooser_server(
     synthesis_backend=None,
     model_info=None,
     draft_store=None,
+    voice_catalog=None,
     host="127.0.0.1",
     port=0,
 ):
@@ -3047,6 +3170,7 @@ def create_companion_chooser_server(
         synthesis_backend=synthesis_backend,
         model_info=model_info,
         draft_store=draft_store,
+        voice_catalog=voice_catalog,
     )
 
     server = ThreadingHTTPServer(
