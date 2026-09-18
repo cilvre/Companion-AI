@@ -1105,6 +1105,295 @@ async function saveReviewChanges(
 }
 
 
+async function loadCreatorVoices(
+  select,
+  status,
+  saveButton
+) {
+  status.textContent = (
+    "Loading available voices…"
+  );
+
+  saveButton.disabled = true;
+
+  try {
+    const response = await fetch(
+      "/api/creator/voices",
+      {
+        cache: "no-store",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not load available voices."
+      );
+    }
+
+    select.replaceChildren();
+
+    const placeholder = document.createElement(
+      "option"
+    );
+
+    placeholder.value = "";
+    placeholder.textContent = (
+      "Choose an installed voice…"
+    );
+
+    select.appendChild(
+      placeholder
+    );
+
+    for (
+      const voice
+      of payload.voices
+    ) {
+      const option = document.createElement(
+        "option"
+      );
+
+      option.value = voice.id;
+      option.textContent = (
+        voice.display_name
+      );
+
+      select.appendChild(
+        option
+      );
+    }
+
+    if (
+      payload.selected
+      && payload.selected.kind === "existing"
+    ) {
+      select.value = (
+        payload.selected.id
+      );
+
+      status.textContent = (
+        `Selected: ${
+          payload.selected.display_name
+        }`
+      );
+    } else if (
+      payload.selected
+      && payload.selected.kind === "clone"
+    ) {
+      status.textContent = (
+        "A cloned voice is currently selected. "
+        + "Choosing an installed voice will replace it."
+      );
+    } else if (
+      payload.voices.length
+    ) {
+      status.textContent = (
+        "Choose the voice that sounds most like them."
+      );
+    } else {
+      status.textContent = (
+        "No installed voices are currently available."
+      );
+    }
+
+    saveButton.disabled = (
+      select.value === ""
+    );
+  } catch (error) {
+    select.replaceChildren();
+
+    status.textContent = (
+      error.message
+      || "Could not load available voices."
+    );
+
+    saveButton.disabled = true;
+  }
+}
+
+
+async function saveCreatorVoice(
+  select,
+  status,
+  saveButton
+) {
+  const voiceId = select.value;
+
+  if (!voiceId) {
+    status.textContent = (
+      "Choose a voice first."
+    );
+
+    return;
+  }
+
+  saveButton.disabled = true;
+
+  const option = (
+    select.selectedOptions[0]
+  );
+
+  try {
+    const creator = await creatorPost(
+      "/api/creator/voice",
+      {
+        voice_id: voiceId,
+      }
+    );
+
+    updateStopForNow(
+      creator
+    );
+
+    if (
+      creator.draft
+      && creator.draft.saved === false
+    ) {
+      status.textContent = (
+        "The voice was selected, but the draft "
+        + "could not be saved."
+      );
+
+      showCreatorError(
+        "Your voice choice is active for this session, "
+        + "but it could not be autosaved"
+        + (
+          creator.draft.error_message
+            ? `: ${creator.draft.error_message}`
+            : "."
+        )
+      );
+
+      return;
+    }
+
+    status.textContent = (
+      `Selected: ${option.textContent}. Saved.`
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not save the voice selection."
+    );
+  } finally {
+    saveButton.disabled = (
+      select.value === ""
+    );
+  }
+}
+
+
+function buildExistingVoicePicker() {
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-voice-selection"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  heading.textContent = (
+    "Choose their voice"
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "Choose from the voices already available "
+    + "on this system. You can change it later."
+  );
+
+  const label = document.createElement(
+    "label"
+  );
+
+  label.htmlFor = (
+    "creator-existing-voice"
+  );
+
+  label.textContent = (
+    "Installed voice"
+  );
+
+  const select = document.createElement(
+    "select"
+  );
+
+  select.id = (
+    "creator-existing-voice"
+  );
+
+  select.disabled = true;
+
+  const saveButton = document.createElement(
+    "button"
+  );
+
+  saveButton.type = "button";
+  saveButton.className = "primary-button";
+  saveButton.textContent = "Use this voice";
+  saveButton.disabled = true;
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  select.addEventListener(
+    "change",
+    () => {
+      saveButton.disabled = (
+        select.value === ""
+      );
+    }
+  );
+
+  saveButton.addEventListener(
+    "click",
+    () => {
+      saveCreatorVoice(
+        select,
+        status,
+        saveButton
+      );
+    }
+  );
+
+  section.append(
+    heading,
+    guidance,
+    label,
+    select,
+    saveButton,
+    status
+  );
+
+  loadCreatorVoices(
+    select,
+    status,
+    saveButton
+  ).finally(
+    () => {
+      select.disabled = false;
+    }
+  );
+
+  return section;
+}
+
+
 function renderFinalReview(
   creator
 ) {
@@ -1132,8 +1421,8 @@ function renderFinalReview(
 
   guidance.textContent = (
     "These are the generated persona sections. "
-    + "Edit anything that does not feel right before "
-    + "moving on to voice selection."
+    + "Edit anything that does not feel right, then "
+    + "choose their voice below."
   );
 
   introduction.append(
@@ -1258,6 +1547,10 @@ function renderFinalReview(
 
   questionsRoot.appendChild(
     form
+  );
+
+  questionsRoot.appendChild(
+    buildExistingVoicePicker()
   );
 }
 

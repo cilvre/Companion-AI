@@ -4339,30 +4339,294 @@ def test_creator_voices_endpoint_hides_provider_identity(
             "/api/creator/voices",
         )
 
-        assert payload == {
-            "voices": [
-                {
-                    "id": "voice-23.wav",
-                    "display_name": (
-                        "Bright Voice"
-                    ),
-                },
-                {
-                    "id": "voice-17.wav",
-                    "display_name": (
-                        "Warm Voice"
-                    ),
-                },
+        assert payload[
+            "selected"
+        ] is None
+
+        assert [
+            voice[
+                "display_name"
             ]
-        }
+            for voice
+            in payload[
+                "voices"
+            ]
+        ] == [
+            "Bright Voice",
+            "Warm Voice",
+        ]
+
+        for voice in payload[
+            "voices"
+        ]:
+            assert voice[
+                "id"
+            ].startswith(
+                "voice-"
+            )
+
+            assert ".wav" not in (
+                voice[
+                    "id"
+                ]
+            )
+
+        encoded = json.dumps(
+            payload
+        )
 
         assert (
-            "provider_id"
-            not in json.dumps(
-                payload
-            )
+            "speech-provider"
+            not in encoded
+        )
+
+        assert (
+            "voice-17.wav"
+            not in encoded
+        )
+
+        assert (
+            "voice-23.wav"
+            not in encoded
         )
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_browser_creator_selects_existing_voice_by_opaque_id(
+    tmp_path,
+):
+    class FakeVoiceCatalog:
+        def list_voices(
+            self,
+        ):
+            return (
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="warm-voice.wav",
+                    display_name="Warm Voice",
+                ),
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            voice_catalog=(
+                FakeVoiceCatalog()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        assert catalog[
+            "selected"
+        ] is None
+
+        choice = catalog[
+            "voices"
+        ][0]
+
+        assert (
+            choice[
+                "display_name"
+            ]
+            == "Warm Voice"
+        )
+
+        assert (
+            choice[
+                "id"
+            ]
+            != "warm-voice.wav"
+        )
+
+        payload = post_json(
+            server,
+            "/api/creator/voice",
+            {
+                "voice_id": (
+                    choice[
+                        "id"
+                    ]
+                ),
+            },
+        )
+
+        assert payload[
+            "creator"
+        ][
+            "draft"
+        ][
+            "saved"
+        ] is True
+
+        review = (
+            creator_state.review()
+        )
+
+        assert review is not None
+
+        assert (
+            review
+            .voice_selection
+            .provider_id
+            == "speech-provider"
+        )
+
+        assert (
+            review
+            .voice_selection
+            .voice_id
+            == "warm-voice.wav"
+        )
+
+        assert (
+            review
+            .voice_selection
+            .display_name
+            == "Warm Voice"
+        )
+
+        saved = store.load(
+            creator_state.draft_id()
+        )
+
+        assert (
+            saved
+            .review_voice_selection
+            == review.voice_selection
+        )
+
+        refreshed = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        assert refreshed[
+            "selected"
+        ] == {
+            "kind": "existing",
+            "id": choice[
+                "id"
+            ],
+            "display_name": (
+                "Warm Voice"
+            ),
+        }
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice",
+                {
+                    "voice_id": (
+                        "voice-does-not-exist"
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            == review.voice_selection
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_creator_javascript_offers_existing_voice_selection(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode(
+                "utf-8"
+            )
+        )
+
+    assert (
+        "/api/creator/voices"
+        in javascript
+    )
+
+    assert (
+        "/api/creator/voice"
+        in javascript
+    )
+
+    assert (
+        "Choose their voice"
+        in javascript
+    )
+
+    assert (
+        "Use this voice"
+        in javascript
+    )

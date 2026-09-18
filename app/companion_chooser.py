@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass
 import json
 import mimetypes
+from hashlib import sha256
 from http.server import (
     BaseHTTPRequestHandler,
     ThreadingHTTPServer,
@@ -52,6 +53,8 @@ from app.creator.synthesis import (
     SynthesisReadinessBackend,
 )
 from app.creator.voice_selection import (
+    ClonedVoiceSelection,
+    ExistingVoiceSelection,
     VoiceSelection,
 )
 from app.creator.session import (
@@ -1661,19 +1664,202 @@ class CompanionChooserState:
             )
         )
 
+    @staticmethod
+    def _creator_voice_choice_id(
+        voice,
+    ):
+        if not isinstance(
+            voice,
+            AvailableVoice,
+        ):
+            raise TypeError(
+                "voice must be an AvailableVoice"
+            )
+
+        digest = sha256(
+            (
+                voice.provider_id
+                + "\0"
+                + voice.voice_id
+            ).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:24]
+
+        return (
+            "voice-"
+            + digest
+        )
+
+    def _creator_voice_choices(
+        self,
+    ):
+        choices = []
+        seen = set()
+
+        for voice in (
+            self.available_creator_voices()
+        ):
+            choice_id = (
+                self._creator_voice_choice_id(
+                    voice
+                )
+            )
+
+            if choice_id in seen:
+                raise ValueError(
+                    "Creator voice catalog produced "
+                    "an ambiguous selection id"
+                )
+
+            seen.add(
+                choice_id
+            )
+
+            choices.append(
+                (
+                    choice_id,
+                    voice,
+                )
+            )
+
+        return tuple(
+            choices
+        )
+
     def serialized_creator_voices(
         self,
     ):
         return [
             {
-                "id": voice.voice_id,
+                "id": choice_id,
                 "display_name": (
                     voice.display_name
                 ),
             }
-            for voice
-            in self.available_creator_voices()
+            for (
+                choice_id,
+                voice,
+            )
+            in self._creator_voice_choices()
         ]
+
+    def serialized_creator_voice_selection(
+        self,
+    ):
+        review = (
+            self._creator_state.review()
+        )
+
+        if (
+            review is None
+            or review.voice_selection
+            is None
+        ):
+            return None
+
+        selection = (
+            review.voice_selection
+        )
+
+        if isinstance(
+            selection,
+            ExistingVoiceSelection,
+        ):
+            voice = AvailableVoice(
+                provider_id=(
+                    selection.provider_id
+                ),
+                voice_id=(
+                    selection.voice_id
+                ),
+                display_name=(
+                    selection.display_name
+                ),
+            )
+
+            return {
+                "kind": "existing",
+                "id": (
+                    self
+                    ._creator_voice_choice_id(
+                        voice
+                    )
+                ),
+                "display_name": (
+                    selection.display_name
+                ),
+            }
+
+        if isinstance(
+            selection,
+            ClonedVoiceSelection,
+        ):
+            return {
+                "kind": "clone",
+                "display_name": (
+                    selection
+                    .sample
+                    .original_filename
+                ),
+            }
+
+        raise TypeError(
+            "Unsupported creator voice selection"
+        )
+
+    def select_creator_voice(
+        self,
+        choice_id,
+    ):
+        if (
+            not isinstance(
+                choice_id,
+                str,
+            )
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "voice_id is required"
+            )
+
+        choice_id = (
+            choice_id.strip()
+        )
+
+        matches = [
+            voice
+            for (
+                candidate_id,
+                voice,
+            )
+            in self._creator_voice_choices()
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(
+                choice_id
+            )
+
+        if len(matches) != 1:
+            raise ValueError(
+                "Voice selection is ambiguous"
+            )
+
+        voice = matches[0]
+
+        selection = ExistingVoiceSelection(
+            provider_id=voice.provider_id,
+            voice_id=voice.voice_id,
+            display_name=voice.display_name,
+        )
+
+        self._creator_state.update_review_voice_selection(
+            selection
+        )
+
+        return selection
 
     def serialized_model_status(
         self,
@@ -2401,6 +2587,95 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_voice(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "voice_id",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator voice field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        voice_id = payload.get(
+            "voice_id"
+        )
+
+        if (
+            not isinstance(
+                voice_id,
+                str,
+            )
+            or not voice_id.strip()
+        ):
+            self._send_json_error(
+                "voice_id is required",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .select_creator_voice(
+                    voice_id
+                )
+            )
+        except VoiceCatalogUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except KeyError:
+            self._send_json_error(
+                "Voice not found",
+                status=404,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_review(
         self,
     ):
@@ -2741,6 +3016,10 @@ class CompanionChooserRequestHandler(
             self._send_json(
                 {
                     "voices": voices,
+                    "selected": (
+                        self.chooser_state
+                        .serialized_creator_voice_selection()
+                    ),
                 }
             )
             return
@@ -3069,6 +3348,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/retry"
         ):
             self._handle_creator_retry()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice"
+        ):
+            self._handle_creator_voice()
             return
 
         if (
