@@ -20,6 +20,9 @@ from app.creator.section_revision import (
     SectionInputSnapshot,
     confirm_section_revision,
 )
+from app.creator.section_review import (
+    build_section_review,
+)
 from app.creator.section_synthesis import (
     SectionSynthesisState,
     complete_section_synthesis_task,
@@ -265,6 +268,7 @@ class CompanionCreatorWebState:
         self._synthesis_state = None
         self._session_token = None
         self._consecutive_synthesis_failures = 0
+        self._review = None
 
     def require_synthesis_readiness(
         self,
@@ -343,6 +347,7 @@ class CompanionCreatorWebState:
                 session_token
             )
             self._consecutive_synthesis_failures = 0
+            self._review = None
 
         return session
 
@@ -468,6 +473,58 @@ class CompanionCreatorWebState:
                 question_id
             )
 
+    def _review_status_locked(
+        self,
+    ):
+        if self._review is not None:
+            return "ready"
+
+        if (
+            self._session is not None
+            and self._session.current_stage.id
+            == "persona_synthesis"
+        ):
+            return "preparing"
+
+        return "unavailable"
+
+    def _maybe_build_review_locked(
+        self,
+    ):
+        """
+        Enter review once every isolated synthesis output is READY.
+
+        Review assembly is deterministic and performs no model generation,
+        persistence, voice materialization, or filesystem work.
+        """
+
+        if (
+            self._session is None
+            or self._synthesis_state is None
+            or self._review is not None
+            or self._session.current_stage.id
+            != "persona_synthesis"
+        ):
+            return
+
+        if any(
+            generation.status.value != "ready"
+            for generation
+            in self._synthesis_state.generations
+        ):
+            return
+
+        review = build_section_review(
+            self._session,
+            self._revisions,
+            self._synthesis_state,
+        )
+
+        self._session.mark_current_stage_complete()
+        self._session.next()
+
+        self._review = review
+
     def _run_synthesis_task(
         self,
         task,
@@ -562,6 +619,8 @@ class CompanionCreatorWebState:
             )
 
             self._consecutive_synthesis_failures = 0
+
+            self._maybe_build_review_locked()
 
     def retry_synthesis_output(
         self,
@@ -794,6 +853,8 @@ class CompanionCreatorWebState:
                 plan.state
             )
 
+            self._maybe_build_review_locked()
+
             tasks = plan.tasks
             session_token = (
                 self._session_token
@@ -858,6 +919,11 @@ class CompanionCreatorWebState:
                     snapshot
                     .completed_stage_ids
                 ),
+                "review": {
+                    "status": (
+                        self._review_status_locked()
+                    ),
+                },
                 "synthesis": {
                     generation.output.value: {
                         "status": (
@@ -897,6 +963,12 @@ class CompanionCreatorWebState:
                     ),
                 },
             }
+
+    def review(
+        self,
+    ):
+        with self._lock:
+            return self._review
 
     def revisions(
         self,

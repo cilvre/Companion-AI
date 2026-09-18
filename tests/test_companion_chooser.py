@@ -2423,3 +2423,244 @@ def test_creator_javascript_supports_synthesis_retry_and_polling(
     assert "scheduleSynthesisPoll" in javascript
     assert "progression_blocked" in javascript
     assert "Retry failed" in javascript
+
+
+def wait_for_creator_review(
+    creator_state,
+):
+    for _ in range(300):
+        state = (
+            creator_state
+            .serialized_state()
+        )
+
+        if (
+            state["review"]["status"]
+            == "ready"
+        ):
+            return state
+
+        failed = [
+            output
+            for output, generation
+            in state["synthesis"].items()
+            if generation["status"]
+            == "failed"
+        ]
+
+        if failed:
+            raise AssertionError(
+                "unexpected synthesis failure "
+                f"while preparing review: {failed}"
+            )
+
+        Event().wait(
+            0.01
+        )
+
+    raise AssertionError(
+        "creator review did not become ready"
+    )
+
+
+def test_browser_creator_builds_review_from_isolated_sections(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    while (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        in chooser.QUESTIONNAIRE_STAGE_IDS
+    ):
+        resolve_current_creator_section(
+            chooser_server
+        )
+
+        post_json(
+            chooser_server,
+            "/api/creator/continue",
+            {},
+        )
+
+    state = wait_for_creator_review(
+        creator_state
+    )
+
+    assert state[
+        "stage"
+    ][
+        "id"
+    ] == "review"
+
+    assert state[
+        "review"
+    ] == {
+        "status": "ready",
+    }
+
+    review = creator_state.review()
+
+    assert review is not None
+    assert review.display_name == "Rowan Vale"
+
+    assert (
+        review.synthesis.identity
+        == "Generated identity section."
+    )
+
+    assert (
+        review.synthesis.presentation
+        == "Generated presentation section."
+    )
+
+
+def test_browser_creator_waits_for_running_synthesis_before_review(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend()
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint="/v1/chat/completions",
+                    requested_model="test-model",
+                )
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    gate = Event()
+
+    try:
+        post_json(
+            server,
+            "/api/creator/start",
+            {},
+        )
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        while (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            != "voice_presentation"
+        ):
+            resolve_current_creator_section(
+                server
+            )
+
+            post_json(
+                server,
+                "/api/creator/continue",
+                {},
+            )
+
+        backend.synthesis_gate = gate
+
+        resolve_current_creator_section(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "starting_context"
+        )
+
+        resolve_current_creator_section(
+            server
+        )
+
+        payload = post_json(
+            server,
+            "/api/creator/continue",
+            {},
+        )
+
+        assert payload[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "persona_synthesis"
+
+        assert payload[
+            "creator"
+        ][
+            "review"
+        ] == {
+            "status": "preparing",
+        }
+
+        assert creator_state.review() is None
+
+        gate.set()
+
+        state = wait_for_creator_review(
+            creator_state
+        )
+
+        assert state[
+            "stage"
+        ][
+            "id"
+        ] == "review"
+
+        assert (
+            creator_state.review()
+            is not None
+        )
+    finally:
+        gate.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
