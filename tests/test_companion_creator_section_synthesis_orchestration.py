@@ -12,7 +12,11 @@ from app.creator.questions import (
     question_is_visible,
 )
 from app.creator.section_generation import (
+    SectionGeneration,
     SectionGenerationStatus,
+    begin_section_generation,
+    fail_section_generation,
+    mark_section_generation_stale,
 )
 from app.creator.section_ownership import (
     SynthesisOutput,
@@ -23,6 +27,7 @@ from app.creator.section_revision import (
 )
 from app.creator.section_synthesis import (
     SectionSynthesisState,
+    assemble_persona_synthesis_result,
     complete_section_synthesis_task,
     execute_section_synthesis_task,
     fail_section_synthesis_task,
@@ -33,6 +38,7 @@ from app.creator.session import (
     validate_question_answer,
 )
 from app.creator.synthesis import (
+    PersonaSynthesisResult,
     SectionSynthesisResult,
 )
 
@@ -868,3 +874,283 @@ def test_late_result_cannot_replace_new_attempt():
             first_task,
             late_result,
         )
+
+
+def _ready_all_outputs():
+    answers = _resolved_answers()
+
+    revisions = {}
+    state = SectionSynthesisState.empty()
+    backend = RecordingBackend()
+
+    for stage_id in (
+        "basics",
+        "personality",
+        "conversation",
+        "relationship",
+        "own_life",
+        "voice_presentation",
+    ):
+        revision = _revision(
+            stage_id,
+            answers,
+        )
+
+        revisions[
+            stage_id
+        ] = revision
+
+        plan = plan_confirmed_section(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            revision,
+            revisions,
+            state,
+        )
+
+        state = _execute_plan(
+            plan,
+            revisions,
+            backend,
+        )
+
+    return (
+        answers,
+        revisions,
+        state,
+        backend,
+    )
+
+
+def _non_ready_identity(
+    state,
+    status,
+):
+    ready = state.generation(
+        SynthesisOutput.IDENTITY
+    )
+
+    if (
+        status
+        is SectionGenerationStatus.ABSENT
+    ):
+        return SectionGeneration.absent(
+            SynthesisOutput.IDENTITY
+        )
+
+    if (
+        status
+        is SectionGenerationStatus.STALE
+    ):
+        return mark_section_generation_stale(
+            ready
+        )
+
+    started = begin_section_generation(
+        ready,
+        ready.provenance,
+    )
+
+    if (
+        status
+        is SectionGenerationStatus.SYNTHESIZING
+    ):
+        return started.generation
+
+    if (
+        status
+        is SectionGenerationStatus.FAILED
+    ):
+        return fail_section_generation(
+            started.generation,
+            started.attempt,
+            ready.provenance,
+            "model unavailable",
+        )
+
+    raise AssertionError(
+        f"Unhandled status: {status!r}"
+    )
+
+
+def test_assembler_builds_existing_persona_result_without_final_merge():
+    (
+        _answers,
+        revisions,
+        state,
+        backend,
+    ) = _ready_all_outputs()
+
+    calls_before = tuple(
+        backend.calls
+    )
+
+    result = (
+        assemble_persona_synthesis_result(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            revisions,
+            state,
+        )
+    )
+
+    assert isinstance(
+        result,
+        PersonaSynthesisResult,
+    )
+
+    assert result.to_mapping() == {
+        "identity": "identity prose",
+        "personality": "personality prose",
+        "conversation": "conversation prose",
+        "relationship": "relationship prose",
+        "inner_life": "inner_life prose",
+        "presentation": "presentation prose",
+    }
+
+    # Assembly itself performs no synthesis call.
+    assert tuple(
+        backend.calls
+    ) == calls_before
+
+
+@pytest.mark.parametrize(
+    "status",
+    (
+        SectionGenerationStatus.ABSENT,
+        SectionGenerationStatus.SYNTHESIZING,
+        SectionGenerationStatus.FAILED,
+        SectionGenerationStatus.STALE,
+    ),
+)
+def test_assembler_rejects_every_non_ready_output(
+    status,
+):
+    (
+        _answers,
+        revisions,
+        state,
+        _backend,
+    ) = _ready_all_outputs()
+
+    state = state.replace(
+        _non_ready_identity(
+            state,
+            status,
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="is not ready",
+    ):
+        assemble_persona_synthesis_result(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            revisions,
+            state,
+        )
+
+
+def test_assembler_rejects_ready_output_whose_inputs_changed():
+    (
+        _answers,
+        revisions,
+        state,
+        _backend,
+    ) = _ready_all_outputs()
+
+    changed_answers = _resolved_answers(
+        overrides={
+            "essential_identity_detail": (
+                "A newly confirmed identity detail."
+            ),
+        },
+    )
+
+    changed_basics = _revision(
+        "basics",
+        changed_answers,
+        revisions[
+            "basics"
+        ],
+    )
+
+    changed_revisions = dict(
+        revisions
+    )
+
+    changed_revisions[
+        "basics"
+    ] = changed_basics
+
+    # The generation state has deliberately not yet been replanned.
+    assert (
+        state
+        .generation(
+            SynthesisOutput.IDENTITY
+        )
+        .status
+        is SectionGenerationStatus.READY
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="identity.*not current",
+    ):
+        assemble_persona_synthesis_result(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            changed_revisions,
+            state,
+        )
+
+
+def test_assembler_fails_closed_when_source_revision_is_missing():
+    (
+        _answers,
+        revisions,
+        state,
+        _backend,
+    ) = _ready_all_outputs()
+
+    incomplete = dict(
+        revisions
+    )
+
+    del incomplete[
+        "voice_presentation"
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="source revisions",
+    ):
+        assemble_persona_synthesis_result(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            incomplete,
+            state,
+        )
+
+
+def test_assembler_does_not_require_starting_context_revision():
+    (
+        _answers,
+        revisions,
+        state,
+        _backend,
+    ) = _ready_all_outputs()
+
+    assert (
+        "starting_context"
+        not in revisions
+    )
+
+    result = (
+        assemble_persona_synthesis_result(
+            DEFAULT_CREATOR_QUESTIONNAIRE,
+            revisions,
+            state,
+        )
+    )
+
+    assert isinstance(
+        result,
+        PersonaSynthesisResult,
+    )

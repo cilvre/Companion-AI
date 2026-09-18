@@ -25,6 +25,7 @@ from app.creator.section_revision import (
     SectionRevision,
 )
 from app.creator.synthesis import (
+    PersonaSynthesisResult,
     SectionSynthesisBackend,
     SectionSynthesisRequest,
     SectionSynthesisResult,
@@ -949,4 +950,81 @@ def fail_section_synthesis_task(
 
     return state.replace(
         failed
+    )
+
+def assemble_persona_synthesis_result(
+    questionnaire,
+    revisions,
+    state,
+):
+    """
+    Deterministically assemble six current isolated outputs.
+
+    No model call or final synthesis merge occurs here. Every output must
+    already be READY and semantically current against the confirmed source
+    revisions.
+    """
+
+    _require_questionnaire(
+        questionnaire
+    )
+
+    if not isinstance(
+        state,
+        SectionSynthesisState,
+    ):
+        raise TypeError(
+            "state must be a "
+            "SectionSynthesisState"
+        )
+
+    revisions = _validated_revisions(
+        revisions
+    )
+
+    values = {}
+
+    for output in SynthesisOutput:
+        generation = state.generation(
+            output
+        )
+
+        if (
+            generation.status
+            is not SectionGenerationStatus.READY
+        ):
+            raise ValueError(
+                "Synthesis output "
+                f"{output.value!r} is not ready: "
+                f"{generation.status.value!r}"
+            )
+
+        source_revisions = _revision_subset(
+            output,
+            revisions,
+            require_complete=True,
+        )
+
+        current_provenance = (
+            derive_output_provenance(
+                questionnaire,
+                output,
+                source_revisions,
+            )
+        )
+
+        if not generation.is_current(
+            current_provenance
+        ):
+            raise ValueError(
+                "Synthesis output "
+                f"{output.value!r} is not current"
+            )
+
+        values[
+            output.value
+        ] = generation.text
+
+    return PersonaSynthesisResult.from_mapping(
+        values
     )
