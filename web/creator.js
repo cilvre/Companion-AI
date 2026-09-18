@@ -21,6 +21,12 @@ function showCreatorError(message) {
 }
 
 
+function clearCreatorError() {
+  creatorError.textContent = "";
+  creatorError.hidden = true;
+}
+
+
 function questionKindLabel(kind) {
   const labels = {
     single_choice: "Choose one",
@@ -48,43 +54,442 @@ function appendText(parent, tagName, text) {
 }
 
 
-function renderOptions(container, question) {
-  if (!question.options.length) {
-    return;
-  }
-
-  const list = document.createElement(
-    "ul"
+function optionLabel(question, value) {
+  const option = question.options.find(
+    (candidate) => candidate.value === value
   );
 
-  for (const option of question.options) {
-    const item = document.createElement(
-      "li"
-    );
-
-    const label = document.createElement(
-      "strong"
-    );
-
-    label.textContent = option.label;
-    item.appendChild(label);
-
-    if (option.description) {
-      item.appendChild(
-        document.createTextNode(
-          ` — ${option.description}`
-        )
-      );
-    }
-
-    list.appendChild(item);
-  }
-
-  container.appendChild(list);
+  return option
+    ? option.label
+    : value;
 }
 
 
-function renderQuestion(question) {
+function formattedAnswer(question) {
+  if (question.skipped) {
+    return "Skipped";
+  }
+
+  if (!question.answered) {
+    return null;
+  }
+
+  if (Array.isArray(question.answer)) {
+    return question.answer
+      .map(
+        (value) => optionLabel(
+          question,
+          value
+        )
+      )
+      .join(", ");
+  }
+
+  if (
+    question.kind === "single_choice"
+  ) {
+    return optionLabel(
+      question,
+      question.answer
+    );
+  }
+
+  return String(question.answer);
+}
+
+
+function buildChoiceInput(
+  form,
+  question,
+  *,
+  multiple,
+) {
+  const fieldset = document.createElement(
+    "fieldset"
+  );
+
+  for (const option of question.options) {
+    const row = document.createElement(
+      "label"
+    );
+
+    const input = document.createElement(
+      "input"
+    );
+
+    input.type = (
+      multiple
+        ? "checkbox"
+        : "radio"
+    );
+
+    input.name = "creator-answer";
+    input.value = option.value;
+
+    const text = document.createElement(
+      "span"
+    );
+
+    text.textContent = (
+      option.description
+        ? `${option.label} — ${option.description}`
+        : option.label
+    );
+
+    row.append(
+      input,
+      text
+    );
+
+    fieldset.appendChild(row);
+  }
+
+  form.appendChild(fieldset);
+}
+
+
+function buildScaleInput(
+  form,
+  question,
+) {
+  const fieldset = document.createElement(
+    "fieldset"
+  );
+
+  if (
+    question.scale_min_label
+    || question.scale_max_label
+  ) {
+    appendText(
+      fieldset,
+      "p",
+      [
+        question.scale_min_label,
+        question.scale_max_label,
+      ]
+        .filter(Boolean)
+        .join(" ↔ ")
+    );
+  }
+
+  for (let value = 1; value <= 5; value += 1) {
+    const row = document.createElement(
+      "label"
+    );
+
+    const input = document.createElement(
+      "input"
+    );
+
+    input.type = "radio";
+    input.name = "creator-answer";
+    input.value = String(value);
+
+    const text = document.createElement(
+      "span"
+    );
+
+    text.textContent = String(value);
+
+    row.append(
+      input,
+      text
+    );
+
+    fieldset.appendChild(row);
+  }
+
+  form.appendChild(fieldset);
+}
+
+
+function buildTextInput(
+  form,
+  question,
+  *,
+  multiline,
+) {
+  const input = document.createElement(
+    multiline
+      ? "textarea"
+      : "input"
+  );
+
+  if (!multiline) {
+    input.type = "text";
+  }
+
+  input.name = "creator-answer";
+
+  if (question.placeholder) {
+    input.placeholder = question.placeholder;
+  }
+
+  form.appendChild(input);
+}
+
+
+function readAnswer(
+  form,
+  question,
+) {
+  if (
+    question.kind === "short_text"
+    || question.kind === "long_text"
+  ) {
+    return form
+      .querySelector(
+        '[name="creator-answer"]'
+      )
+      .value;
+  }
+
+  if (
+    question.kind
+    === "multi_choice"
+  ) {
+    return Array.from(
+      form.querySelectorAll(
+        '[name="creator-answer"]:checked'
+      )
+    ).map(
+      (input) => input.value
+    );
+  }
+
+  const selected = form.querySelector(
+    '[name="creator-answer"]:checked'
+  );
+
+  if (!selected) {
+    throw new Error(
+      "Choose an answer before continuing."
+    );
+  }
+
+  if (
+    question.kind === "scale"
+  ) {
+    return Number(
+      selected.value
+    );
+  }
+
+  return selected.value;
+}
+
+
+async function creatorPost(
+  path,
+  payload,
+) {
+  clearCreatorError();
+
+  const response = await fetch(
+    path,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(
+        payload
+      ),
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      result.error
+      || "Could not update creator state."
+    );
+  }
+
+  return result.creator;
+}
+
+
+async function submitAnswer(
+  form,
+  question,
+) {
+  try {
+    const answer = readAnswer(
+      form,
+      question
+    );
+
+    const creator = await creatorPost(
+      "/api/creator/answer",
+      {
+        question_id: question.id,
+        answer,
+      }
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not save answer."
+    );
+  }
+}
+
+
+async function skipQuestion(
+  question,
+) {
+  try {
+    const creator = await creatorPost(
+      "/api/creator/skip",
+      {
+        question_id: question.id,
+      }
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not skip question."
+    );
+  }
+}
+
+
+function buildQuestionForm(
+  question,
+) {
+  const form = document.createElement(
+    "form"
+  );
+
+  if (
+    question.kind
+    === "single_choice"
+  ) {
+    buildChoiceInput(
+      form,
+      question,
+      {
+        multiple: false,
+      }
+    );
+  } else if (
+    question.kind
+    === "multi_choice"
+  ) {
+    buildChoiceInput(
+      form,
+      question,
+      {
+        multiple: true,
+      }
+    );
+  } else if (
+    question.kind === "scale"
+  ) {
+    buildScaleInput(
+      form,
+      question
+    );
+  } else if (
+    question.kind === "short_text"
+  ) {
+    buildTextInput(
+      form,
+      question,
+      {
+        multiline: false,
+      }
+    );
+  } else if (
+    question.kind === "long_text"
+  ) {
+    buildTextInput(
+      form,
+      question,
+      {
+        multiline: true,
+      }
+    );
+  } else {
+    throw new Error(
+      `Unsupported question kind: ${question.kind}`
+    );
+  }
+
+  const actions = document.createElement(
+    "div"
+  );
+
+  const saveButton = document.createElement(
+    "button"
+  );
+
+  saveButton.type = "submit";
+  saveButton.className = "primary-button";
+  saveButton.textContent = "Save & continue";
+
+  actions.appendChild(
+    saveButton
+  );
+
+  if (!question.required) {
+    const skipButton = document.createElement(
+      "button"
+    );
+
+    skipButton.type = "button";
+    skipButton.className = (
+      "secondary-button"
+    );
+
+    skipButton.textContent = "Skip";
+
+    skipButton.addEventListener(
+      "click",
+      () => skipQuestion(
+        question
+      )
+    );
+
+    actions.appendChild(
+      skipButton
+    );
+  }
+
+  form.appendChild(
+    actions
+  );
+
+  form.addEventListener(
+    "submit",
+    (event) => {
+      event.preventDefault();
+
+      submitAnswer(
+        form,
+        question
+      );
+    }
+  );
+
+  return form;
+}
+
+
+function renderQuestion(
+  question,
+  creator,
+) {
   const card = document.createElement(
     "article"
   );
@@ -144,30 +549,6 @@ function renderQuestion(question) {
     question.guidance_note
   );
 
-  renderOptions(
-    card,
-    question
-  );
-
-  if (
-    question.kind === "scale"
-    && (
-      question.scale_min_label
-      || question.scale_max_label
-    )
-  ) {
-    appendText(
-      card,
-      "p",
-      [
-        question.scale_min_label,
-        question.scale_max_label,
-      ]
-        .filter(Boolean)
-        .join(" ↔ ")
-    );
-  }
-
   if (question.examples.length) {
     appendText(
       card,
@@ -178,11 +559,42 @@ function renderQuestion(question) {
     );
   }
 
+  const sectionComplete = (
+    creator.section_progress.resolved_questions
+    === creator.section_progress.visible_questions
+  );
+
+  if (
+    question.id
+    === creator.current_question_id
+    && !sectionComplete
+  ) {
+    card.appendChild(
+      buildQuestionForm(
+        question
+      )
+    );
+  } else {
+    const answer = formattedAnswer(
+      question
+    );
+
+    if (answer !== null) {
+      appendText(
+        card,
+        "p",
+        `Saved: ${answer}`
+      );
+    }
+  }
+
   return card;
 }
 
 
 function renderCreatorState(creator) {
+  clearCreatorError();
+
   stageTitle.textContent = (
     creator.stage.title
   );
@@ -201,7 +613,8 @@ function renderCreatorState(creator) {
   ) {
     questionsRoot.appendChild(
       renderQuestion(
-        question
+        question,
+        creator
       )
     );
   }
@@ -211,6 +624,20 @@ function renderCreatorState(creator) {
       questionsRoot,
       "p",
       "This section has no questions."
+    );
+  }
+
+  if (
+    creator.section_progress.visible_questions
+    > 0
+    && creator.section_progress.resolved_questions
+    === creator.section_progress.visible_questions
+  ) {
+    appendText(
+      questionsRoot,
+      "p",
+      "Section complete. Review & continue "
+      + "will be connected next."
     );
   }
 }

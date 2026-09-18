@@ -146,6 +146,116 @@ class CompanionCreatorWebState:
         with self._lock:
             return self._session
 
+    def _require_current_question(
+        self,
+        question_id,
+    ):
+        if self._session is None:
+            raise RuntimeError(
+                "Companion creator has not "
+                "been started"
+            )
+
+        current = (
+            self._session
+            .current_question()
+        )
+
+        if current is None:
+            raise RuntimeError(
+                "Current creator stage has "
+                "no active question"
+            )
+
+        if current.id != question_id:
+            raise RuntimeError(
+                "Question is no longer the "
+                "current creator question"
+            )
+
+        return current
+
+    def _advance_within_section(
+        self,
+        question_id,
+    ):
+        """
+        Move to the next unresolved visible question without completing or
+        leaving the current questionnaire section.
+        """
+
+        visible = (
+            self._session
+            .visible_questions()
+        )
+
+        current_index = next(
+            index
+            for index, question
+            in enumerate(visible)
+            if question.id == question_id
+        )
+
+        answers = self._session.answers
+
+        skipped = set(
+            self._session
+            .skipped_question_ids
+        )
+
+        for question in visible[
+            current_index + 1:
+        ]:
+            if (
+                question.id not in answers
+                and question.id not in skipped
+            ):
+                self._session.go_to_question(
+                    question.id
+                )
+                return
+
+    def answer_current(
+        self,
+        question_id,
+        value,
+    ):
+        with self._lock:
+            self._require_current_question(
+                question_id
+            )
+
+            normalized = (
+                self._session
+                .answer_question(
+                    question_id,
+                    value,
+                )
+            )
+
+            self._advance_within_section(
+                question_id
+            )
+
+            return normalized
+
+    def skip_current(
+        self,
+        question_id,
+    ):
+        with self._lock:
+            self._require_current_question(
+                question_id
+            )
+
+            self._session.skip_question(
+                question_id
+            )
+
+            self._advance_within_section(
+                question_id
+            )
+
     def serialized_state(
         self,
     ):
@@ -496,6 +606,169 @@ class CompanionChooserRequestHandler(
             content_type=content_type,
         )
 
+    def _handle_creator_answer(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        allowed = {
+            "question_id",
+            "answer",
+        }
+
+        unknown = set(payload) - allowed
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator answer field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        question_id = payload.get(
+            "question_id"
+        )
+
+        if (
+            not isinstance(
+                question_id,
+                str,
+            )
+            or not question_id.strip()
+        ):
+            self._send_json_error(
+                "question_id is required",
+                status=400,
+            )
+            return
+
+        if "answer" not in payload:
+            self._send_json_error(
+                "answer is required",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.answer_current(
+                question_id,
+                payload["answer"],
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
+    def _handle_creator_skip(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        allowed = {
+            "question_id",
+        }
+
+        unknown = set(payload) - allowed
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator skip field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        question_id = payload.get(
+            "question_id"
+        )
+
+        if (
+            not isinstance(
+                question_id,
+                str,
+            )
+            or not question_id.strip()
+        ):
+            self._send_json_error(
+                "question_id is required",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.skip_current(
+                question_id
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _serve_creator_state(
         self,
     ):
@@ -671,6 +944,20 @@ class CompanionChooserRequestHandler(
                     }
                 }
             )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/answer"
+        ):
+            self._handle_creator_answer()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/skip"
+        ):
+            self._handle_creator_skip()
             return
 
         if parsed.path != "/api/select":

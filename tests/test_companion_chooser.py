@@ -655,7 +655,252 @@ def test_creator_javascript_loads_read_only_state(
     assert "/api/creator/state" in javascript
     assert "renderCreatorState" in javascript
 
-    # Mutation arrives in a later commit.
-    assert "/api/creator/answer" not in javascript
+    # Section confirmation remains a later boundary.
     assert "/api/creator/continue" not in javascript
 
+
+def test_creator_answer_requires_started_creator(
+    chooser_server,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/answer",
+            {
+                "question_id": "display_name",
+                "answer": "Rowan",
+            },
+        )
+
+    assert exc_info.value.code == 409
+
+
+def test_creator_answer_normalizes_and_advances_within_section(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": "display_name",
+            "answer": "  Rowan   Vale  ",
+        },
+    )
+
+    creator = payload[
+        "creator"
+    ]
+
+    assert creator[
+        "stage"
+    ][
+        "id"
+    ] == "basics"
+
+    assert creator[
+        "current_question_id"
+    ] != "display_name"
+
+    first = next(
+        question
+        for question
+        in creator["questions"]
+        if question["id"]
+        == "display_name"
+    )
+
+    assert first[
+        "answered"
+    ] is True
+
+    assert first[
+        "answer"
+    ] == "Rowan Vale"
+
+    # Answering alone does not confirm/complete the section.
+    assert "basics" not in creator[
+        "completed_stage_ids"
+    ]
+
+    assert (
+        chooser_server
+        .chooser_state
+        .creator_state()
+        .revisions()
+        == {}
+    )
+
+
+def test_creator_rejects_stale_question_submission(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": "display_name",
+            "answer": "Rowan",
+        },
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/answer",
+            {
+                "question_id": "display_name",
+                "answer": "Ember",
+            },
+        )
+
+    assert exc_info.value.code == 409
+
+
+def test_creator_answer_uses_domain_validation(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/answer",
+            {
+                "question_id": "display_name",
+                "answer": 123,
+            },
+        )
+
+    assert exc_info.value.code == 400
+
+
+def test_creator_can_skip_current_optional_question(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    optional = next(
+        question
+        for question
+        in DEFAULT_CREATOR_QUESTIONNAIRE
+        .questions_for_stage(
+            "basics"
+        )
+        if not question.required
+    )
+
+    creator_state.session().go_to_question(
+        optional.id
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/skip",
+        {
+            "question_id": optional.id,
+        },
+    )
+
+    skipped = next(
+        question
+        for question
+        in payload[
+            "creator"
+        ][
+            "questions"
+        ]
+        if question["id"]
+        == optional.id
+    )
+
+    assert skipped[
+        "skipped"
+    ] is True
+
+    assert skipped[
+        "answered"
+    ] is False
+
+
+def test_creator_cannot_skip_required_question(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/skip",
+            {
+                "question_id": "display_name",
+            },
+        )
+
+    assert exc_info.value.code == 400
+
+
+def test_creator_javascript_posts_answers_and_skips(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/answer" in javascript
+    assert "/api/creator/skip" in javascript
+
+    assert "single_choice" in javascript
+    assert "multi_choice" in javascript
+    assert "scale" in javascript
+    assert "short_text" in javascript
+    assert "long_text" in javascript
+
+    # Section confirmation remains a later boundary.
+    assert "/api/creator/continue" not in javascript
