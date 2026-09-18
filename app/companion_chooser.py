@@ -13,6 +13,13 @@ from app.companion import CompanionProfile
 from app.creator.catalog import (
     DEFAULT_CREATOR_QUESTIONNAIRE,
 )
+from app.creator.flow import (
+    QUESTIONNAIRE_STAGE_IDS,
+)
+from app.creator.section_revision import (
+    SectionInputSnapshot,
+    confirm_section_revision,
+)
 from app.creator.section_synthesis import (
     SectionSynthesisState,
 )
@@ -255,6 +262,131 @@ class CompanionCreatorWebState:
             self._advance_within_section(
                 question_id
             )
+
+    def confirm_current_section(
+        self,
+    ):
+        """
+        Confirm the complete current questionnaire section and advance.
+
+        This checkpoint owns revision confirmation only. It deliberately
+        does not plan, execute, or mutate synthesis generation state.
+        """
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            stage_id = (
+                self._session
+                .current_stage
+                .id
+            )
+
+            if (
+                stage_id
+                not in QUESTIONNAIRE_STAGE_IDS
+            ):
+                raise RuntimeError(
+                    "Current creator stage is not "
+                    "a questionnaire section"
+                )
+
+            progress = (
+                self._session
+                .section_progress(
+                    stage_id
+                )
+            )
+
+            if not progress.complete:
+                raise ValueError(
+                    "Current questionnaire section "
+                    "is not complete"
+                )
+
+            stage_questions = (
+                self._session
+                .questionnaire
+                .questions_for_stage(
+                    stage_id
+                )
+            )
+
+            stage_question_ids = {
+                question.id
+                for question
+                in stage_questions
+            }
+
+            session_answers = (
+                self._session.answers
+            )
+
+            stage_answers = {
+                question_id: value
+                for question_id, value
+                in session_answers.items()
+                if question_id
+                in stage_question_ids
+            }
+
+            stage_skips = tuple(
+                question_id
+                for question_id
+                in (
+                    self._session
+                    .skipped_question_ids
+                )
+                if question_id
+                in stage_question_ids
+            )
+
+            snapshot = (
+                SectionInputSnapshot.capture(
+                    stage_id,
+                    stage_answers,
+                    skipped_question_ids=(
+                        stage_skips
+                    ),
+                )
+            )
+
+            revision = (
+                confirm_section_revision(
+                    snapshot,
+                    previous=(
+                        self._revisions.get(
+                            stage_id
+                        )
+                    ),
+                )
+            )
+
+            # Review & continue advances the whole completed section,
+            # regardless of which question was most recently visited.
+            visible = (
+                self._session
+                .visible_questions(
+                    stage_id
+                )
+            )
+
+            if visible:
+                self._session.go_to_question(
+                    visible[-1].id
+                )
+
+            self._session.next()
+
+            self._revisions[
+                stage_id
+            ] = revision
+
+            return revision
 
     def serialized_state(
         self,
@@ -769,6 +901,69 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_continue(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if payload:
+            self._send_json_error(
+                "Creator continue request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            revision = (
+                creator_state
+                .confirm_current_section()
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+                "confirmed_revision": {
+                    "stage_id": (
+                        revision.stage_id
+                    ),
+                    "number": (
+                        revision.number
+                    ),
+                },
+            }
+        )
+
     def _serve_creator_state(
         self,
     ):
@@ -958,6 +1153,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/skip"
         ):
             self._handle_creator_skip()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/continue"
+        ):
+            self._handle_creator_continue()
             return
 
         if parsed.path != "/api/select":

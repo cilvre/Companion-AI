@@ -592,6 +592,25 @@ function renderQuestion(
 }
 
 
+async function continueSection() {
+  try {
+    const creator = await creatorPost(
+      "/api/creator/continue",
+      {}
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not confirm section."
+    );
+  }
+}
+
+
 function renderCreatorState(creator) {
   clearCreatorError();
 
@@ -633,11 +652,21 @@ function renderCreatorState(creator) {
     && creator.section_progress.resolved_questions
     === creator.section_progress.visible_questions
   ) {
-    appendText(
-      questionsRoot,
-      "p",
-      "Section complete. Review & continue "
-      + "will be connected next."
+    const continueButton = document.createElement(
+      "button"
+    );
+
+    continueButton.type = "button";
+    continueButton.className = "primary-button";
+    continueButton.textContent = "Review & continue";
+
+    continueButton.addEventListener(
+      "click",
+      continueSection
+    );
+
+    questionsRoot.appendChild(
+      continueButton
     );
   }
 }

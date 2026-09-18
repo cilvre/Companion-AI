@@ -161,6 +161,78 @@ def post_json(
         )
 
 
+def creator_answer_for(
+    question,
+):
+    kind = question.kind.value
+
+    if kind == "scale":
+        return 3
+
+    if kind == "single_choice":
+        return question.options[0].value
+
+    if kind == "multi_choice":
+        count = (
+            question.min_selections
+            or 1
+        )
+
+        return tuple(
+            option.value
+            for option
+            in question.options[:count]
+        )
+
+    if kind in {
+        "short_text",
+        "long_text",
+    }:
+        if question.id == "display_name":
+            return "Rowan Vale"
+
+        return "A concrete creator answer."
+
+    raise AssertionError(
+        f"Unhandled question kind: {kind}"
+    )
+
+
+def resolve_current_creator_section(
+    server,
+):
+    creator_state = (
+        server
+        .chooser_state
+        .creator_state()
+    )
+
+    session = creator_state.session()
+
+    while not (
+        session
+        .section_progress()
+        .complete
+    ):
+        question = (
+            session.current_question()
+        )
+
+        assert question is not None
+
+        if question.required:
+            creator_state.answer_current(
+                question.id,
+                creator_answer_for(
+                    question
+                ),
+            )
+        else:
+            creator_state.skip_current(
+                question.id
+            )
+
+
 def test_chooser_module_has_no_active_runtime_imports():
     source = Path(
         chooser.__file__
@@ -655,8 +727,6 @@ def test_creator_javascript_loads_read_only_state(
     assert "/api/creator/state" in javascript
     assert "renderCreatorState" in javascript
 
-    # Section confirmation remains a later boundary.
-    assert "/api/creator/continue" not in javascript
 
 
 def test_creator_answer_requires_started_creator(
@@ -902,5 +972,248 @@ def test_creator_javascript_posts_answers_and_skips(
     assert "short_text" in javascript
     assert "long_text" in javascript
 
-    # Section confirmation remains a later boundary.
-    assert "/api/creator/continue" not in javascript
+
+def test_creator_continue_requires_complete_section(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/continue",
+            {},
+        )
+
+    assert exc_info.value.code == 400
+
+    assert (
+        chooser_server
+        .chooser_state
+        .creator_state()
+        .revisions()
+        == {}
+    )
+
+
+def test_creator_continue_confirms_revision_and_advances(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    synthesis_state_before = (
+        creator_state
+        .synthesis_state()
+    )
+
+    resolve_current_creator_section(
+        chooser_server
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    assert payload[
+        "confirmed_revision"
+    ] == {
+        "stage_id": "basics",
+        "number": 1,
+    }
+
+    assert payload[
+        "creator"
+    ][
+        "stage"
+    ][
+        "id"
+    ] == "personality"
+
+    revision = (
+        creator_state
+        .revisions()[
+            "basics"
+        ]
+    )
+
+    assert revision.number == 1
+
+    assert (
+        revision.snapshot
+        .answer_mapping()[
+            "display_name"
+        ]
+        == "Rowan Vale"
+    )
+
+    # Checkpointing alone never touches generated-artifact state.
+    assert (
+        creator_state
+        .synthesis_state()
+        is synthesis_state_before
+    )
+
+
+def test_creator_reconfirm_unchanged_section_preserves_revision(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    resolve_current_creator_section(
+        chooser_server
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    first = (
+        creator_state
+        .revisions()[
+            "basics"
+        ]
+    )
+
+    creator_state.session().go_to_question(
+        "display_name"
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    second = (
+        creator_state
+        .revisions()[
+            "basics"
+        ]
+    )
+
+    assert second is first
+
+    assert payload[
+        "confirmed_revision"
+    ][
+        "number"
+    ] == 1
+
+
+def test_creator_changed_section_creates_next_revision(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    resolve_current_creator_section(
+        chooser_server
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    creator_state.session().go_to_question(
+        "display_name"
+    )
+
+    creator_state.answer_current(
+        "display_name",
+        "Ember Vale",
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    revision = (
+        creator_state
+        .revisions()[
+            "basics"
+        ]
+    )
+
+    assert revision.number == 2
+
+    assert (
+        revision.snapshot
+        .answer_mapping()[
+            "display_name"
+        ]
+        == "Ember Vale"
+    )
+
+    assert payload[
+        "confirmed_revision"
+    ][
+        "number"
+    ] == 2
+
+
+def test_creator_javascript_exposes_review_and_continue(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/continue" in javascript
+
+    assert (
+        '"Review & continue"'
+        in javascript
+    )
+
