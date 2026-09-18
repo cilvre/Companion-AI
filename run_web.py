@@ -9,9 +9,56 @@ from app.companion import discover_companions
 from app.companion_chooser import (
     create_companion_chooser_server,
 )
+from app.creator.openai_synthesis import (
+    OpenAICompatibleSynthesisBackend,
+)
 from app.startup_selection import (
     resolve_startup_companion,
 )
+
+
+CREATOR_SYNTHESIS_URL_ENV = (
+    "COMPANION_CREATOR_SYNTHESIS_URL"
+)
+CREATOR_SYNTHESIS_MODEL_ENV = (
+    "COMPANION_CREATOR_SYNTHESIS_MODEL"
+)
+
+DEFAULT_CREATOR_SYNTHESIS_URL = (
+    "http://127.0.0.1:1234/v1/chat/completions"
+)
+DEFAULT_CREATOR_SYNTHESIS_MODEL = (
+    "hermes-3-llama-3.1-8b"
+)
+
+
+def _create_creator_synthesis_backend():
+    """
+    Build the pre-runtime creator backend without importing app.config.
+
+    Creator-specific environment variables can override the local defaults
+    independently of whichever companion is eventually activated.
+    """
+
+    endpoint_url = os.environ.get(
+        CREATOR_SYNTHESIS_URL_ENV,
+        DEFAULT_CREATOR_SYNTHESIS_URL,
+    )
+
+    model = os.environ.get(
+        CREATOR_SYNTHESIS_MODEL_ENV,
+        DEFAULT_CREATOR_SYNTHESIS_MODEL,
+    )
+
+    return OpenAICompatibleSynthesisBackend(
+        endpoint_url,
+        model,
+        extra_request_fields={
+            "chat_template_kwargs": {
+                "enable_thinking": False,
+            },
+        },
+    )
 
 
 def _choose_companion(
@@ -25,8 +72,15 @@ def _choose_companion(
 
     No active-companion runtime modules have been imported yet.
     """
+    synthesis_backend = (
+        _create_creator_synthesis_backend()
+    )
+
     server = create_companion_chooser_server(
         companions,
+        synthesis_backend=(
+            synthesis_backend
+        ),
         host=host,
         port=port,
     )

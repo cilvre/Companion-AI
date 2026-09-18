@@ -18,9 +18,59 @@ from app.creator.catalog import (
 from app.creator.section_synthesis import (
     SectionSynthesisState,
 )
+from app.creator.synthesis import (
+    SynthesisReadiness,
+    SynthesisReadinessFailureKind,
+)
 from app.creator.session import (
     CreationSession,
 )
+
+
+class FakeCreatorSynthesisBackend:
+    def __init__(
+        self,
+        *,
+        ready=True,
+    ):
+        self.ready = ready
+        self.readiness_calls = 0
+
+    def check_readiness(
+        self,
+    ):
+        self.readiness_calls += 1
+
+        if self.ready:
+            return SynthesisReadiness(
+                ready=True,
+                requested_model="test-model",
+                reported_model="test-model",
+                elapsed_seconds=0.01,
+            )
+
+        return SynthesisReadiness(
+            ready=False,
+            requested_model="test-model",
+            reported_model=None,
+            elapsed_seconds=0.01,
+            failure_kind=(
+                SynthesisReadinessFailureKind
+                .CONTRACT
+            ),
+            message=(
+                "Test synthesis backend is not ready"
+            ),
+        )
+
+    def synthesize_section(
+        self,
+        request,
+    ):
+        raise AssertionError(
+            "Section synthesis must not run "
+            "during readiness tests"
+        )
 
 
 def make_profile(
@@ -86,6 +136,9 @@ def chooser_server(tmp_path):
     server = (
         chooser.create_companion_chooser_server(
             profiles,
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
             host="127.0.0.1",
             port=0,
         )
@@ -1265,4 +1318,148 @@ def test_creator_stage_identity_drives_visual_theme(
             f'data-creator-stage="{stage_id}"'
             in stylesheet
         )
+
+
+def test_creator_start_checks_synthesis_readiness():
+    backend = FakeCreatorSynthesisBackend()
+
+    state = chooser.CompanionChooserState(
+        [],
+        synthesis_backend=backend,
+    )
+
+    session = state.start_creator()
+
+    assert isinstance(
+        session,
+        CreationSession,
+    )
+
+    assert backend.readiness_calls == 1
+
+
+def test_creator_start_fails_closed_when_synthesis_not_ready(
+    tmp_path,
+):
+    backend = FakeCreatorSynthesisBackend(
+        ready=False
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            synthesis_backend=backend,
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/start",
+                {},
+            )
+
+        assert exc_info.value.code == 503
+
+        payload = json.loads(
+            exc_info.value.read()
+        )
+
+        assert payload[
+            "readiness"
+        ][
+            "ready"
+        ] is False
+
+        assert payload[
+            "readiness"
+        ][
+            "failure_kind"
+        ] == "contract"
+
+        assert (
+            server
+            .chooser_state
+            .creator_state()
+            .started()
+            is False
+        )
+
+        assert (
+            server
+            .chooser_state
+            .selected_companion()
+            is None
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_creator_start_without_backend_fails_closed(
+    tmp_path,
+):
+    server = (
+        chooser.create_companion_chooser_server(
+            [
+                make_profile(
+                    tmp_path,
+                    "rowan",
+                    "Rowan",
+                ),
+            ],
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/start",
+                {},
+            )
+
+        assert exc_info.value.code == 503
+
+        assert (
+            server
+            .chooser_state
+            .creator_state()
+            .started()
+            is False
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 

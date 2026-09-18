@@ -23,6 +23,11 @@ from app.creator.section_revision import (
 from app.creator.section_synthesis import (
     SectionSynthesisState,
 )
+from app.creator.synthesis import (
+    SectionSynthesisBackend,
+    SynthesisReadiness,
+    SynthesisReadinessBackend,
+)
 from app.creator.session import (
     CreationSession,
 )
@@ -31,6 +36,58 @@ from app.paths import PROJECT_ROOT
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
+
+
+class CompanionCreatorSynthesisUnavailable(
+    RuntimeError
+):
+    """
+    Creator entrance failed because its synthesis backend is unavailable.
+    """
+
+    def __init__(
+        self,
+        message,
+        *,
+        readiness=None,
+    ):
+        super().__init__(
+            message
+        )
+
+        self.readiness = readiness
+
+
+def _serialize_synthesis_readiness(
+    readiness,
+):
+    if not isinstance(
+        readiness,
+        SynthesisReadiness,
+    ):
+        raise TypeError(
+            "readiness must be a SynthesisReadiness"
+        )
+
+    return {
+        "ready": readiness.ready,
+        "requested_model": (
+            readiness.requested_model
+        ),
+        "reported_model": (
+            readiness.reported_model
+        ),
+        "elapsed_seconds": (
+            readiness.elapsed_seconds
+        ),
+        "failure_kind": (
+            readiness.failure_kind.value
+            if readiness.failure_kind
+            is not None
+            else None
+        ),
+        "message": readiness.message,
+    }
 
 
 def _serialize_creator_question(
@@ -115,11 +172,88 @@ class CompanionCreatorWebState:
 
     def __init__(
         self,
+        synthesis_backend=None,
     ):
+        if (
+            synthesis_backend is not None
+            and (
+                not isinstance(
+                    synthesis_backend,
+                    SynthesisReadinessBackend,
+                )
+                or not isinstance(
+                    synthesis_backend,
+                    SectionSynthesisBackend,
+                )
+            )
+        ):
+            raise TypeError(
+                "synthesis_backend must implement "
+                "SynthesisReadinessBackend and "
+                "SectionSynthesisBackend"
+            )
+
         self._lock = RLock()
+        self._synthesis_backend = (
+            synthesis_backend
+        )
         self._session = None
         self._revisions = {}
         self._synthesis_state = None
+
+    def require_synthesis_readiness(
+        self,
+    ) -> SynthesisReadiness:
+        with self._lock:
+            backend = (
+                self._synthesis_backend
+            )
+
+        if backend is None:
+            raise CompanionCreatorSynthesisUnavailable(
+                "Companion creator synthesis backend "
+                "is not configured"
+            )
+
+        try:
+            readiness = (
+                backend.check_readiness()
+            )
+        except Exception as exc:
+            message = str(
+                exc
+            ).strip()
+
+            raise CompanionCreatorSynthesisUnavailable(
+                "Companion creator synthesis readiness "
+                "check failed"
+                + (
+                    f": {message}"
+                    if message
+                    else ""
+                )
+            ) from exc
+
+        if not isinstance(
+            readiness,
+            SynthesisReadiness,
+        ):
+            raise CompanionCreatorSynthesisUnavailable(
+                "Companion creator synthesis backend "
+                "returned an invalid readiness result"
+            )
+
+        if not readiness.ready:
+            raise CompanionCreatorSynthesisUnavailable(
+                readiness.message
+                or (
+                    "Companion creator synthesis "
+                    "backend is not ready"
+                ),
+                readiness=readiness,
+            )
+
+        return readiness
 
     def start(
         self,
@@ -468,6 +602,7 @@ class CompanionChooserState:
     def __init__(
         self,
         companions,
+        synthesis_backend=None,
     ):
         ordered = sorted(
             companions,
@@ -494,7 +629,9 @@ class CompanionChooserState:
         self._profiles = profiles
         self._selected = None
         self._creator_state = (
-            CompanionCreatorWebState()
+            CompanionCreatorWebState(
+                synthesis_backend
+            )
         )
 
     def creator_state(
@@ -505,6 +642,17 @@ class CompanionChooserState:
     def start_creator(
         self,
     ) -> CreationSession:
+        with self._lock:
+            if self._selected is not None:
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+        # Do not hold the chooser selection lock across a network-backed
+        # readiness check.
+        self._creator_state.require_synthesis_readiness()
+
         with self._lock:
             if self._selected is not None:
                 raise RuntimeError(
@@ -1125,6 +1273,25 @@ class CompanionChooserRequestHandler(
         ):
             try:
                 self.chooser_state.start_creator()
+            except CompanionCreatorSynthesisUnavailable as exc:
+                payload = {
+                    "error": str(exc),
+                }
+
+                if exc.readiness is not None:
+                    payload[
+                        "readiness"
+                    ] = (
+                        _serialize_synthesis_readiness(
+                            exc.readiness
+                        )
+                    )
+
+                self._send_json(
+                    payload,
+                    status=503,
+                )
+                return
             except RuntimeError as exc:
                 self._send_json_error(
                     str(exc),
@@ -1226,11 +1393,13 @@ class CompanionChooserRequestHandler(
 def create_companion_chooser_server(
     companions,
     *,
+    synthesis_backend=None,
     host="127.0.0.1",
     port=0,
 ):
     state = CompanionChooserState(
-        companions
+        companions,
+        synthesis_backend=synthesis_backend,
     )
 
     server = ThreadingHTTPServer(

@@ -212,3 +212,148 @@ def test_runtime_activation_overwrites_legacy_environment(
         ]
         == "rowan"
     )
+
+
+def test_creator_synthesis_backend_uses_bootstrap_defaults(
+    monkeypatch,
+):
+    monkeypatch.delenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        raising=False,
+    )
+
+    monkeypatch.delenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        raising=False,
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    assert backend.endpoint_url == (
+        "http://127.0.0.1:1234/v1/chat/completions"
+    )
+
+    assert backend.model == (
+        "hermes-3-llama-3.1-8b"
+    )
+
+    assert backend.extra_request_fields == {
+        "chat_template_kwargs": {
+            "enable_thinking": False,
+        },
+    }
+
+
+def test_creator_synthesis_backend_accepts_environment_overrides(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        "http://creator.test/v1/chat/completions",
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        "creator-model",
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    assert backend.endpoint_url == (
+        "http://creator.test/v1/chat/completions"
+    )
+
+    assert backend.model == "creator-model"
+
+
+def test_web_chooser_receives_creator_synthesis_backend(
+    monkeypatch,
+):
+    companion = profile(
+        "ember"
+    )
+
+    synthesis_backend = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_creator_synthesis_backend",
+        lambda: synthesis_backend,
+    )
+
+    captured = {}
+
+    class FakeChooserState:
+        def wait_for_selection(
+            self,
+            timeout=None,
+        ):
+            return companion
+
+    class FakeServer:
+        server_port = 43210
+        chooser_state = FakeChooserState()
+
+        def serve_forever(
+            self,
+        ):
+            return
+
+        def shutdown(
+            self,
+        ):
+            return
+
+        def server_close(
+            self,
+        ):
+            return
+
+    def fake_create_server(
+        companions,
+        **kwargs,
+    ):
+        captured[
+            "companions"
+        ] = companions
+
+        captured.update(
+            kwargs
+        )
+
+        return FakeServer()
+
+    monkeypatch.setattr(
+        run_web,
+        "create_companion_chooser_server",
+        fake_create_server,
+    )
+
+    selected, port = (
+        run_web._choose_companion(
+            [companion],
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    assert selected is companion
+    assert port == 43210
+
+    assert captured[
+        "synthesis_backend"
+    ] is synthesis_backend
+
+    assert captured[
+        "host"
+    ] == "127.0.0.1"
+
+    assert captured[
+        "port"
+    ] == 0
