@@ -1,3 +1,4 @@
+from dataclasses import asdict
 import json
 import mimetypes
 from http.server import (
@@ -23,6 +24,77 @@ from app.paths import PROJECT_ROOT
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
+
+
+def _serialize_creator_question(
+    question,
+    snapshot,
+):
+    """
+    Serialize only presentation-safe questionnaire fields.
+
+    Binding paths and conditional implementation details remain inside the
+    creator domain model and are not browser API surface.
+    """
+
+    answered = (
+        question.id
+        in snapshot.answers
+    )
+
+    skipped = (
+        question.id
+        in snapshot.skipped_question_ids
+    )
+
+    return {
+        "id": question.id,
+        "prompt": question.prompt,
+        "kind": question.kind.value,
+        "required": question.required,
+        "help_text": question.help_text,
+        "examples": list(
+            question.examples
+        ),
+        "guidance_note": (
+            question.guidance_note
+        ),
+        "placeholder": (
+            question.placeholder
+        ),
+        "options": [
+            {
+                "value": option.value,
+                "label": option.label,
+                "description": (
+                    option.description
+                ),
+            }
+            for option
+            in question.options
+        ],
+        "min_selections": (
+            question.min_selections
+        ),
+        "max_selections": (
+            question.max_selections
+        ),
+        "scale_min_label": (
+            question.scale_min_label
+        ),
+        "scale_max_label": (
+            question.scale_max_label
+        ),
+        "answered": answered,
+        "answer": (
+            snapshot.answers[
+                question.id
+            ]
+            if answered
+            else None
+        ),
+        "skipped": skipped,
+    }
 
 
 class CompanionCreatorWebState:
@@ -73,6 +145,60 @@ class CompanionCreatorWebState:
     ) -> CreationSession | None:
         with self._lock:
             return self._session
+
+    def serialized_state(
+        self,
+    ):
+        with self._lock:
+            if self._session is None:
+                return None
+
+            snapshot = (
+                self._session.snapshot()
+            )
+
+            questions = (
+                self._session
+                .visible_questions(
+                    snapshot.current_stage_id
+                )
+            )
+
+            return {
+                "started": True,
+                "stage": {
+                    "id": (
+                        snapshot
+                        .current_stage_id
+                    ),
+                    "title": (
+                        snapshot
+                        .current_stage_title
+                    ),
+                },
+                "current_question_id": (
+                    snapshot
+                    .current_question_id
+                ),
+                "questions": [
+                    _serialize_creator_question(
+                        question,
+                        snapshot,
+                    )
+                    for question
+                    in questions
+                ],
+                "section_progress": asdict(
+                    snapshot.section_progress
+                ),
+                "creation_progress": asdict(
+                    snapshot.creation_progress
+                ),
+                "completed_stage_ids": list(
+                    snapshot
+                    .completed_stage_ids
+                ),
+            }
 
     def revisions(
         self,
@@ -370,6 +496,29 @@ class CompanionChooserRequestHandler(
             content_type=content_type,
         )
 
+    def _serve_creator_state(
+        self,
+    ):
+        state = (
+            self.chooser_state
+            .creator_state()
+            .serialized_state()
+        )
+
+        if state is None:
+            self._send_json_error(
+                "Companion creator has not "
+                "been started",
+                status=409,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": state,
+            }
+        )
+
     def _send_avatar(
         self,
         companion_id,
@@ -437,6 +586,12 @@ class CompanionChooserRequestHandler(
             )
             return
 
+        if parsed.path == "/creator.js":
+            self._send_static(
+                "creator.js"
+            )
+            return
+
         if parsed.path == "/chooser.js":
             self._send_static(
                 "chooser.js"
@@ -447,6 +602,13 @@ class CompanionChooserRequestHandler(
             self._send_static(
                 "styles.css"
             )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/state"
+        ):
+            self._serve_creator_state()
             return
 
         if parsed.path == "/api/companions":

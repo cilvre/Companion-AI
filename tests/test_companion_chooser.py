@@ -513,7 +513,8 @@ def test_creator_page_is_served_after_start(
         )
 
     assert "Create a companion" in html
-    assert "Creator ready" in html
+    assert "creator-stage-title" in html
+    assert "/creator.js" in html
 
 
 def test_chooser_javascript_enters_creator_via_api(
@@ -535,4 +536,126 @@ def test_chooser_javascript_enters_creator_via_api(
     assert "/api/creator/start" in javascript
     assert 'window.location.assign(' in javascript
     assert '"/creator"' in javascript
+
+
+def test_creator_state_requires_started_creator(
+    chooser_server,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        urlopen(
+            server_url(
+                chooser_server,
+                "/api/creator/state",
+            ),
+            timeout=2,
+        )
+
+    assert exc_info.value.code == 409
+
+
+def test_creator_state_exposes_current_questionnaire_section(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    payload = read_json(
+        chooser_server,
+        "/api/creator/state",
+    )
+
+    creator = payload[
+        "creator"
+    ]
+
+    assert creator[
+        "started"
+    ] is True
+
+    assert creator[
+        "stage"
+    ][
+        "id"
+    ] == "basics"
+
+    assert creator[
+        "current_question_id"
+    ] == "display_name"
+
+    assert creator[
+        "section_progress"
+    ][
+        "resolved_questions"
+    ] == 0
+
+    assert creator[
+        "section_progress"
+    ][
+        "visible_questions"
+    ] == len(
+        creator[
+            "questions"
+        ]
+    )
+
+    assert creator[
+        "questions"
+    ]
+
+    first = creator[
+        "questions"
+    ][0]
+
+    assert first[
+        "id"
+    ] == "display_name"
+
+    assert first[
+        "kind"
+    ] == "short_text"
+
+    assert first[
+        "required"
+    ] is True
+
+    assert first[
+        "answered"
+    ] is False
+
+    assert first[
+        "skipped"
+    ] is False
+
+    # Internal mapping and visibility mechanics are not API surface.
+    assert "binding" not in first
+    assert "condition" not in first
+
+
+def test_creator_javascript_loads_read_only_state(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "/api/creator/state" in javascript
+    assert "renderCreatorState" in javascript
+
+    # Mutation arrives in a later commit.
+    assert "/api/creator/answer" not in javascript
+    assert "/api/creator/continue" not in javascript
 

@@ -26,21 +26,26 @@
       <h1>Create a companion</h1>
 
       <p>
-        Build someone new section by section. Your questionnaire
-        answers, confirmed sections, and generated persona material
-        remain separate while you work.
+        Build someone new section by section. Your answers and
+        generated persona material remain separate while you work.
       </p>
     </header>
 
     <section class="chooser-card">
       <div class="chooser-card-copy">
-        <h2>Creator ready</h2>
+        <h2 id="creator-stage-title">
+          Loading creator…
+        </h2>
 
-        <p>
-          The creation session has started. The questionnaire
-          interface will be connected here next.
+        <p id="creator-progress">
+          Loading questionnaire state…
         </p>
       </div>
+
+      <div
+        id="creator-questions"
+        aria-live="polite"
+      ></div>
 
       <a
         class="secondary-button"
@@ -49,6 +54,15 @@
         Back to companions
       </a>
     </section>
+
+    <div
+      id="creator-error"
+      class="ui-error chooser-error"
+      role="alert"
+      hidden
+    ></div>
   </main>
+
+  <script src="/creator.js"></script>
 </body>
 </html>
