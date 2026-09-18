@@ -51,6 +51,9 @@ from app.creator.synthesis import (
     SynthesisReadiness,
     SynthesisReadinessBackend,
 )
+from app.creator.voice_selection import (
+    VoiceSelection,
+)
 from app.creator.session import (
     CreationSession,
 )
@@ -704,6 +707,19 @@ class CompanionCreatorWebState:
                         draft
                         .review_synthesis_edited
                     ),
+                )
+
+            if (
+                review is not None
+                and draft.review_voice_selection
+                is not None
+            ):
+                review = (
+                    review
+                    .with_voice_selection(
+                        draft
+                        .review_voice_selection
+                    )
                 )
 
             self._session = session
@@ -1431,6 +1447,53 @@ class CompanionCreatorWebState:
                 self._review
                 .with_synthesis_edits(
                     **changes
+                )
+            )
+
+            self._autosave_locked()
+
+            return self._review
+
+    def update_review_voice_selection(
+        self,
+        voice_selection,
+    ):
+        """
+        Select a concrete voice for the current creation review.
+
+        Persistence is immediate through the normal creator autosave path.
+        Voice materialization remains outside this state transition.
+        """
+
+        if not isinstance(
+            voice_selection,
+            VoiceSelection,
+        ):
+            raise TypeError(
+                "voice_selection must be an "
+                "existing or cloned voice selection"
+            )
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            if (
+                self._review is None
+                or self._session.current_stage.id
+                != "review"
+            ):
+                raise RuntimeError(
+                    "Companion review is not ready"
+                )
+
+            self._review = (
+                self._review
+                .with_voice_selection(
+                    voice_selection
                 )
             )
 

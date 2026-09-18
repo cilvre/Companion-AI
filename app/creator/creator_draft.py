@@ -45,9 +45,15 @@ from app.creator.session import (
 from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
+from app.creator.voice_selection import (
+    ClonedVoiceSelection,
+    ExistingVoiceSelection,
+    VoiceCloneSample,
+    VoiceSelection,
+)
 
 
-CREATOR_DRAFT_SCHEMA_VERSION = 1
+CREATOR_DRAFT_SCHEMA_VERSION = 2
 
 _STAGE_IDS = tuple(
     stage.id
@@ -1307,6 +1313,166 @@ def _synthesis_from_mapping(
     )
 
 
+def _voice_selection_to_mapping(
+    value,
+):
+    if value is None:
+        return None
+
+    if isinstance(
+        value,
+        ExistingVoiceSelection,
+    ):
+        return {
+            "kind": value.kind.value,
+            "provider_id": value.provider_id,
+            "voice_id": value.voice_id,
+            "display_name": value.display_name,
+        }
+
+    if isinstance(
+        value,
+        ClonedVoiceSelection,
+    ):
+        return {
+            "kind": value.kind.value,
+            "sample": {
+                "upload_id": (
+                    value.sample.upload_id
+                ),
+                "original_filename": (
+                    value
+                    .sample
+                    .original_filename
+                ),
+                "duration_seconds": (
+                    value
+                    .sample
+                    .duration_seconds
+                ),
+                "media_type": (
+                    value.sample.media_type
+                ),
+            },
+            "permission_confirmed": (
+                value.permission_confirmed
+            ),
+        }
+
+    raise TypeError(
+        "voice selection must be an existing "
+        "or cloned voice selection"
+    )
+
+
+def _voice_selection_from_mapping(
+    value,
+):
+    if value is None:
+        return None
+
+    if not isinstance(
+        value,
+        Mapping,
+    ):
+        raise TypeError(
+            "creator draft voice selection "
+            "must be an object or null"
+        )
+
+    kind = value.get(
+        "kind"
+    )
+
+    if kind == "existing":
+        _require_exact_keys(
+            value,
+            {
+                "kind",
+                "provider_id",
+                "voice_id",
+                "display_name",
+            },
+            label=(
+                "creator draft existing "
+                "voice selection"
+            ),
+        )
+
+        return ExistingVoiceSelection(
+            provider_id=value[
+                "provider_id"
+            ],
+            voice_id=value[
+                "voice_id"
+            ],
+            display_name=value[
+                "display_name"
+            ],
+        )
+
+    if kind == "clone":
+        _require_exact_keys(
+            value,
+            {
+                "kind",
+                "sample",
+                "permission_confirmed",
+            },
+            label=(
+                "creator draft cloned "
+                "voice selection"
+            ),
+        )
+
+        sample_value = value[
+            "sample"
+        ]
+
+        _require_exact_keys(
+            sample_value,
+            {
+                "upload_id",
+                "original_filename",
+                "duration_seconds",
+                "media_type",
+            },
+            label=(
+                "creator draft voice "
+                "clone sample"
+            ),
+        )
+
+        return ClonedVoiceSelection(
+            sample=VoiceCloneSample(
+                upload_id=sample_value[
+                    "upload_id"
+                ],
+                original_filename=(
+                    sample_value[
+                        "original_filename"
+                    ]
+                ),
+                duration_seconds=(
+                    sample_value[
+                        "duration_seconds"
+                    ]
+                ),
+                media_type=sample_value[
+                    "media_type"
+                ],
+            ),
+            permission_confirmed=value[
+                "permission_confirmed"
+            ],
+        )
+
+    raise ValueError(
+        "unsupported creator draft "
+        "voice selection kind"
+    )
+
+
 @dataclass(
     frozen=True,
 )
@@ -1344,6 +1510,11 @@ class CreatorDraft:
     ) = None
 
     review_synthesis_edited: bool = False
+
+    review_voice_selection: (
+        VoiceSelection
+        | None
+    ) = None
 
     schema_version: int = (
         CREATOR_DRAFT_SCHEMA_VERSION
@@ -1509,6 +1680,30 @@ class CreatorDraft:
             raise ValueError(
                 "review cannot be marked edited "
                 "without review synthesis"
+            )
+
+        if (
+            self.review_voice_selection
+            is not None
+            and not isinstance(
+                self.review_voice_selection,
+                VoiceSelection,
+            )
+        ):
+            raise TypeError(
+                "review_voice_selection must be "
+                "an existing or cloned voice "
+                "selection or None"
+            )
+
+        if (
+            self.review_synthesis is None
+            and self.review_voice_selection
+            is not None
+        ):
+            raise ValueError(
+                "voice selection requires "
+                "review synthesis"
             )
 
         session_answers = (
@@ -1744,6 +1939,11 @@ class CreatorDraft:
                 if review is not None
                 else False
             ),
+            review_voice_selection=(
+                review.voice_selection
+                if review is not None
+                else None
+            ),
         )
 
     def to_mapping(
@@ -1801,6 +2001,12 @@ class CreatorDraft:
                         self
                         .review_synthesis_edited
                     ),
+                    "voice_selection": (
+                        _voice_selection_to_mapping(
+                            self
+                            .review_voice_selection
+                        )
+                    ),
                 }
             ),
         }
@@ -1841,7 +2047,10 @@ class CreatorDraft:
                 int,
             )
             or schema_version
-            != CREATOR_DRAFT_SCHEMA_VERSION
+            not in {
+                1,
+                CREATOR_DRAFT_SCHEMA_VERSION,
+            }
         ):
             raise ValueError(
                 "unsupported creator draft "
@@ -1867,14 +2076,24 @@ class CreatorDraft:
 
         review_synthesis = None
         review_synthesis_edited = False
+        review_voice_selection = None
 
         if review_value is not None:
-            _require_exact_keys(
-                review_value,
-                {
+            if schema_version == 1:
+                expected_review_fields = {
                     "synthesis",
                     "synthesis_edited",
-                },
+                }
+            else:
+                expected_review_fields = {
+                    "synthesis",
+                    "synthesis_edited",
+                    "voice_selection",
+                }
+
+            _require_exact_keys(
+                review_value,
+                expected_review_fields,
                 label="creator draft review",
             )
 
@@ -1892,6 +2111,18 @@ class CreatorDraft:
                     "synthesis_edited"
                 ]
             )
+
+            if (
+                schema_version
+                == CREATOR_DRAFT_SCHEMA_VERSION
+            ):
+                review_voice_selection = (
+                    _voice_selection_from_mapping(
+                        review_value[
+                            "voice_selection"
+                        ]
+                    )
+                )
 
         return cls(
             draft_id=value[
@@ -1926,9 +2157,9 @@ class CreatorDraft:
             ),
             revisions=tuple(
                 _revision_from_mapping(
-                    revision_value
+                    revision
                 )
-                for revision_value
+                for revision
                 in revision_values
             ),
             synthesis_state=(
@@ -1949,7 +2180,10 @@ class CreatorDraft:
             review_synthesis_edited=(
                 review_synthesis_edited
             ),
+            review_voice_selection=(
+                review_voice_selection
+            ),
             schema_version=(
-                schema_version
+                CREATOR_DRAFT_SCHEMA_VERSION
             ),
         )

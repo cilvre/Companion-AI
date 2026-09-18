@@ -47,6 +47,11 @@ from app.creator.session import (
 from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
+from app.creator.voice_selection import (
+    ClonedVoiceSelection,
+    ExistingVoiceSelection,
+    VoiceCloneSample,
+)
 
 
 def sample_answer(
@@ -805,4 +810,205 @@ def test_creator_draft_rejects_display_name_drift():
                 SectionSynthesisState
                 .empty()
             ),
+        )
+
+
+def review_ready_draft_with_voice(
+    voice_selection,
+):
+    session, revisions = (
+        complete_questionnaire_revisions()
+    )
+
+    synthesis_state = (
+        ready_synthesis_state(
+            revisions
+        )
+    )
+
+    generated = {
+        generation.output.value: (
+            generation.text
+        )
+        for generation
+        in synthesis_state.generations
+    }
+
+    review_synthesis = (
+        PersonaSynthesisResult
+        .from_mapping(
+            generated
+        )
+    )
+
+    state = CreatorDraftSessionState(
+        current_stage_id="review",
+        current_question_id=None,
+        answers=tuple(
+            session.answers.items()
+        ),
+        skipped_question_ids=(
+            session.skipped_question_ids
+        ),
+        completed_stage_ids=tuple(
+            stage.id
+            for stage
+            in DEFAULT_CREATION_STAGES
+            if stage.id
+            not in {
+                "review",
+                "creation",
+            }
+        ),
+        overall_floor=0.98,
+    )
+
+    return CreatorDraft(
+        draft_id=str(
+            uuid4()
+        ),
+        created_at=datetime(
+            2026,
+            9,
+            18,
+            21,
+            0,
+            tzinfo=timezone.utc,
+        ),
+        updated_at=datetime(
+            2026,
+            9,
+            18,
+            21,
+            1,
+            tzinfo=timezone.utc,
+        ),
+        display_name="Rowan Vale",
+        session=state,
+        revisions=tuple(
+            revisions.values()
+        ),
+        synthesis_state=(
+            synthesis_state
+        ),
+        review_synthesis=(
+            review_synthesis
+        ),
+        review_synthesis_edited=False,
+        review_voice_selection=(
+            voice_selection
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "voice_selection",
+    (
+        ExistingVoiceSelection(
+            provider_id="speech-provider",
+            voice_id="warm-voice",
+            display_name="Warm Voice",
+        ),
+        ClonedVoiceSelection(
+            sample=VoiceCloneSample(
+                upload_id="upload-123",
+                original_filename="sample.wav",
+                duration_seconds=12.5,
+                media_type="audio/wav",
+            ),
+            permission_confirmed=True,
+        ),
+    ),
+)
+def test_creator_draft_round_trips_voice_selection(
+    voice_selection,
+):
+    draft = review_ready_draft_with_voice(
+        voice_selection
+    )
+
+    payload = draft.to_mapping()
+
+    restored = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    assert (
+        restored.review_voice_selection
+        == voice_selection
+    )
+
+    assert (
+        payload[
+            "review"
+        ][
+            "voice_selection"
+        ][
+            "kind"
+        ]
+        == voice_selection.kind.value
+    )
+
+
+def test_creator_draft_migrates_schema_one_review_without_voice():
+    draft = review_ready_draft_with_voice(
+        None
+    )
+
+    payload = draft.to_mapping()
+
+    payload[
+        "schema_version"
+    ] = 1
+
+    payload[
+        "review"
+    ].pop(
+        "voice_selection"
+    )
+
+    restored = CreatorDraft.from_mapping(
+        payload
+    )
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        restored.review_voice_selection
+        is None
+    )
+
+
+def test_creator_draft_rejects_unknown_voice_selection_field():
+    draft = review_ready_draft_with_voice(
+        ExistingVoiceSelection(
+            provider_id="speech-provider",
+            voice_id="warm-voice",
+            display_name="Warm Voice",
+        )
+    )
+
+    payload = draft.to_mapping()
+
+    payload[
+        "review"
+    ][
+        "voice_selection"
+    ][
+        "unexpected"
+    ] = True
+
+    with pytest.raises(
+        ValueError,
+        match="unknown field",
+    ):
+        CreatorDraft.from_mapping(
+            payload
         )

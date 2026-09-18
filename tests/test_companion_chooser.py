@@ -12,6 +12,10 @@ import pytest
 
 import app.companion_chooser as chooser
 from app.companion import CompanionProfile
+from app.creator.voice_selection import (
+    ExistingVoiceSelection,
+)
+
 from app.creator.catalog import (
     DEFAULT_CREATOR_QUESTIONNAIRE,
 )
@@ -4222,4 +4226,67 @@ def test_chooser_has_confirmed_creator_draft_deletion_ui(
     assert (
         "You won’t be able to continue from where "
         in javascript
+    )
+
+
+def test_creator_voice_selection_autosaves_and_restores(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    selection = ExistingVoiceSelection(
+        provider_id="speech-provider",
+        voice_id="warm-voice",
+        display_name="Warm Voice",
+    )
+
+    creator_state.update_review_voice_selection(
+        selection
+    )
+
+    draft_id = (
+        creator_state.draft_id()
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        saved.review_voice_selection
+        == selection
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=(
+            chooser_server
+            .creator_draft_store
+        ),
+    )
+
+    session = resumed.resume(
+        draft_id
+    )
+
+    assert (
+        session.current_stage.id
+        == "review"
+    )
+
+    review = resumed.review()
+
+    assert review is not None
+
+    assert (
+        review.voice_selection
+        == selection
     )
