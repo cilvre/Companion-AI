@@ -27,6 +27,7 @@ from app.creator.catalog import (
     DEFAULT_CREATOR_QUESTIONNAIRE,
 )
 from app.creator.flow import (
+    DEFAULT_CREATION_STAGES,
     QUESTIONNAIRE_STAGE_IDS,
 )
 from app.creator.section_revision import (
@@ -60,6 +61,12 @@ WEB_ROOT = PROJECT_ROOT / "web"
 MAX_REQUEST_BYTES = 64 * 1024
 
 MAX_CONSECUTIVE_SYNTHESIS_FAILURES = 3
+
+CREATOR_STAGE_TITLES = {
+    stage.id: stage.title
+    for stage
+    in DEFAULT_CREATION_STAGES
+}
 
 
 @dataclass(frozen=True)
@@ -1468,6 +1475,8 @@ class CompanionChooserState:
         self._model_readiness = None
         self._model_error = None
 
+        self._draft_store = draft_store
+
         self._creator_state = (
             CompanionCreatorWebState(
                 synthesis_backend,
@@ -1628,6 +1637,97 @@ class CompanionChooserState:
                 )
 
             return self._creator_state.start()
+
+    def resume_creator(
+        self,
+        draft_id,
+    ) -> CreationSession:
+        with self._lock:
+            if self._selected is not None:
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+        # As with fresh creation, do not hold the chooser lock
+        # across the network-backed model readiness check.
+        status = self.refresh_model_readiness()
+
+        if not status["ready"]:
+            with self._lock:
+                readiness = (
+                    self._model_readiness
+                )
+
+            raise CompanionCreatorSynthesisUnavailable(
+                status["message"]
+                or "Companion AI model is not ready",
+                readiness=readiness,
+            )
+
+        with self._lock:
+            if self._selected is not None:
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+            return self._creator_state.resume(
+                draft_id
+            )
+
+    def serialized_creator_drafts(
+        self,
+    ):
+        """
+        Expose only chooser-safe metadata for resumable drafts.
+
+        Questionnaire answers, synthesis prose, context, revisions, and
+        generation provenance remain private to the creator domain.
+        """
+
+        if self._draft_store is None:
+            return []
+
+        rows = []
+
+        for draft in self._draft_store.list():
+            stage_id = (
+                draft.session.current_stage_id
+            )
+
+            try:
+                stage_title = (
+                    CREATOR_STAGE_TITLES[
+                        stage_id
+                    ]
+                )
+            except KeyError as exc:
+                raise CreatorDraftStorageError(
+                    "Creator draft references an "
+                    "unknown creation stage"
+                ) from exc
+
+            rows.append(
+                {
+                    "draft_id": draft.draft_id,
+                    "display_name": (
+                        draft.display_name
+                    ),
+                    "stage_id": stage_id,
+                    "stage_title": stage_title,
+                    "progress": (
+                        draft.session
+                        .overall_floor
+                    ),
+                    "updated_at": (
+                        draft.updated_at
+                        .isoformat()
+                    ),
+                }
+            )
+
+        return rows
 
     def companions(
         self,
@@ -2383,6 +2483,32 @@ class CompanionChooserRequestHandler(
             self._serve_creator_state()
             return
 
+        if (
+            parsed.path
+            == "/api/creator/drafts"
+        ):
+            try:
+                drafts = (
+                    self.chooser_state
+                    .serialized_creator_drafts()
+                )
+            except (
+                OSError,
+                CreatorDraftStorageError,
+            ):
+                self._send_json_error(
+                    "Could not load creator drafts",
+                    status=500,
+                )
+                return
+
+            self._send_json(
+                {
+                    "drafts": drafts,
+                }
+            )
+            return
+
         if parsed.path == "/api/companions":
             self._send_json(
                 {
@@ -2460,6 +2586,124 @@ class CompanionChooserRequestHandler(
                     status=503,
                 )
                 return
+            except RuntimeError as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=409,
+                )
+                return
+
+            self._send_json(
+                {
+                    "creator": (
+                        self.chooser_state
+                        .creator_state()
+                        .serialized_state()
+                    ),
+                }
+            )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/resume"
+        ):
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=400,
+                )
+                return
+
+            allowed = {
+                "draft_id",
+            }
+
+            unknown = (
+                set(payload)
+                - allowed
+            )
+
+            if unknown:
+                self._send_json_error(
+                    "Unknown creator resume field: "
+                    + sorted(unknown)[0],
+                    status=400,
+                )
+                return
+
+            draft_id = payload.get(
+                "draft_id"
+            )
+
+            if (
+                not isinstance(
+                    draft_id,
+                    str,
+                )
+                or not draft_id.strip()
+            ):
+                self._send_json_error(
+                    "draft_id is required",
+                    status=400,
+                )
+                return
+
+            try:
+                self.chooser_state.resume_creator(
+                    draft_id
+                )
+
+            except CompanionCreatorSynthesisUnavailable as exc:
+                response_payload = {
+                    "error": str(exc),
+                    "model": (
+                        self.chooser_state
+                        .serialized_model_status()
+                    ),
+                }
+
+                if exc.readiness is not None:
+                    response_payload[
+                        "readiness"
+                    ] = (
+                        _serialize_synthesis_readiness(
+                            exc.readiness
+                        )
+                    )
+
+                self._send_json(
+                    response_payload,
+                    status=503,
+                )
+                return
+
+            except FileNotFoundError:
+                self._send_json_error(
+                    "Creator draft not found",
+                    status=404,
+                )
+                return
+
+            except (
+                TypeError,
+                ValueError,
+            ) as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=400,
+                )
+                return
+
+            except CompanionCreatorPersistenceError:
+                self._send_json_error(
+                    "Could not restore creator draft",
+                    status=500,
+                )
+                return
+
             except RuntimeError as exc:
                 self._send_json_error(
                     str(exc),

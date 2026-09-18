@@ -479,6 +479,272 @@ function buildCompanionCard(companion) {
 }
 
 
+function draftDisplayName(draft) {
+  if (
+    typeof draft.display_name === "string"
+    && draft.display_name.trim()
+  ) {
+    return draft.display_name.trim();
+  }
+
+  return "Unnamed companion";
+}
+
+
+function draftProgressPercent(draft) {
+  const raw = Number(
+    draft.progress
+  );
+
+  if (!Number.isFinite(raw)) {
+    return 0;
+  }
+
+  return Math.round(
+    Math.max(
+      0,
+      Math.min(
+        1,
+        raw
+      )
+    ) * 100
+  );
+}
+
+
+function draftSavedLabel(value) {
+  const date = new Date(
+    value
+  );
+
+  if (
+    Number.isNaN(
+      date.getTime()
+    )
+  ) {
+    return "Saved recently";
+  }
+
+  return (
+    "Saved "
+    + date.toLocaleString(
+      [],
+      {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }
+    )
+  );
+}
+
+
+async function resumeCreatorDraft(draft) {
+  clearChooserError();
+  setChooserBusy(true);
+
+  const displayName = draftDisplayName(
+    draft
+  );
+
+  chooserStatus.textContent = (
+    `Opening ${displayName}…`
+  );
+
+  try {
+    const response = await fetch(
+      "/api/creator/resume",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          {
+            draft_id: draft.draft_id,
+          }
+        ),
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      if (payload.model) {
+        renderModelStatus(
+          payload.model
+        );
+      }
+
+      throw new Error(
+        payload.error
+        || "Could not continue companion creation."
+      );
+    }
+
+    window.location.assign(
+      "/creator"
+    );
+  } catch (error) {
+    chooserStatus.textContent = "";
+
+    showChooserError(
+      error.message
+      || "Could not continue companion creation."
+    );
+
+    setChooserBusy(false);
+  }
+}
+
+
+function buildCreatorDraftCard(draft) {
+  const card = document.createElement(
+    "article"
+  );
+
+  card.className = (
+    "chooser-card chooser-draft-card"
+  );
+
+  const portrait = document.createElement(
+    "div"
+  );
+
+  portrait.className = "chooser-card-portrait";
+
+  const placeholder = document.createElement(
+    "div"
+  );
+
+  placeholder.className = (
+    "chooser-card-placeholder"
+  );
+
+  const displayName = draftDisplayName(
+    draft
+  );
+
+  placeholder.textContent = companionInitial(
+    displayName
+  );
+
+  portrait.appendChild(
+    placeholder
+  );
+
+  const copy = document.createElement(
+    "div"
+  );
+
+  copy.className = "chooser-card-copy";
+
+  const name = document.createElement(
+    "h2"
+  );
+
+  name.textContent = displayName;
+
+  const subtitle = document.createElement(
+    "p"
+  );
+
+  subtitle.textContent = "Continue creating";
+
+  const progress = document.createElement(
+    "p"
+  );
+
+  progress.textContent = (
+    `${draft.stage_title} · `
+    + `${draftProgressPercent(draft)}% complete`
+  );
+
+  const saved = document.createElement(
+    "p"
+  );
+
+  saved.textContent = draftSavedLabel(
+    draft.updated_at
+  );
+
+  copy.append(
+    name,
+    subtitle,
+    progress,
+    saved
+  );
+
+  const button = document.createElement(
+    "button"
+  );
+
+  button.className = (
+    "secondary-button chooser-button"
+  );
+
+  button.type = "button";
+  button.textContent = "Continue creating";
+
+  button.disabled = (
+    chooserBusy
+    || !modelReady
+  );
+
+  button.addEventListener(
+    "click",
+    () => resumeCreatorDraft(
+      draft
+    )
+  );
+
+  card.append(
+    portrait,
+    copy,
+    button
+  );
+
+  return card;
+}
+
+
+async function loadCreatorDrafts() {
+  try {
+    const response = await fetch(
+      "/api/creator/drafts",
+      {
+        cache: "no-store",
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not load unfinished creations."
+      );
+    }
+
+    for (
+      const draft
+      of payload.drafts
+    ) {
+      chooserGrid.insertBefore(
+        buildCreatorDraftCard(
+          draft
+        ),
+        meetSomeoneNewCard
+      );
+    }
+  } catch (error) {
+    showChooserError(
+      error.message
+      || "Could not load unfinished creations."
+    );
+  }
+}
+
+
 async function loadCompanions() {
   clearChooserError();
 
@@ -504,7 +770,12 @@ async function loadCompanions() {
         buildCompanionCard(
           companion
         ),
-        meetSomeoneNewCard
+        (
+          chooserGrid.querySelector(
+            ".chooser-draft-card"
+          )
+          || meetSomeoneNewCard
+        )
       );
     }
 
@@ -583,4 +854,5 @@ modelCheckButton.addEventListener(
 
 
 loadCompanions();
+loadCreatorDrafts();
 initializeModelStatus();

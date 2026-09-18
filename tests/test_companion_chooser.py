@@ -3584,3 +3584,374 @@ def test_resumed_stale_synthesis_can_be_retried(
         == stale_generation.attempt_number
         + 1
     )
+
+
+def test_creator_drafts_api_exposes_only_resume_metadata(
+    chooser_server,
+):
+    started = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    question = (
+        creator_state
+        .session()
+        .current_question()
+    )
+
+    assert question.id == "display_name"
+
+    post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": question.id,
+            "answer": "Rowan Vale",
+        },
+    )
+
+    payload = read_json(
+        chooser_server,
+        "/api/creator/drafts",
+    )
+
+    assert len(
+        payload[
+            "drafts"
+        ]
+    ) == 1
+
+    draft = payload[
+        "drafts"
+    ][0]
+
+    assert set(
+        draft
+    ) == {
+        "draft_id",
+        "display_name",
+        "stage_id",
+        "stage_title",
+        "progress",
+        "updated_at",
+    }
+
+    assert (
+        draft[
+            "draft_id"
+        ]
+        == started[
+            "creator"
+        ][
+            "draft"
+        ][
+            "id"
+        ]
+    )
+
+    assert (
+        draft[
+            "display_name"
+        ]
+        == "Rowan Vale"
+    )
+
+    assert (
+        draft[
+            "stage_id"
+        ]
+        == "basics"
+    )
+
+    assert (
+        draft[
+            "stage_title"
+        ]
+        == "The basics"
+    )
+
+    assert (
+        0.0
+        < draft[
+            "progress"
+        ]
+        <= 1.0
+    )
+
+    assert isinstance(
+        draft[
+            "updated_at"
+        ],
+        str,
+    )
+
+    encoded = json.dumps(
+        payload
+    )
+
+    for private_key in (
+        '"answers"',
+        '"synthesis"',
+        '"context"',
+        '"revisions"',
+        '"provenance"',
+    ):
+        assert private_key not in encoded
+
+
+def test_creator_drafts_api_supports_unnamed_draft(
+    chooser_server,
+):
+    started = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    payload = read_json(
+        chooser_server,
+        "/api/creator/drafts",
+    )
+
+    draft = payload[
+        "drafts"
+    ][0]
+
+    assert (
+        draft[
+            "draft_id"
+        ]
+        == started[
+            "creator"
+        ][
+            "draft"
+        ][
+            "id"
+        ]
+    )
+
+    assert draft[
+        "display_name"
+    ] is None
+
+
+def test_creator_resume_api_restores_saved_draft(
+    chooser_server,
+):
+    first = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    first_id = first[
+        "creator"
+    ][
+        "draft"
+    ][
+        "id"
+    ]
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    question = (
+        creator_state
+        .session()
+        .current_question()
+    )
+
+    answered = post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": question.id,
+            "answer": "Rowan Vale",
+        },
+    )
+
+    expected_question_id = answered[
+        "creator"
+    ][
+        "current_question_id"
+    ]
+
+    second = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    assert (
+        second[
+            "creator"
+        ][
+            "draft"
+        ][
+            "id"
+        ]
+        != first_id
+    )
+
+    resumed = post_json(
+        chooser_server,
+        "/api/creator/resume",
+        {
+            "draft_id": first_id,
+        },
+    )
+
+    creator = resumed[
+        "creator"
+    ]
+
+    assert (
+        creator[
+            "draft"
+        ][
+            "id"
+        ]
+        == first_id
+    )
+
+    assert (
+        creator[
+            "current_question_id"
+        ]
+        == expected_question_id
+    )
+
+    assert (
+        chooser_server
+        .chooser_state
+        .creator_state()
+        .session()
+        .answers[
+            "display_name"
+        ]
+        == "Rowan Vale"
+    )
+
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+
+def test_creator_resume_api_rejects_missing_draft(
+    chooser_server,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/resume",
+            {
+                "draft_id": (
+                    "00000000-0000-0000-"
+                    "0000-000000000000"
+                ),
+            },
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 404
+
+        payload = json.loads(
+            error.read()
+        )
+
+        assert (
+            payload[
+                "error"
+            ]
+            == "Creator draft not found"
+        )
+
+    finally:
+        error.close()
+
+
+def test_chooser_javascript_exposes_resumable_drafts(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/chooser.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "/api/creator/drafts"
+        in javascript
+    )
+
+    assert (
+        "/api/creator/resume"
+        in javascript
+    )
+
+    assert (
+        "Continue creating"
+        in javascript
+    )
+
+    assert (
+        "Unnamed companion"
+        in javascript
+    )
+
+
+def test_creator_javascript_can_regenerate_stale_synthesis(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        'generation.status === "stale"'
+        in javascript
+    )
+
+    assert (
+        '"Regenerate"'
+        in javascript
+    )
+
+    assert (
+        "/api/creator/retry"
+        in javascript
+    )

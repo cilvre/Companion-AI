@@ -820,6 +820,7 @@ function renderSynthesisStatus(
 
     if (
       generation.status === "failed"
+      || generation.status === "stale"
     ) {
       const retry = document.createElement(
         "button"
@@ -831,7 +832,11 @@ function renderSynthesisStatus(
         + "creator-synthesis-retry"
       );
 
-      retry.textContent = "Retry";
+      retry.textContent = (
+        generation.status === "stale"
+          ? "Regenerate"
+          : "Retry"
+      );
 
       retry.addEventListener(
         "click",
