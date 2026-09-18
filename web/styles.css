@@ -1888,3 +1888,94 @@ select {
     width: 100%;
   }
 }
+
+
+/* Creator draft deletion */
+
+.chooser-draft-actions {
+  margin-top: auto;
+  display: grid;
+  gap: 9px;
+}
+
+.chooser-draft-actions .chooser-button {
+  margin-top: 0;
+}
+
+.chooser-draft-delete {
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.chooser-draft-delete:hover {
+  color: var(--red);
+}
+
+.creator-draft-delete-dialog {
+  width: min(460px, calc(100% - 36px));
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel-deep);
+  color: var(--text);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+}
+
+.creator-draft-delete-dialog::backdrop {
+  background: rgba(4, 8, 15, 0.72);
+}
+
+.creator-draft-delete-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.creator-draft-delete-dialog p {
+  margin: 14px 0 0;
+  color: var(--text-soft);
+  line-height: 1.55;
+}
+
+.creator-draft-delete-actions {
+  margin-top: 22px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.danger-button {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(229, 107, 116, 0.45);
+  border-radius: var(--radius-sm);
+  background: rgba(229, 107, 116, 0.13);
+  color: #ef9ca2;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: rgba(229, 107, 116, 0.20);
+}
+
+.danger-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 620px) {
+  .creator-draft-delete-actions {
+    flex-direction: column-reverse;
+  }
+
+  .creator-draft-delete-actions button {
+    width: 100%;
+  }
+}

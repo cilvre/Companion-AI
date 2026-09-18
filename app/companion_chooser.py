@@ -380,7 +380,7 @@ class CompanionCreatorWebState:
         )
 
         try:
-            self._draft_store.save(
+            self._draft_store.save_existing(
                 draft
             )
         except (
@@ -435,6 +435,45 @@ class CompanionCreatorWebState:
     ):
         with self._lock:
             return self._draft_id
+
+    def delete_draft(
+        self,
+        draft_id,
+    ):
+        """
+        Permanently delete one durable draft.
+
+        The creator lock is held across deletion so an active worker cannot
+        autosave the same draft concurrently. If the deleted draft is the
+        active creator, its session token and in-memory state are invalidated.
+        """
+
+        with self._lock:
+            if self._draft_store is None:
+                raise CompanionCreatorPersistenceError(
+                    "Creator draft storage is not configured"
+                )
+
+            normalized = (
+                self._draft_store.delete(
+                    draft_id
+                )
+            )
+
+            if self._draft_id == normalized:
+                self._session = None
+                self._revisions = {}
+                self._synthesis_state = None
+                self._session_token = None
+                self._consecutive_synthesis_failures = 0
+                self._review = None
+
+                self._draft_id = None
+                self._draft_created_at = None
+                self._draft_last_saved_at = None
+                self._draft_save_error = None
+
+            return normalized
 
     def require_synthesis_readiness(
         self,
@@ -1676,6 +1715,18 @@ class CompanionChooserState:
                 draft_id
             )
 
+    def delete_creator_draft(
+        self,
+        draft_id,
+    ):
+        """
+        Delete a creator draft without requiring model readiness.
+        """
+
+        return self._creator_state.delete_draft(
+            draft_id
+        )
+
     def serialized_creator_drafts(
         self,
     ):
@@ -2600,6 +2651,98 @@ class CompanionChooserRequestHandler(
                         .creator_state()
                         .serialized_state()
                     ),
+                }
+            )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/drafts/delete"
+        ):
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=400,
+                )
+                return
+
+            allowed = {
+                "draft_id",
+            }
+
+            unknown = (
+                set(payload)
+                - allowed
+            )
+
+            if unknown:
+                self._send_json_error(
+                    "Unknown creator draft deletion field: "
+                    + sorted(unknown)[0],
+                    status=400,
+                )
+                return
+
+            draft_id = payload.get(
+                "draft_id"
+            )
+
+            if (
+                not isinstance(
+                    draft_id,
+                    str,
+                )
+                or not draft_id.strip()
+            ):
+                self._send_json_error(
+                    "draft_id is required",
+                    status=400,
+                )
+                return
+
+            try:
+                deleted_id = (
+                    self.chooser_state
+                    .delete_creator_draft(
+                        draft_id
+                    )
+                )
+
+            except FileNotFoundError:
+                self._send_json_error(
+                    "Creator draft not found",
+                    status=404,
+                )
+                return
+
+            except (
+                TypeError,
+                ValueError,
+            ) as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=400,
+                )
+                return
+
+            except (
+                OSError,
+                CreatorDraftStorageError,
+                CompanionCreatorPersistenceError,
+            ):
+                self._send_json_error(
+                    "Could not delete creator draft",
+                    status=500,
+                )
+                return
+
+            self._send_json(
+                {
+                    "deleted": {
+                        "draft_id": deleted_id,
+                    },
                 }
             )
             return

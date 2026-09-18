@@ -18,6 +18,22 @@ const chooserError = document.querySelector(
   "#chooser-error"
 );
 
+const deleteDraftDialog = document.querySelector(
+  "#creator-draft-delete-dialog"
+);
+
+const deleteDraftMessage = document.querySelector(
+  "#creator-draft-delete-message"
+);
+
+const keepDraftButton = document.querySelector(
+  "#creator-draft-delete-cancel"
+);
+
+const confirmDeleteDraftButton = document.querySelector(
+  "#creator-draft-delete-confirm"
+);
+
 
 const modelStatusDot = document.querySelector(
   "#model-status-dot"
@@ -54,6 +70,7 @@ const modelCheckButton = document.querySelector(
 
 let chooserBusy = false;
 let modelReady = false;
+let pendingDeleteDraft = null;
 
 
 function showChooserError(message) {
@@ -597,6 +614,114 @@ async function resumeCreatorDraft(draft) {
 }
 
 
+function closeDeleteDraftDialog() {
+  pendingDeleteDraft = null;
+
+  if (deleteDraftDialog.open) {
+    deleteDraftDialog.close();
+  }
+}
+
+
+function requestDeleteCreatorDraft(
+  draft,
+  card
+) {
+  clearChooserError();
+
+  const named = (
+    typeof draft.display_name === "string"
+    && draft.display_name.trim()
+  );
+
+  if (named) {
+    deleteDraftMessage.textContent = (
+      "Deleting permanently removes the unfinished "
+      + `creation for “${draft.display_name.trim()}”. `
+      + "You won’t be able to continue from where "
+      + "you left off."
+    );
+  } else {
+    deleteDraftMessage.textContent = (
+      "Deleting permanently removes this unfinished "
+      + "companion. You won’t be able to continue "
+      + "from where you left off."
+    );
+  }
+
+  pendingDeleteDraft = {
+    draft,
+    card,
+  };
+
+  confirmDeleteDraftButton.disabled = false;
+
+  deleteDraftDialog.showModal();
+}
+
+
+async function deleteCreatorDraft() {
+  if (!pendingDeleteDraft) {
+    return;
+  }
+
+  const pending = pendingDeleteDraft;
+
+  confirmDeleteDraftButton.disabled = true;
+
+  try {
+    const response = await fetch(
+      "/api/creator/drafts/delete",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          {
+            draft_id: pending.draft.draft_id,
+          }
+        ),
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error
+        || "Could not delete unfinished creation."
+      );
+    }
+
+    if (
+      !payload.deleted
+      || payload.deleted.draft_id
+      !== pending.draft.draft_id
+    ) {
+      throw new Error(
+        "Draft deletion returned an unexpected result."
+      );
+    }
+
+    pending.card.remove();
+
+    closeDeleteDraftDialog();
+
+    chooserStatus.textContent = (
+      "Unfinished creation deleted."
+    );
+  } catch (error) {
+    confirmDeleteDraftButton.disabled = false;
+
+    showChooserError(
+      error.message
+      || "Could not delete unfinished creation."
+    );
+  }
+}
+
+
 function buildCreatorDraftCard(draft) {
   const card = document.createElement(
     "article"
@@ -674,33 +799,63 @@ function buildCreatorDraftCard(draft) {
     saved
   );
 
-  const button = document.createElement(
+  const actions = document.createElement(
+    "div"
+  );
+
+  actions.className = "chooser-draft-actions";
+
+  const continueButton = document.createElement(
     "button"
   );
 
-  button.className = (
+  continueButton.className = (
     "secondary-button chooser-button"
   );
 
-  button.type = "button";
-  button.textContent = "Continue creating";
+  continueButton.type = "button";
+  continueButton.textContent = "Continue creating";
 
-  button.disabled = (
+  continueButton.disabled = (
     chooserBusy
     || !modelReady
   );
 
-  button.addEventListener(
+  continueButton.addEventListener(
     "click",
     () => resumeCreatorDraft(
       draft
     )
   );
 
+  const deleteButton = document.createElement(
+    "button"
+  );
+
+  deleteButton.className = (
+    "chooser-draft-delete"
+  );
+
+  deleteButton.type = "button";
+  deleteButton.textContent = "Delete draft";
+
+  deleteButton.addEventListener(
+    "click",
+    () => requestDeleteCreatorDraft(
+      draft,
+      card
+    )
+  );
+
+  actions.append(
+    continueButton,
+    deleteButton
+  );
+
   card.append(
     portrait,
     copy,
-    button
+    actions
   );
 
   return card;
@@ -840,6 +995,24 @@ async function startCreator() {
     setChooserBusy(false);
   }
 }
+
+
+keepDraftButton.addEventListener(
+  "click",
+  closeDeleteDraftDialog
+);
+
+confirmDeleteDraftButton.addEventListener(
+  "click",
+  deleteCreatorDraft
+);
+
+deleteDraftDialog.addEventListener(
+  "cancel",
+  () => {
+    pendingDeleteDraft = null;
+  }
+);
 
 
 meetSomeoneNewButton.addEventListener(

@@ -3207,7 +3207,7 @@ def test_browser_creator_surfaces_later_autosave_failure(
     monkeypatch.setattr(
         chooser_server
         .creator_draft_store,
-        "save",
+        "save_existing",
         fail_save,
     )
 
@@ -4018,5 +4018,208 @@ def test_creator_stop_for_now_requires_durable_save(
 
     assert (
         '"Stay on this page until your progress "'
+        in javascript
+    )
+
+
+def test_creator_draft_delete_api_removes_draft(
+    chooser_server,
+):
+    started = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    draft_id = (
+        started[
+            "creator"
+        ][
+            "draft"
+        ][
+            "id"
+        ]
+    )
+
+    deleted = post_json(
+        chooser_server,
+        "/api/creator/drafts/delete",
+        {
+            "draft_id": draft_id,
+        },
+    )
+
+    assert deleted == {
+        "deleted": {
+            "draft_id": draft_id,
+        }
+    }
+
+    assert read_json(
+        chooser_server,
+        "/api/creator/drafts",
+    ) == {
+        "drafts": [],
+    }
+
+    assert (
+        chooser_server
+        .chooser_state
+        .creator_state()
+        .started()
+        is False
+    )
+
+
+def test_creator_draft_delete_api_rejects_missing_draft(
+    chooser_server,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/drafts/delete",
+            {
+                "draft_id": (
+                    "00000000-0000-0000-"
+                    "0000-000000000000"
+                ),
+            },
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 404
+
+        payload = json.loads(
+            error.read()
+        )
+
+        assert (
+            payload[
+                "error"
+            ]
+            == "Creator draft not found"
+        )
+
+    finally:
+        error.close()
+
+
+def test_external_draft_deletion_cannot_be_resurrected_by_autosave(
+    chooser_server,
+):
+    started = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    draft_id = (
+        started[
+            "creator"
+        ][
+            "draft"
+        ][
+            "id"
+        ]
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    session = creator_state.session()
+
+    question = session.current_question()
+
+    assert question is not None
+
+    chooser_server.creator_draft_store.delete(
+        draft_id
+    )
+
+    creator_state.answer_current(
+        question.id,
+        creator_answer_for(
+            question
+        ),
+    )
+
+    assert not (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).exists()
+
+    serialized = (
+        creator_state
+        .serialized_state()
+    )
+
+    assert (
+        serialized[
+            "draft"
+        ][
+            "saved"
+        ]
+        is False
+    )
+
+
+def test_chooser_has_confirmed_creator_draft_deletion_ui(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "No longer interested in meeting this person?"
+        in html
+    )
+
+    assert "Keep draft" in html
+    assert "Delete draft" in html
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/chooser.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "/api/creator/drafts/delete"
+        in javascript
+    )
+
+    assert (
+        "Deleting permanently removes the unfinished "
+        in javascript
+    )
+
+    assert (
+        "You won’t be able to continue from where "
         in javascript
     )

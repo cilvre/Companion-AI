@@ -120,9 +120,11 @@ class CreatorDraftStore:
             draft_dir,
         )
 
-    def save(
+    def _save(
         self,
         draft,
+        *,
+        create_missing,
     ):
         if not isinstance(
             draft,
@@ -130,6 +132,14 @@ class CreatorDraftStore:
         ):
             raise TypeError(
                 "draft must be a CreatorDraft"
+            )
+
+        if not isinstance(
+            create_missing,
+            bool,
+        ):
+            raise TypeError(
+                "create_missing must be boolean"
             )
 
         normalized, draft_dir = (
@@ -144,15 +154,23 @@ class CreatorDraftStore:
                 "UUID formatting"
             )
 
-        self._root.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        if create_missing:
+            self._root.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+        elif not self._root.exists():
+            raise FileNotFoundError(
+                normalized
+            )
 
-        if self._root.is_symlink():
+        if (
+            self._root.is_symlink()
+            or not self._root.is_dir()
+        ):
             raise CreatorDraftStorageError(
-                "Creator draft root must not "
-                "be a symbolic link"
+                "Creator draft root must be "
+                "a safe directory"
             )
 
         os.chmod(
@@ -170,8 +188,12 @@ class CreatorDraftStore:
                     "a safe directory: "
                     f"{draft_dir}"
                 )
-        else:
+        elif create_missing:
             draft_dir.mkdir()
+        else:
+            raise FileNotFoundError(
+                normalized
+            )
 
         os.chmod(
             draft_dir,
@@ -182,6 +204,22 @@ class CreatorDraftStore:
             draft_dir
             / CREATOR_DRAFT_FILENAME
         )
+
+        if not create_missing:
+            if not target.exists():
+                raise FileNotFoundError(
+                    normalized
+                )
+
+            if (
+                target.is_symlink()
+                or not target.is_file()
+            ):
+                raise CreatorDraftStorageError(
+                    "Creator draft record is not "
+                    "a safe file: "
+                    f"{normalized}"
+                )
 
         descriptor, temporary_name = (
             tempfile.mkstemp(
@@ -216,6 +254,7 @@ class CreatorDraftStore:
                 )
 
                 handle.flush()
+
                 os.fsync(
                     handle.fileno()
                 )
@@ -236,6 +275,35 @@ class CreatorDraftStore:
             )
 
         return draft
+
+    def save(
+        self,
+        draft,
+    ):
+        """
+        Create a new draft or replace an existing draft record.
+        """
+
+        return self._save(
+            draft,
+            create_missing=True,
+        )
+
+    def save_existing(
+        self,
+        draft,
+    ):
+        """
+        Replace an existing draft without recreating deleted storage.
+
+        Autosave must use this boundary so deletion is permanent even when
+        an old creator page or synthesis worker still holds in-memory state.
+        """
+
+        return self._save(
+            draft,
+            create_missing=False,
+        )
 
     def load(
         self,
@@ -374,3 +442,5 @@ class CreatorDraftStore:
                 "still exists after deletion: "
                 f"{normalized}"
             )
+
+        return normalized
