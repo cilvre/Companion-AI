@@ -1284,6 +1284,21 @@ function renderCreatorState(
     clearCreatorError();
   }
 
+  if (
+    creator.draft
+    && creator.draft.saved === false
+  ) {
+    showCreatorError(
+      "Your companion creation is still open, "
+      + "but it could not be autosaved"
+      + (
+        creator.draft.error_message
+          ? `: ${creator.draft.error_message}`
+          : "."
+      )
+    );
+  }
+
   document.body.dataset.creatorStage = (
     creator.stage.id
   );

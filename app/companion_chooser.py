@@ -9,7 +9,20 @@ from pathlib import Path
 from threading import Event, RLock, Thread
 from urllib.parse import parse_qs, urlparse
 
+from datetime import (
+    datetime,
+    timezone,
+)
+from uuid import uuid4
+
 from app.companion import CompanionProfile
+from app.creator.creator_draft import (
+    CreatorDraft,
+)
+from app.creator.creator_draft_storage import (
+    CreatorDraftStorageError,
+    CreatorDraftStore,
+)
 from app.creator.catalog import (
     DEFAULT_CREATOR_QUESTIONNAIRE,
 )
@@ -227,6 +240,12 @@ def _serialize_creator_question(
     }
 
 
+class CompanionCreatorPersistenceError(
+    RuntimeError,
+):
+    """The current creator draft could not be safely persisted."""
+
+
 class CompanionCreatorWebState:
     """
     Bootstrap-safe browser creator state.
@@ -239,6 +258,7 @@ class CompanionCreatorWebState:
     def __init__(
         self,
         synthesis_backend=None,
+        draft_store=None,
     ):
         if (
             synthesis_backend is not None
@@ -259,16 +279,154 @@ class CompanionCreatorWebState:
                 "SectionSynthesisBackend"
             )
 
+        if (
+            draft_store is not None
+            and not isinstance(
+                draft_store,
+                CreatorDraftStore,
+            )
+        ):
+            raise TypeError(
+                "draft_store must be a "
+                "CreatorDraftStore or None"
+            )
+
         self._lock = RLock()
         self._synthesis_backend = (
             synthesis_backend
         )
+        self._draft_store = draft_store
+        self._draft_id = None
+        self._draft_created_at = None
+        self._draft_last_saved_at = None
+        self._draft_save_error = None
         self._session = None
         self._revisions = {}
         self._synthesis_state = None
         self._session_token = None
         self._consecutive_synthesis_failures = 0
         self._review = None
+
+    def _next_draft_timestamp_locked(
+        self,
+    ):
+        now = datetime.now(
+            timezone.utc
+        )
+
+        candidates = [
+            now,
+        ]
+
+        if self._draft_created_at is not None:
+            candidates.append(
+                self._draft_created_at
+            )
+
+        if self._draft_last_saved_at is not None:
+            candidates.append(
+                self._draft_last_saved_at
+            )
+
+        return max(
+            candidates
+        )
+
+    def _autosave_locked(
+        self,
+    ):
+        if self._draft_store is None:
+            return None
+
+        if (
+            self._session is None
+            or self._synthesis_state is None
+            or self._draft_id is None
+            or self._draft_created_at is None
+        ):
+            raise RuntimeError(
+                "Creator draft persistence state "
+                "is incomplete"
+            )
+
+        updated_at = (
+            self._next_draft_timestamp_locked()
+        )
+
+        draft = CreatorDraft.capture(
+            draft_id=self._draft_id,
+            created_at=(
+                self._draft_created_at
+            ),
+            updated_at=updated_at,
+            session=self._session,
+            revisions=self._revisions,
+            synthesis_state=(
+                self._synthesis_state
+            ),
+            consecutive_synthesis_failures=(
+                self
+                ._consecutive_synthesis_failures
+            ),
+            review=self._review,
+        )
+
+        try:
+            self._draft_store.save(
+                draft
+            )
+        except (
+            OSError,
+            CreatorDraftStorageError,
+        ) as exc:
+            message = str(
+                exc
+            ).strip()
+
+            self._draft_save_error = (
+                message
+                or exc.__class__.__name__
+            )
+
+            return None
+
+        self._draft_last_saved_at = (
+            draft.updated_at
+        )
+
+        self._draft_save_error = None
+
+        return draft
+
+    def _serialize_draft_locked(
+        self,
+    ):
+        if self._draft_id is None:
+            return None
+
+        return {
+            "id": self._draft_id,
+            "saved": (
+                self._draft_save_error
+                is None
+            ),
+            "last_saved_at": (
+                self._draft_last_saved_at
+                .isoformat()
+                if self._draft_last_saved_at
+                is not None
+                else None
+            ),
+            "error_message": (
+                self._draft_save_error
+            ),
+        }
+
+    def draft_id(
+        self,
+    ):
+        with self._lock:
+            return self._draft_id
 
     def require_synthesis_readiness(
         self,
@@ -338,6 +496,58 @@ class CompanionCreatorWebState:
         session_token = object()
 
         with self._lock:
+            draft_id = None
+            created_at = None
+            last_saved_at = None
+
+            if self._draft_store is not None:
+                draft_id = str(
+                    uuid4()
+                )
+
+                created_at = datetime.now(
+                    timezone.utc
+                )
+
+                draft = CreatorDraft.capture(
+                    draft_id=draft_id,
+                    created_at=created_at,
+                    updated_at=created_at,
+                    session=session,
+                    revisions={},
+                    synthesis_state=(
+                        synthesis_state
+                    ),
+                )
+
+                try:
+                    self._draft_store.save(
+                        draft
+                    )
+                except (
+                    OSError,
+                    CreatorDraftStorageError,
+                ) as exc:
+                    message = str(
+                        exc
+                    ).strip()
+
+                    raise (
+                        CompanionCreatorPersistenceError(
+                            "Could not create a durable "
+                            "companion draft"
+                            + (
+                                f": {message}"
+                                if message
+                                else ""
+                            )
+                        )
+                    ) from exc
+
+                last_saved_at = (
+                    draft.updated_at
+                )
+
             self._session = session
             self._revisions = {}
             self._synthesis_state = (
@@ -348,6 +558,15 @@ class CompanionCreatorWebState:
             )
             self._consecutive_synthesis_failures = 0
             self._review = None
+
+            self._draft_id = draft_id
+            self._draft_created_at = (
+                created_at
+            )
+            self._draft_last_saved_at = (
+                last_saved_at
+            )
+            self._draft_save_error = None
 
         return session
 
@@ -454,6 +673,8 @@ class CompanionCreatorWebState:
                 question_id
             )
 
+            self._autosave_locked()
+
             return normalized
 
     def skip_current(
@@ -472,6 +693,8 @@ class CompanionCreatorWebState:
             self._advance_within_section(
                 question_id
             )
+
+            self._autosave_locked()
 
     def _review_status_locked(
         self,
@@ -618,6 +841,8 @@ class CompanionCreatorWebState:
 
                 self._consecutive_synthesis_failures += 1
 
+                self._autosave_locked()
+
             return
 
         with self._lock:
@@ -652,6 +877,8 @@ class CompanionCreatorWebState:
             self._consecutive_synthesis_failures = 0
 
             self._maybe_build_review_locked()
+
+            self._autosave_locked()
 
     def retry_synthesis_output(
         self,
@@ -693,6 +920,8 @@ class CompanionCreatorWebState:
             self._synthesis_state = (
                 plan.state
             )
+
+            self._autosave_locked()
 
             tasks = plan.tasks
             session_token = (
@@ -886,6 +1115,8 @@ class CompanionCreatorWebState:
 
             self._maybe_build_review_locked()
 
+            self._autosave_locked()
+
             tasks = plan.tasks
             session_token = (
                 self._session_token
@@ -949,6 +1180,9 @@ class CompanionCreatorWebState:
                 "completed_stage_ids": list(
                     snapshot
                     .completed_stage_ids
+                ),
+                "draft": (
+                    self._serialize_draft_locked()
                 ),
                 "review": (
                     self._serialize_review_locked()
@@ -1038,6 +1272,8 @@ class CompanionCreatorWebState:
                 )
             )
 
+            self._autosave_locked()
+
             return self._review
 
     def review(
@@ -1074,6 +1310,7 @@ class CompanionChooserState:
         companions,
         synthesis_backend=None,
         model_info=None,
+        draft_store=None,
     ):
         if (
             model_info is not None
@@ -1117,7 +1354,8 @@ class CompanionChooserState:
 
         self._creator_state = (
             CompanionCreatorWebState(
-                synthesis_backend
+                synthesis_backend,
+                draft_store=draft_store,
             )
         )
 
@@ -2115,9 +2353,11 @@ class CompanionChooserRequestHandler(
 
             self._send_json(
                 {
-                    "creator": {
-                        "started": True,
-                    }
+                    "creator": (
+                        self.chooser_state
+                        .creator_state()
+                        .serialized_state()
+                    ),
                 }
             )
             return
@@ -2229,13 +2469,18 @@ def create_companion_chooser_server(
     *,
     synthesis_backend=None,
     model_info=None,
+    draft_store=None,
     host="127.0.0.1",
     port=0,
 ):
+    if draft_store is None:
+        draft_store = CreatorDraftStore()
+
     state = CompanionChooserState(
         companions,
         synthesis_backend=synthesis_backend,
         model_info=model_info,
+        draft_store=draft_store,
     )
 
     server = ThreadingHTTPServer(

@@ -166,6 +166,13 @@ def chooser_server(tmp_path):
         ),
     ]
 
+    draft_store = (
+        chooser.CreatorDraftStore(
+            tmp_path
+            / "creator-drafts"
+        )
+    )
+
     server = (
         chooser.create_companion_chooser_server(
             profiles,
@@ -179,10 +186,13 @@ def chooser_server(tmp_path):
                     requested_model="test-model",
                 )
             ),
+            draft_store=draft_store,
             host="127.0.0.1",
             port=0,
         )
     )
+
+    server.creator_draft_store = draft_store
 
     server.chooser_state.refresh_model_readiness()
 
@@ -565,11 +575,11 @@ def test_creator_start_initializes_separate_creator_state(
         {},
     )
 
-    assert payload == {
-        "creator": {
-            "started": True,
-        }
-    }
+    assert payload[
+        "creator"
+    ][
+        "started"
+    ] is True
 
     creator_state = (
         chooser_server
@@ -2928,3 +2938,330 @@ def test_creator_javascript_renders_and_edits_final_review(
     assert "saveReviewChanges" in javascript
     assert "Save review changes" in javascript
     assert "reviewFieldOrder" in javascript
+
+
+def test_browser_creator_start_creates_durable_draft(
+    chooser_server,
+):
+    payload = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator = payload[
+        "creator"
+    ]
+
+    assert creator[
+        "draft"
+    ][
+        "saved"
+    ] is True
+
+    draft_id = creator[
+        "draft"
+    ][
+        "id"
+    ]
+
+    assert draft_id
+
+    draft = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        draft.draft_id
+        == draft_id
+    )
+
+    assert (
+        draft.session.current_stage_id
+        == "basics"
+    )
+
+    assert draft.display_name is None
+
+
+def test_browser_creator_answer_autosaves_draft(
+    chooser_server,
+):
+    payload = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    question = (
+        creator_state
+        .session()
+        .current_question()
+    )
+
+    answer = creator_answer_for(
+        question
+    )
+
+    updated = post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": question.id,
+            "answer": answer,
+        },
+    )
+
+    draft_id = updated[
+        "creator"
+    ][
+        "draft"
+    ][
+        "id"
+    ]
+
+    draft = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        draft
+        .session
+        .answer_mapping()[
+            question.id
+        ]
+        == answer
+    )
+
+
+def test_confirmed_creator_section_autosaves_generation_checkpoint(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    resolve_current_creator_section(
+        chooser_server
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    draft_id = payload[
+        "creator"
+    ][
+        "draft"
+    ][
+        "id"
+    ]
+
+    draft = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        "basics"
+        in {
+            revision.stage_id
+            for revision
+            in draft.revisions
+        }
+    )
+
+    identity = (
+        draft
+        .synthesis_state
+        .generation(
+            "identity"
+        )
+    )
+
+    assert (
+        identity.status.value
+        in {
+            "stale",
+            "ready",
+        }
+    )
+
+
+def test_browser_creator_review_edit_autosaves(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    draft_id = (
+        creator_state
+        .draft_id()
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/review",
+        {
+            "changes": {
+                "identity": (
+                    "A manually refined identity."
+                ),
+            },
+        },
+    )
+
+    draft = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        draft.review_synthesis
+        is not None
+    )
+
+    assert (
+        draft
+        .review_synthesis
+        .identity
+        == "A manually refined identity."
+    )
+
+    assert (
+        draft.review_synthesis_edited
+        is True
+    )
+
+
+def test_browser_creator_surfaces_later_autosave_failure(
+    chooser_server,
+    monkeypatch,
+):
+    payload = post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    assert payload[
+        "creator"
+    ][
+        "draft"
+    ][
+        "saved"
+    ] is True
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    question = (
+        creator_state
+        .session()
+        .current_question()
+    )
+
+    def fail_save(
+        _draft,
+    ):
+        raise OSError(
+            "simulated autosave failure"
+        )
+
+    monkeypatch.setattr(
+        chooser_server
+        .creator_draft_store,
+        "save",
+        fail_save,
+    )
+
+    updated = post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": question.id,
+            "answer": creator_answer_for(
+                question
+            ),
+        },
+    )
+
+    draft_state = updated[
+        "creator"
+    ][
+        "draft"
+    ]
+
+    assert draft_state[
+        "saved"
+    ] is False
+
+    assert (
+        draft_state[
+            "error_message"
+        ]
+        == "simulated autosave failure"
+    )
+
+
+def test_creator_javascript_warns_when_autosave_failed(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "could not be autosaved"
+        in javascript
+    )
+
+    assert (
+        "creator.draft.saved === false"
+        in javascript
+    )
