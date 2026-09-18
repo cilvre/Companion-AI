@@ -54,6 +54,13 @@ def companion_data_dir(
     )
 
 
+def creator_drafts_dir() -> Path:
+    return (
+        companion_data_home()
+        / "creator-drafts"
+    )
+
+
 def runtime_data_dir() -> Path:
     return companion_data_home() / "runtime"
 
