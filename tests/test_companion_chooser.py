@@ -3265,3 +3265,322 @@ def test_creator_javascript_warns_when_autosave_failed(
         "creator.draft.saved === false"
         in javascript
     )
+
+
+def test_creator_state_resumes_saved_questionnaire_draft(
+    tmp_path,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    original = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    session = original.start()
+
+    question = session.current_question()
+
+    original.answer_current(
+        question.id,
+        creator_answer_for(
+            question
+        ),
+    )
+
+    draft_id = original.draft_id()
+
+    saved = store.load(
+        draft_id
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    restored_session = resumed.resume(
+        draft_id
+    )
+
+    snapshot = restored_session.snapshot()
+
+    assert (
+        snapshot.answers
+        == saved.session.answer_mapping()
+    )
+
+    assert (
+        snapshot.skipped_question_ids
+        == saved.session.skipped_question_ids
+    )
+
+    assert (
+        snapshot.completed_stage_ids
+        == saved.session.completed_stage_ids
+    )
+
+    assert (
+        snapshot.current_stage_id
+        == saved.session.current_stage_id
+    )
+
+    assert (
+        snapshot.current_question_id
+        == saved.session.current_question_id
+    )
+
+    assert (
+        snapshot
+        .creation_progress
+        .overall_fraction
+        == saved.session.overall_floor
+    )
+
+    serialized = resumed.serialized_state()
+
+    assert (
+        serialized[
+            "draft"
+        ][
+            "id"
+        ]
+        == draft_id
+    )
+
+    assert (
+        serialized[
+            "draft"
+        ][
+            "saved"
+        ]
+        is True
+    )
+
+    assert (
+        serialized[
+            "draft"
+        ][
+            "last_saved_at"
+        ]
+        == saved.updated_at.isoformat()
+    )
+
+
+def test_creator_state_resume_rejects_invalid_current_question(
+    tmp_path,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    original = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    original.start()
+
+    draft_id = original.draft_id()
+
+    draft_path = (
+        store.root
+        / draft_id
+        / "creation.json"
+    )
+
+    payload = json.loads(
+        draft_path.read_text(
+            encoding="utf-8"
+        )
+    )
+
+    payload[
+        "session"
+    ][
+        "current_question_id"
+    ] = "not_a_real_question"
+
+    draft_path.write_text(
+        json.dumps(
+            payload,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="current question",
+    ):
+        resumed.resume(
+            draft_id
+        )
+
+
+def test_creator_state_restores_edited_review(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    draft_id = (
+        creator_state
+        .draft_id()
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/review",
+        {
+            "changes": {
+                "identity": (
+                    "A restored manually edited identity."
+                ),
+            },
+        },
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=(
+            chooser_server
+            .creator_draft_store
+        ),
+    )
+
+    session = resumed.resume(
+        draft_id
+    )
+
+    assert (
+        session.current_stage.id
+        == "review"
+    )
+
+    review = resumed.review()
+
+    assert review is not None
+
+    assert (
+        review.synthesis.identity
+        == "A restored manually edited identity."
+    )
+
+    assert (
+        review.synthesis_edited
+        is True
+    )
+
+
+def test_resumed_stale_synthesis_can_be_retried(
+    tmp_path,
+    monkeypatch,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    original = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    session = original.start()
+
+    while not session.section_progress().complete:
+        question = session.current_question()
+
+        assert question is not None
+
+        original.answer_current(
+            question.id,
+            creator_answer_for(
+                question
+            ),
+        )
+
+    monkeypatch.setattr(
+        original,
+        "_launch_synthesis_tasks",
+        lambda tasks, session_token: None,
+    )
+
+    original.confirm_current_section()
+
+    draft_id = original.draft_id()
+
+    saved = store.load(
+        draft_id
+    )
+
+    stale_generation = next(
+        generation
+        for generation
+        in saved.synthesis_state.generations
+        if generation.status.value
+        == "stale"
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=store,
+    )
+
+    resumed.resume(
+        draft_id
+    )
+
+    launched = []
+
+    monkeypatch.setattr(
+        resumed,
+        "_launch_synthesis_tasks",
+        lambda tasks, session_token: (
+            launched.extend(
+                tasks
+            )
+        ),
+    )
+
+    resumed.retry_synthesis_output(
+        stale_generation.output
+    )
+
+    assert len(
+        launched
+    ) == 1
+
+    generation = (
+        resumed
+        .synthesis_state()
+        .generation(
+            stale_generation.output
+        )
+    )
+
+    assert (
+        generation.status.value
+        == "synthesizing"
+    )
+
+    assert (
+        generation.attempt_number
+        == stale_generation.attempt_number
+        + 1
+    )

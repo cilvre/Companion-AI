@@ -35,6 +35,7 @@ from app.creator.section_revision import (
 )
 from app.creator.section_review import (
     build_section_review,
+    restore_section_review,
 )
 from app.creator.section_synthesis import (
     SectionSynthesisState,
@@ -42,7 +43,7 @@ from app.creator.section_synthesis import (
     execute_section_synthesis_task,
     fail_section_synthesis_task,
     plan_confirmed_section,
-    retry_failed_output,
+    retry_synthesis_output as plan_retry_synthesis_output,
 )
 from app.creator.synthesis import (
     SectionSynthesisBackend,
@@ -570,6 +571,121 @@ class CompanionCreatorWebState:
 
         return session
 
+    def resume(
+        self,
+        draft_id,
+    ) -> CreationSession:
+        """
+        Restore one durable creator draft into active browser state.
+
+        A fresh session token ensures workers from any previously active
+        creation attempt can never settle into the restored draft.
+        """
+
+        with self._lock:
+            if self._draft_store is None:
+                raise CompanionCreatorPersistenceError(
+                    "Creator draft storage is not configured"
+                )
+
+            try:
+                draft = self._draft_store.load(
+                    draft_id
+                )
+            except CreatorDraftStorageError as exc:
+                message = str(
+                    exc
+                ).strip()
+
+                raise (
+                    CompanionCreatorPersistenceError(
+                        "Could not load companion draft"
+                        + (
+                            f": {message}"
+                            if message
+                            else ""
+                        )
+                    )
+                ) from exc
+
+            session_state = draft.session
+
+            session = CreationSession.restore(
+                DEFAULT_CREATOR_QUESTIONNAIRE,
+                current_stage_id=(
+                    session_state.current_stage_id
+                ),
+                current_question_id=(
+                    session_state.current_question_id
+                ),
+                answers=(
+                    session_state.answer_mapping()
+                ),
+                skipped_question_ids=(
+                    session_state
+                    .skipped_question_ids
+                ),
+                completed_stage_ids=(
+                    session_state
+                    .completed_stage_ids
+                ),
+                overall_floor=(
+                    session_state.overall_floor
+                ),
+            )
+
+            revisions = {
+                revision.stage_id: revision
+                for revision
+                in draft.revisions
+            }
+
+            synthesis_state = (
+                draft.synthesis_state
+            )
+
+            review = None
+
+            if draft.review_synthesis is not None:
+                review = restore_section_review(
+                    session,
+                    revisions,
+                    synthesis_state,
+                    synthesis=(
+                        draft.review_synthesis
+                    ),
+                    synthesis_edited=(
+                        draft
+                        .review_synthesis_edited
+                    ),
+                )
+
+            self._session = session
+            self._revisions = revisions
+            self._synthesis_state = (
+                synthesis_state
+            )
+
+            self._session_token = object()
+
+            self._consecutive_synthesis_failures = (
+                draft
+                .consecutive_synthesis_failures
+            )
+
+            self._review = review
+
+            self._draft_id = draft.draft_id
+            self._draft_created_at = (
+                draft.created_at
+            )
+            self._draft_last_saved_at = (
+                draft.updated_at
+            )
+            self._draft_save_error = None
+
+            return session
+
     def started(
         self,
     ) -> bool:
@@ -885,7 +1001,7 @@ class CompanionCreatorWebState:
         output,
     ):
         """
-        Explicitly retry one current FAILED synthesis output.
+        Explicitly retry one current FAILED or STALE synthesis output.
 
         Retry remains available even when the consecutive-failure safety
         threshold is blocking questionnaire progression.
@@ -904,7 +1020,7 @@ class CompanionCreatorWebState:
                     "state is unavailable"
                 )
 
-            plan = retry_failed_output(
+            plan = plan_retry_synthesis_output(
                 self._session.questionnaire,
                 output,
                 self._revisions,

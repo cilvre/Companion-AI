@@ -652,6 +652,298 @@ class CreationSession:
             ),
         )
 
+    @classmethod
+    def restore(
+        cls,
+        questionnaire,
+        *,
+        current_stage_id,
+        current_question_id,
+        answers,
+        skipped_question_ids=(),
+        completed_stage_ids=(),
+        overall_floor=0.0,
+        stages=DEFAULT_CREATION_STAGES,
+    ):
+        """
+        Reconstruct one CreationSession from durable state.
+
+        Persisted questionnaire data is replayed through the normal
+        answer/skip validators so visibility, conditions, normalization,
+        and hidden-answer cleanup remain authoritative.
+        """
+
+        session = cls(
+            questionnaire,
+            stages=stages,
+        )
+
+        try:
+            restored_answers = dict(
+                answers
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise TypeError(
+                "answers must be a mapping"
+            ) from exc
+
+        skipped = tuple(
+            skipped_question_ids
+        )
+
+        if len(
+            skipped
+        ) != len(
+            set(
+                skipped
+            )
+        ):
+            raise ValueError(
+                "skipped question ids must be unique"
+            )
+
+        if (
+            set(
+                restored_answers
+            )
+            & set(
+                skipped
+            )
+        ):
+            raise ValueError(
+                "a restored creator question cannot "
+                "be both answered and skipped"
+            )
+
+        known_question_ids = {
+            question.id
+            for question
+            in questionnaire.questions
+        }
+
+        unknown_answer_ids = (
+            set(
+                restored_answers
+            )
+            - known_question_ids
+        )
+
+        if unknown_answer_ids:
+            question_id = sorted(
+                unknown_answer_ids
+            )[0]
+
+            raise ValueError(
+                "restored creator answer references "
+                "an unknown question: "
+                f"{question_id!r}"
+            )
+
+        unknown_skipped_ids = (
+            set(
+                skipped
+            )
+            - known_question_ids
+        )
+
+        if unknown_skipped_ids:
+            question_id = sorted(
+                unknown_skipped_ids
+            )[0]
+
+            raise ValueError(
+                "restored skipped state references "
+                "an unknown question: "
+                f"{question_id!r}"
+            )
+
+        skipped_set = set(
+            skipped
+        )
+
+        for question in questionnaire.questions:
+            if question.id in restored_answers:
+                session.answer_question(
+                    question.id,
+                    restored_answers[
+                        question.id
+                    ],
+                )
+
+            elif question.id in skipped_set:
+                session.skip_question(
+                    question.id
+                )
+
+        if (
+            session.answers
+            != restored_answers
+        ):
+            raise ValueError(
+                "restored creator answers are not "
+                "canonical and currently visible"
+            )
+
+        if (
+            set(
+                session.skipped_question_ids
+            )
+            != skipped_set
+        ):
+            raise ValueError(
+                "restored skipped questions are not "
+                "currently valid"
+            )
+
+        try:
+            stage_index = (
+                session._stage_index(
+                    current_stage_id
+                )
+            )
+        except KeyError as exc:
+            raise ValueError(
+                "restored current stage is unknown"
+            ) from exc
+
+        completed = tuple(
+            completed_stage_ids
+        )
+
+        if len(
+            completed
+        ) != len(
+            set(
+                completed
+            )
+        ):
+            raise ValueError(
+                "completed stage ids must be unique"
+            )
+
+        expected_completed = tuple(
+            stage.id
+            for stage
+            in session._stages[
+                :stage_index
+            ]
+        )
+
+        if completed != expected_completed:
+            raise ValueError(
+                "restored completed stages do not "
+                "match the current creation stage"
+            )
+
+        session._completed_stages = set(
+            completed
+        )
+
+        for stage_id in completed:
+            if (
+                stage_id
+                in QUESTIONNAIRE_STAGE_IDS
+                and not session.section_progress(
+                    stage_id
+                ).complete
+            ):
+                raise ValueError(
+                    "restored completed questionnaire "
+                    "stage is incomplete: "
+                    f"{stage_id!r}"
+                )
+
+        session._current_stage_index = (
+            stage_index
+        )
+
+        visible = (
+            session._visible_questions(
+                current_stage_id
+            )
+        )
+
+        if (
+            current_stage_id
+            in QUESTIONNAIRE_STAGE_IDS
+        ):
+            visible_ids = {
+                question.id
+                for question
+                in visible
+            }
+
+            if visible_ids:
+                if (
+                    current_question_id
+                    not in visible_ids
+                ):
+                    raise ValueError(
+                        "restored current question is "
+                        "not visible in the current stage"
+                    )
+
+                session._current_question_id = (
+                    current_question_id
+                )
+
+            else:
+                if current_question_id is not None:
+                    raise ValueError(
+                        "restored current question exists "
+                        "for a stage with no visible questions"
+                    )
+
+                session._current_question_id = None
+
+        else:
+            if current_question_id is not None:
+                raise ValueError(
+                    "non-questionnaire restored stage "
+                    "cannot have a current question"
+                )
+
+            session._current_question_id = None
+
+        if (
+            isinstance(
+                overall_floor,
+                bool,
+            )
+            or not isinstance(
+                overall_floor,
+                (int, float),
+            )
+            or not 0.0
+            <= overall_floor
+            <= 1.0
+        ):
+            raise ValueError(
+                "overall_floor must be a number "
+                "from 0.0 through 1.0"
+            )
+
+        raw_progress = (
+            session
+            ._raw_creation_progress()
+            .overall_fraction
+        )
+
+        if overall_floor < raw_progress:
+            raise ValueError(
+                "restored overall progress floor "
+                "is below current raw progress"
+            )
+
+        session._overall_floor = float(
+            overall_floor
+        )
+
+        return session
+
     def _invalidate_from_stage(
         self,
         stage_id,

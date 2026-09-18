@@ -670,14 +670,14 @@ def plan_confirmed_section(
     )
 
 
-def retry_failed_output(
+def retry_synthesis_output(
     questionnaire,
     output,
     revisions,
     state,
 ):
     """
-    Explicitly retry one FAILED output against its still-current inputs.
+    Retry one FAILED or restart-safe STALE output against current inputs.
     """
 
     _require_questionnaire(
@@ -707,11 +707,14 @@ def retry_failed_output(
 
     if (
         generation.status
-        is not SectionGenerationStatus.FAILED
+        not in (
+            SectionGenerationStatus.FAILED,
+            SectionGenerationStatus.STALE,
+        )
     ):
         raise ValueError(
-            "only a failed synthesis output "
-            "can be retried"
+            "only a failed or stale synthesis "
+            "output can be retried"
         )
 
     source_revisions = _revision_subset(
@@ -731,7 +734,7 @@ def retry_failed_output(
         provenance,
     ):
         raise ValueError(
-            "failed generation inputs are "
+            "synthesis generation inputs are "
             "no longer current"
         )
 
@@ -750,6 +753,54 @@ def retry_failed_output(
                 task,
             )
         ),
+    )
+
+
+def retry_failed_output(
+    questionnaire,
+    output,
+    revisions,
+    state,
+):
+    """
+    Compatibility contract for callers that require a FAILED generation.
+    """
+
+    _require_questionnaire(
+        questionnaire
+    )
+
+    if not isinstance(
+        state,
+        SectionSynthesisState,
+    ):
+        raise TypeError(
+            "state must be a "
+            "SectionSynthesisState"
+        )
+
+    output = _clean_output(
+        output
+    )
+
+    generation = state.generation(
+        output
+    )
+
+    if (
+        generation.status
+        is not SectionGenerationStatus.FAILED
+    ):
+        raise ValueError(
+            "only a failed synthesis output "
+            "can be retried"
+        )
+
+    return retry_synthesis_output(
+        questionnaire,
+        output,
+        revisions,
+        state,
     )
 
 

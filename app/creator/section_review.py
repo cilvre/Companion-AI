@@ -165,3 +165,60 @@ def build_section_review(
         draft=draft,
         synthesis=synthesis,
     )
+
+
+def restore_section_review(
+    session,
+    revisions,
+    synthesis_state,
+    *,
+    synthesis,
+    synthesis_edited,
+):
+    """
+    Reconstruct a saved review from authoritative structured state.
+
+    The normal deterministic review is rebuilt first. Human-edited synthesis
+    is then reapplied without model generation.
+    """
+
+    if not isinstance(
+        synthesis_edited,
+        bool,
+    ):
+        raise TypeError(
+            "synthesis_edited must be boolean"
+        )
+
+    review = build_section_review(
+        session,
+        revisions,
+        synthesis_state,
+    )
+
+    if not isinstance(
+        synthesis,
+        type(
+            review.synthesis
+        ),
+    ):
+        raise TypeError(
+            "synthesis must be a "
+            "PersonaSynthesisResult"
+        )
+
+    if synthesis_edited:
+        return (
+            review
+            .with_synthesis_edits(
+                **synthesis.to_mapping()
+            )
+        )
+
+    if synthesis != review.synthesis:
+        raise ValueError(
+            "unedited restored review synthesis "
+            "does not match generated synthesis"
+        )
+
+    return review
