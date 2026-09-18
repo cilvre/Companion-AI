@@ -17,6 +17,13 @@ from datetime import (
 from uuid import uuid4
 
 from app.companion import CompanionProfile
+from app.companion_creation import (
+    CompanionCreationConflict,
+    create_companion,
+)
+from app.creator.finalize import (
+    finalize_creation_review,
+)
 from app.creator.creator_draft import (
     CreatorDraft,
 )
@@ -1509,6 +1516,70 @@ class CompanionCreatorWebState:
 
             return self._review
 
+    def mark_creation_succeeded(
+        self,
+    ):
+        """
+        Complete review and the final creation stage after persistence.
+
+        This method performs no companion filesystem persistence itself.
+        The caller must cross create_companion() successfully first.
+        """
+
+        with self._lock:
+            if (
+                self._session is None
+                or self._review is None
+            ):
+                raise RuntimeError(
+                    "Companion review is not ready"
+                )
+
+            if not (
+                self._review
+                .has_voice_selection
+            ):
+                raise ValueError(
+                    "A voice must be selected "
+                    "before creation can complete"
+                )
+
+            stage_id = (
+                self._session
+                .current_stage
+                .id
+            )
+
+            if stage_id == "review":
+                self._session.mark_current_stage_complete()
+                self._session.next()
+
+                stage_id = (
+                    self._session
+                    .current_stage
+                    .id
+                )
+
+            if stage_id != "creation":
+                raise RuntimeError(
+                    "Creator is not at the "
+                    "final creation stage"
+                )
+
+            if (
+                "creation"
+                not in self._session
+                .completed_stage_ids
+            ):
+                self._session.mark_current_stage_complete()
+
+            # Capture a durable completion checkpoint before the draft is
+            # removed. If deletion fails, the surviving draft cannot claim
+            # that final persistence is still pending.
+            self._autosave_locked()
+
+            return self._session.snapshot()
+
     def review(
         self,
     ):
@@ -1593,6 +1664,9 @@ class CompanionChooserState:
         self._ordered = tuple(ordered)
         self._profiles = profiles
         self._selected = None
+        self._created_companion = None
+        self._created_draft_id = None
+        self._creator_cleanup_warning = None
 
         self._model_info = model_info
         self._model_readiness = None
@@ -1861,6 +1935,172 @@ class CompanionChooserState:
 
         return selection
 
+    def _register_created_companion_locked(
+        self,
+        companion,
+    ):
+        if not isinstance(
+            companion,
+            CompanionProfile,
+        ):
+            raise TypeError(
+                "companion creator must return "
+                "a CompanionProfile"
+            )
+
+        if companion.id in self._profiles:
+            raise RuntimeError(
+                "Created companion already exists "
+                "in chooser state"
+            )
+
+        self._profiles[
+            companion.id
+        ] = companion
+
+        self._ordered = tuple(
+            sorted(
+                (
+                    *self._ordered,
+                    companion,
+                ),
+                key=lambda item: (
+                    item.display_name.casefold(),
+                    item.id,
+                ),
+            )
+        )
+
+    def _cleanup_created_draft_locked(
+        self,
+    ):
+        draft_id = self._created_draft_id
+
+        if draft_id is None:
+            self._creator_cleanup_warning = None
+            return None
+
+        try:
+            self._creator_state.delete_draft(
+                draft_id
+            )
+        except FileNotFoundError:
+            # Already absent is equivalent to successful cleanup.
+            pass
+        except (
+            OSError,
+            CreatorDraftStorageError,
+        ):
+            warning = (
+                "The companion was created, but "
+                "the completed creator draft "
+                "could not be removed."
+            )
+
+            self._creator_cleanup_warning = (
+                warning
+            )
+
+            return warning
+
+        self._created_draft_id = None
+        self._creator_cleanup_warning = None
+
+        return None
+
+    def create_creator_companion(
+        self,
+    ):
+        """
+        Cross the final browser-creator persistence boundary exactly once.
+
+        Repeated requests in this chooser process return the already-created
+        profile rather than attempting a second filesystem creation.
+        """
+
+        with self._lock:
+            if self._selected is not None:
+                raise RuntimeError(
+                    "A companion has already "
+                    "been selected"
+                )
+
+            if self._created_companion is not None:
+                warning = (
+                    self
+                    ._cleanup_created_draft_locked()
+                )
+
+                return (
+                    self._created_companion,
+                    warning,
+                )
+
+            review = (
+                self._creator_state
+                .review()
+            )
+
+            if review is None:
+                raise RuntimeError(
+                    "Companion review is not ready"
+                )
+
+            if not review.has_voice_selection:
+                raise ValueError(
+                    "Choose and save a voice before "
+                    "creating the companion"
+                )
+
+            seed = finalize_creation_review(
+                review
+            )
+
+            # create_companion() owns collision checks, filesystem writes,
+            # memory initialization, seed-memory writes, and rollback.
+            companion = create_companion(
+                seed
+            )
+
+            if not isinstance(
+                companion,
+                CompanionProfile,
+            ):
+                raise TypeError(
+                    "create_companion() did not "
+                    "return a CompanionProfile"
+                )
+
+            # Record successful persistence before any later cleanup step so
+            # repeated requests cannot create a second companion.
+            self._register_created_companion_locked(
+                companion
+            )
+
+            self._created_companion = companion
+            self._created_draft_id = (
+                self._creator_state
+                .draft_id()
+            )
+
+            self._creator_state.mark_creation_succeeded()
+
+            warning = (
+                self
+                ._cleanup_created_draft_locked()
+            )
+
+            return (
+                companion,
+                warning,
+            )
+
+    def created_companion(
+        self,
+    ) -> CompanionProfile | None:
+        with self._lock:
+            return self._created_companion
+
     def serialized_model_status(
         self,
     ):
@@ -2013,7 +2253,23 @@ class CompanionChooserState:
                     "been selected"
                 )
 
-            return self._creator_state.start()
+            if (
+                self._created_companion is not None
+                and self._created_draft_id is not None
+            ):
+                raise RuntimeError(
+                    "The previous companion was created, "
+                    "but its creator draft still needs "
+                    "cleanup"
+                )
+
+            session = self._creator_state.start()
+
+            self._created_companion = None
+            self._created_draft_id = None
+            self._creator_cleanup_warning = None
+
+            return session
 
     def resume_creator(
         self,
@@ -2049,9 +2305,25 @@ class CompanionChooserState:
                     "been selected"
                 )
 
-            return self._creator_state.resume(
+            if (
+                self._created_companion is not None
+                and self._created_draft_id is not None
+            ):
+                raise RuntimeError(
+                    "The previous companion was created, "
+                    "but its creator draft still needs "
+                    "cleanup"
+                )
+
+            session = self._creator_state.resume(
                 draft_id
             )
+
+            self._created_companion = None
+            self._created_draft_id = None
+            self._creator_cleanup_warning = None
+
+            return session
 
     def delete_creator_draft(
         self,
@@ -2585,6 +2857,83 @@ class CompanionChooserRequestHandler(
                     .serialized_state()
                 ),
             }
+        )
+
+    def _handle_creator_create(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if (
+            not isinstance(
+                payload,
+                dict,
+            )
+            or payload
+        ):
+            self._send_json_error(
+                "Creator create request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        try:
+            companion, warning = (
+                self.chooser_state
+                .create_creator_companion()
+            )
+        except CompanionCreationConflict as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+        except Exception:
+            self._send_json_error(
+                "Could not create companion",
+                status=500,
+            )
+            return
+
+        response_payload = {
+            "created": {
+                "id": companion.id,
+                "display_name": (
+                    companion.display_name
+                ),
+            },
+        }
+
+        if warning is not None:
+            response_payload[
+                "draft_cleanup_warning"
+            ] = warning
+
+        self._send_json(
+            response_payload
         )
 
     def _handle_creator_voice(
@@ -3348,6 +3697,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/retry"
         ):
             self._handle_creator_retry()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/create"
+        ):
+            self._handle_creator_create()
             return
 
         if (

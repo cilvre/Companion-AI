@@ -146,8 +146,9 @@ function formattedAnswer(question) {
 function buildChoiceInput(
   form,
   question,
-  *,
-  multiple,
+  {
+    multiple,
+  }
 ) {
   const fieldset = document.createElement(
     "fieldset"
@@ -251,8 +252,9 @@ function buildScaleInput(
 function buildTextInput(
   form,
   question,
-  *,
-  multiline,
+  {
+    multiline,
+  }
 ) {
   const input = document.createElement(
     multiline
@@ -1051,46 +1053,68 @@ const reviewFieldOrder = [
 ];
 
 
+function reviewChangesFromForm(
+  form,
+  creator
+) {
+  const changes = {};
+
+  for (
+    const field
+    of reviewFieldOrder
+  ) {
+    const input = form.elements[
+      field
+    ];
+
+    const original = (
+      creator.review.synthesis[
+        field
+      ]
+    );
+
+    let value = input.value;
+
+    if (
+      field === "inner_life"
+      && value.trim() === ""
+    ) {
+      value = null;
+    }
+
+    if (value !== original) {
+      changes[field] = value;
+    }
+  }
+
+  return changes;
+}
+
+
+async function persistReviewChanges(
+  form,
+  creator
+) {
+  return creatorPost(
+    "/api/creator/review",
+    {
+      changes: reviewChangesFromForm(
+        form,
+        creator
+      ),
+    }
+  );
+}
+
+
 async function saveReviewChanges(
   form,
   creator
 ) {
   try {
-    const changes = {};
-
-    for (
-      const field
-      of reviewFieldOrder
-    ) {
-      const input = form.elements[
-        field
-      ];
-
-      const original = (
-        creator.review.synthesis[
-          field
-        ]
-      );
-
-      let value = input.value;
-
-      if (
-        field === "inner_life"
-        && value.trim() === ""
-      ) {
-        value = null;
-      }
-
-      if (value !== original) {
-        changes[field] = value;
-      }
-    }
-
-    const updated = await creatorPost(
-      "/api/creator/review",
-      {
-        changes,
-      }
+    const updated = await persistReviewChanges(
+      form,
+      creator
     );
 
     renderCreatorState(
@@ -1101,6 +1125,109 @@ async function saveReviewChanges(
       error.message
       || "Could not save review changes."
     );
+  }
+}
+
+
+async function createCompanionFromReview(
+  form,
+  creator,
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  const creationAlreadySubmitted = (
+    button.dataset.creationSubmitted
+    === "true"
+  );
+
+  status.textContent = (
+    creationAlreadySubmitted
+      ? "Finishing companion creation…"
+      : "Creating companion…"
+  );
+
+  try {
+    if (!creationAlreadySubmitted) {
+      // Persist exactly what is visible before crossing the
+      // irreversible companion-persistence boundary.
+      await persistReviewChanges(
+        form,
+        creator
+      );
+
+      // From this point onward a lost response is ambiguous:
+      // the server may already have created the companion.
+      // Retries therefore go directly through the idempotent
+      // creation endpoint instead of trying to edit Review again.
+      button.dataset.creationSubmitted = (
+        "true"
+      );
+    }
+
+    const response = await fetch(
+      "/api/creator/create",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      // A normal HTTP failure from the creation endpoint means
+      // persistence did not succeed. Review remains authoritative
+      // and may be saved again before another attempt.
+      delete button.dataset.creationSubmitted;
+
+      throw new Error(
+        payload.error
+        || "Could not create companion."
+      );
+    }
+
+    if (payload.draft_cleanup_warning) {
+      status.textContent = (
+        `${payload.created.display_name} was created. `
+        + payload.draft_cleanup_warning
+        + " Click again to retry draft cleanup."
+      );
+
+      button.textContent = (
+        "Retry draft cleanup"
+      );
+
+      button.disabled = false;
+
+      return;
+    }
+
+    status.textContent = (
+      `${payload.created.display_name} was created.`
+    );
+
+    window.location.assign(
+      "/"
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not create companion."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not create companion."
+    );
+
+    button.disabled = false;
   }
 }
 
@@ -1551,6 +1678,72 @@ function renderFinalReview(
 
   questionsRoot.appendChild(
     buildExistingVoicePicker()
+  );
+
+  const createSection = document.createElement(
+    "section"
+  );
+
+  createSection.className = (
+    "settings-card creator-review-section"
+  );
+
+  const createHeading = document.createElement(
+    "h3"
+  );
+
+  createHeading.textContent = (
+    "Finish creating your companion"
+  );
+
+  const createGuidance = document.createElement(
+    "p"
+  );
+
+  createGuidance.textContent = (
+    "When the review and voice are ready, "
+    + "create the companion."
+  );
+
+  const createButton = document.createElement(
+    "button"
+  );
+
+  createButton.type = "button";
+  createButton.className = "primary-button";
+  createButton.textContent = (
+    `Create ${review.display_name}`
+  );
+
+  const createStatus = document.createElement(
+    "p"
+  );
+
+  createStatus.className = (
+    "creator-review-saved"
+  );
+
+  createButton.addEventListener(
+    "click",
+    () => {
+      createCompanionFromReview(
+        form,
+        creator,
+        createButton,
+        createStatus
+      );
+    }
+  );
+
+  createSection.append(
+    createHeading,
+    createGuidance,
+    createButton,
+    createStatus
+  );
+
+  questionsRoot.appendChild(
+    createSection
   );
 }
 

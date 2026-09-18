@@ -4630,3 +4630,875 @@ def test_creator_javascript_offers_existing_voice_selection(
         "Use this voice"
         in javascript
     )
+
+
+
+def redirect_browser_creation_storage(
+    monkeypatch,
+    tmp_path,
+):
+    definitions_dir = (
+        tmp_path
+        / "created-definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "created-data"
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_DEFINITIONS_DIR",
+        str(definitions_dir),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_DATA_HOME",
+        str(data_home),
+    )
+
+    return (
+        definitions_dir,
+        data_home,
+    )
+
+
+def complete_browser_creator_with_voice(
+    server,
+):
+    creator_state, state = (
+        complete_browser_creator_to_review(
+            server
+        )
+    )
+
+    creator_state.update_review_voice_selection(
+        ExistingVoiceSelection(
+            provider_id="speech-provider",
+            voice_id="warm-voice.wav",
+            display_name="Warm Voice",
+        )
+    )
+
+    return (
+        creator_state,
+        state,
+    )
+
+
+def test_browser_creator_create_requires_final_review(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    draft_id = creator_state.draft_id()
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 409
+    finally:
+        error.close()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        != "creation"
+    )
+
+    assert (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).is_dir()
+
+
+def test_browser_creator_create_requires_voice(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "review"
+    )
+
+    assert creator_state.review() is not None
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+    assert (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).is_dir()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        "",
+        0,
+        False,
+        {
+            "unexpected": True,
+        },
+    ],
+)
+def test_browser_creator_create_rejects_nonempty_or_nonobject_payload(
+    chooser_server,
+    payload,
+):
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            payload,
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+
+def test_browser_creator_create_rejects_malformed_json(
+    chooser_server,
+):
+    request = Request(
+        server_url(
+            chooser_server,
+            "/api/creator/create",
+        ),
+        data=b"{",
+        headers={
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        urlopen(
+            request,
+            timeout=2,
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+
+def test_browser_creator_create_persists_and_registers_profile(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    definitions_dir, data_home = (
+        redirect_browser_creation_storage(
+            monkeypatch,
+            tmp_path,
+        )
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    before_ids = {
+        companion.id
+        for companion
+        in (
+            chooser_server
+            .chooser_state
+            .companions()
+        )
+    }
+
+    assert "rowan-vale" not in before_ids
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert payload == {
+        "created": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+    }
+
+    created = (
+        chooser_server
+        .chooser_state
+        .created_companion()
+    )
+
+    assert created is not None
+    assert created.id == "rowan-vale"
+    assert created.display_name == "Rowan Vale"
+
+    assert (
+        created.definition_dir
+        == definitions_dir
+        / "rowan-vale"
+    )
+
+    assert (
+        created.data_dir
+        == data_home
+        / "companions"
+        / "rowan-vale"
+    )
+
+    assert created.definition_dir.is_dir()
+    assert created.data_dir.is_dir()
+    assert created.prompt_file.is_file()
+    assert created.memory_db_path.is_file()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .companion(
+            "rowan-vale"
+        )
+        is created
+    )
+
+    ids = [
+        companion.id
+        for companion
+        in (
+            chooser_server
+            .chooser_state
+            .companions()
+        )
+    ]
+
+    assert ids.count(
+        "rowan-vale"
+    ) == 1
+
+    serialized = read_json(
+        chooser_server,
+        "/api/companions",
+    )
+
+    serialized_ids = [
+        companion[
+            "id"
+        ]
+        for companion
+        in serialized[
+            "companions"
+        ]
+    ]
+
+    assert serialized_ids.count(
+        "rowan-vale"
+    ) == 1
+
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+    assert not (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).exists()
+
+    repeated = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert repeated == payload
+
+    repeated_ids = [
+        companion.id
+        for companion
+        in (
+            chooser_server
+            .chooser_state
+            .companions()
+        )
+    ]
+
+    assert repeated_ids.count(
+        "rowan-vale"
+    ) == 1
+
+
+def test_browser_creator_collision_preserves_review_and_draft(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    definitions_dir, data_home = (
+        redirect_browser_creation_storage(
+            monkeypatch,
+            tmp_path,
+        )
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    collision_dir = (
+        definitions_dir
+        / "rowan-vale"
+    )
+
+    collision_dir.mkdir(
+        parents=True
+    )
+
+    marker = (
+        collision_dir
+        / "existing.txt"
+    )
+
+    marker.write_text(
+        "must survive",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 409
+    finally:
+        error.close()
+
+    assert marker.read_text(
+        encoding="utf-8"
+    ) == "must survive"
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "review"
+    )
+
+    assert creator_state.review() is not None
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+    assert (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).is_dir()
+
+    assert not (
+        data_home
+        / "companions"
+        / "rowan-vale"
+    ).exists()
+
+
+def test_browser_creator_persistence_failure_preserves_review_and_draft(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    def fail_creation(
+        _seed,
+    ):
+        raise OSError(
+            "simulated persistence failure"
+        )
+
+    monkeypatch.setattr(
+        chooser,
+        "create_companion",
+        fail_creation,
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 500
+    finally:
+        error.close()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "review"
+    )
+
+    assert creator_state.review() is not None
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+    assert (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).is_dir()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+
+def test_browser_creator_cleanup_failure_retries_without_recreating(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    real_create = chooser.create_companion
+    create_calls = []
+
+    def counting_create(
+        seed,
+    ):
+        create_calls.append(
+            seed.id
+        )
+
+        return real_create(
+            seed
+        )
+
+    monkeypatch.setattr(
+        chooser,
+        "create_companion",
+        counting_create,
+    )
+
+    store = (
+        chooser_server
+        .creator_draft_store
+    )
+
+    real_delete = store.delete
+    delete_calls = []
+
+    def flaky_delete(
+        target_draft_id,
+    ):
+        delete_calls.append(
+            target_draft_id
+        )
+
+        if len(delete_calls) == 1:
+            raise chooser.CreatorDraftStorageError(
+                "simulated cleanup failure"
+            )
+
+        return real_delete(
+            target_draft_id
+        )
+
+    monkeypatch.setattr(
+        store,
+        "delete",
+        flaky_delete,
+    )
+
+    first = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert first[
+        "created"
+    ] == {
+        "id": "rowan-vale",
+        "display_name": "Rowan Vale",
+    }
+
+    assert (
+        "draft_cleanup_warning"
+        in first
+    )
+
+    assert create_calls == [
+        "rowan-vale"
+    ]
+
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+    assert (
+        store.root
+        / draft_id
+    ).is_dir()
+
+    saved = store.load(
+        draft_id
+    )
+
+    assert (
+        saved
+        .session
+        .current_stage_id
+        == "creation"
+    )
+
+    assert "review" in (
+        saved
+        .session
+        .completed_stage_ids
+    )
+
+    assert "creation" in (
+        saved
+        .session
+        .completed_stage_ids
+    )
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "creation"
+    )
+
+    second = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert second == {
+        "created": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+    }
+
+    assert create_calls == [
+        "rowan-vale"
+    ]
+
+    assert len(
+        delete_calls
+    ) == 2
+
+    assert not (
+        store.root
+        / draft_id
+    ).exists()
+
+    assert (
+        creator_state.session()
+        is None
+    )
+
+    ids = [
+        companion.id
+        for companion
+        in (
+            chooser_server
+            .chooser_state
+            .companions()
+        )
+    ]
+
+    assert ids.count(
+        "rowan-vale"
+    ) == 1
+
+
+def test_browser_creator_concurrent_create_requests_persist_once(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    complete_browser_creator_with_voice(
+        chooser_server
+    )
+
+    real_create = chooser.create_companion
+
+    creation_started = Event()
+    release_creation = Event()
+
+    create_calls = []
+
+    def slow_create(
+        seed,
+    ):
+        create_calls.append(
+            seed.id
+        )
+
+        creation_started.set()
+
+        if not release_creation.wait(
+            timeout=2
+        ):
+            raise RuntimeError(
+                "test creation gate timed out"
+            )
+
+        return real_create(
+            seed
+        )
+
+    monkeypatch.setattr(
+        chooser,
+        "create_companion",
+        slow_create,
+    )
+
+    state = (
+        chooser_server
+        .chooser_state
+    )
+
+    results = []
+    errors = []
+
+    def run_create():
+        try:
+            results.append(
+                state
+                .create_creator_companion()
+            )
+        except Exception as exc:
+            errors.append(
+                exc
+            )
+
+    first = Thread(
+        target=run_create,
+    )
+
+    second = Thread(
+        target=run_create,
+    )
+
+    first.start()
+
+    assert creation_started.wait(
+        timeout=2
+    )
+
+    second.start()
+
+    release_creation.set()
+
+    first.join(
+        timeout=2
+    )
+
+    second.join(
+        timeout=2
+    )
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+
+    assert errors == []
+
+    assert create_calls == [
+        "rowan-vale"
+    ]
+
+    assert len(
+        results
+    ) == 2
+
+    assert (
+        results[0][0].id
+        == "rowan-vale"
+    )
+
+    assert (
+        results[1][0].id
+        == "rowan-vale"
+    )
+
+    ids = [
+        companion.id
+        for companion
+        in state.companions()
+    ]
+
+    assert ids.count(
+        "rowan-vale"
+    ) == 1
+
+    assert (
+        state.selected_companion()
+        is None
+    )
