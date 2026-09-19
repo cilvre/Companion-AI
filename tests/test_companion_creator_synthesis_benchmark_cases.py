@@ -1,7 +1,10 @@
 import pytest
 
-from app.creator.synthesis import (
-    PersonaSynthesisRequest,
+from app.creator.catalog import (
+    DEFAULT_CREATOR_QUESTIONNAIRE,
+)
+from app.creator.synthesis_benchmark import (
+    SynthesisBenchmarkCase,
 )
 from app.creator.synthesis_benchmark_cases import (
     DEFAULT_SYNTHESIS_BENCHMARK_CASES,
@@ -17,22 +20,52 @@ def test_default_benchmark_case_ids_are_unique():
     assert len(ids) == len(set(ids))
 
 
-def test_default_cases_have_structured_requests():
+def test_default_cases_contain_real_questionnaire_input():
+    known_question_ids = {
+        question.id
+        for question
+        in DEFAULT_CREATOR_QUESTIONNAIRE
+        .questions
+    }
+
     for case in (
         DEFAULT_SYNTHESIS_BENCHMARK_CASES
     ):
         assert isinstance(
-            case.request,
-            PersonaSynthesisRequest,
+            case,
+            SynthesisBenchmarkCase,
+        )
+
+        answers = case.answer_mapping()
+
+        assert answers
+
+        assert (
+            set(
+                answers
+            )
+            | set(
+                case.skipped_question_ids
+            )
+        ) <= known_question_ids
+
+        assert not (
+            set(
+                answers
+            )
+            & set(
+                case.skipped_question_ids
+            )
         )
 
 
 def test_catalog_contains_distinct_personas():
     names = {
-        case.request.display_name
-        for case in (
-            DEFAULT_SYNTHESIS_BENCHMARK_CASES
-        )
+        case.answer_mapping()[
+            "display_name"
+        ]
+        for case
+        in DEFAULT_SYNTHESIS_BENCHMARK_CASES
     }
 
     assert len(names) == len(
@@ -40,25 +73,60 @@ def test_catalog_contains_distinct_personas():
     )
 
 
-def test_case_payloads_do_not_contain_history_domains():
-    forbidden = {
-        "user_facts",
-        "companion_facts",
-        "shared_history",
-        "shared_context",
-        "relationship_state",
+def test_default_cases_author_required_inner_life():
+    required_own_life_ids = {
+        question.id
+        for question
+        in DEFAULT_CREATOR_QUESTIONNAIRE
+        .questions_for_stage(
+            "own_life"
+        )
+        if (
+            question.required
+            and question.condition is None
+        )
+    }
+
+    assert required_own_life_ids
+
+    for case in (
+        DEFAULT_SYNTHESIS_BENCHMARK_CASES
+    ):
+        assert (
+            required_own_life_ids
+            <= set(
+                case.answer_mapping()
+            )
+        )
+
+
+def test_case_inputs_do_not_author_history_domains():
+    history_paths = {
+        "context.user_facts",
+        "context.companion_facts",
+        "context.shared_history",
+        "context.shared_context",
+    }
+
+    history_question_ids = {
+        question.id
+        for question
+        in DEFAULT_CREATOR_QUESTIONNAIRE
+        .questions
+        if (
+            question.binding.path
+            in history_paths
+        )
     }
 
     for case in (
         DEFAULT_SYNTHESIS_BENCHMARK_CASES
     ):
-        payload = (
-            case.request.to_payload()
-        )
-
         assert not (
-            forbidden
-            & set(payload)
+            history_question_ids
+            & set(
+                case.answer_mapping()
+            )
         )
 
 

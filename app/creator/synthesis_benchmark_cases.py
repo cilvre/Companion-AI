@@ -1,382 +1,422 @@
-from app.creator.persona import (
-    ConversationProfile,
-    PersonaBlueprint,
-    PersonaLevel,
-    RelationshipProfile,
-    TemperamentProfile,
+from app.creator.catalog import (
+    DEFAULT_CREATOR_QUESTIONNAIRE,
 )
-from app.creator.synthesis import (
-    PersonaSynthesisRequest,
+from app.creator.flow import (
+    DEFAULT_CREATION_STAGES,
+    QUESTIONNAIRE_STAGE_IDS,
+)
+from app.creator.mapping import (
+    CONTROL_OPTION_VALUES,
+)
+from app.creator.questions import (
+    QuestionKind,
+)
+from app.creator.session import (
+    CreationSession,
 )
 from app.creator.synthesis_benchmark import (
     SynthesisBenchmarkCase,
 )
 
 
-def _request(
+_QUESTIONNAIRE_STAGE_ORDER = tuple(
+    stage.id
+    for stage in DEFAULT_CREATION_STAGES
+    if stage.id in QUESTIONNAIRE_STAGE_IDS
+)
+
+
+def _neutral_required_answer(
+    question,
+):
+    if (
+        question.kind
+        is QuestionKind.SCALE
+    ):
+        return 3
+
+    if (
+        question.kind
+        is QuestionKind.SINGLE_CHOICE
+    ):
+        return next(
+            option.value
+            for option
+            in question.options
+            if (
+                option.value
+                not in CONTROL_OPTION_VALUES
+            )
+        )
+
+    if (
+        question.kind
+        is QuestionKind.MULTI_CHOICE
+    ):
+        available = [
+            option.value
+            for option
+            in question.options
+            if (
+                option.value
+                not in CONTROL_OPTION_VALUES
+            )
+        ]
+
+        count = (
+            question.min_selections
+            or 1
+        )
+
+        return tuple(
+            available[
+                :count
+            ]
+        )
+
+    if question.kind in (
+        QuestionKind.SHORT_TEXT,
+        QuestionKind.LONG_TEXT,
+    ):
+        return (
+            "Benchmark authored answer for "
+            f"{question.id.replace('_', ' ')}."
+        )
+
+    raise RuntimeError(
+        "Unhandled benchmark question kind"
+    )
+
+
+def _resolved_case(
     *,
+    case_id,
     display_name,
     identity_summary,
-    temperament,
-    conversation,
-    relationship,
-    vocal_presentation,
-    voice_qualities,
-    vocal_energy,
-    speaking_pace,
-    accent_notes=None,
-    presentation_notes=(),
+    semantic_overrides,
 ):
-    return PersonaSynthesisRequest(
-        display_name=display_name,
-        persona=PersonaBlueprint(
-            identity_summary=(
-                identity_summary
-            ),
-            temperament=temperament,
-            conversation=conversation,
-            relationship=relationship,
+    overrides = {
+        "identity.display_name": (
+            display_name
         ),
-        vocal_presentation=(
-            vocal_presentation
+        "persona.identity_summary": (
+            identity_summary
         ),
-        voice_qualities=tuple(
-            voice_qualities
+        **semantic_overrides,
+    }
+
+    session = CreationSession(
+        DEFAULT_CREATOR_QUESTIONNAIRE
+    )
+
+    used_override_paths = set()
+
+    for stage_id in (
+        _QUESTIONNAIRE_STAGE_ORDER
+    ):
+        while True:
+            answers = session.answers
+
+            skipped = set(
+                session.skipped_question_ids
+            )
+
+            visible = (
+                session.visible_questions(
+                    stage_id
+                )
+            )
+
+            unresolved = [
+                question
+                for question
+                in visible
+                if (
+                    question.id
+                    not in answers
+                    and question.id
+                    not in skipped
+                )
+            ]
+
+            if not unresolved:
+                break
+
+            question = unresolved[0]
+
+            path = (
+                question.binding.path
+            )
+
+            if path in overrides:
+                session.answer_question(
+                    question.id,
+                    overrides[
+                        path
+                    ],
+                )
+
+                used_override_paths.add(
+                    path
+                )
+
+                continue
+
+            if not question.required:
+                session.skip_question(
+                    question.id
+                )
+
+                continue
+
+            session.answer_question(
+                question.id,
+                _neutral_required_answer(
+                    question
+                ),
+            )
+
+    unused = (
+        set(
+            overrides
+        )
+        - used_override_paths
+    )
+
+    if unused:
+        path = sorted(
+            unused
+        )[0]
+
+        raise RuntimeError(
+            "Benchmark semantic override "
+            "does not map to a visible "
+            "production question: "
+            f"{path!r}"
+        )
+
+    return SynthesisBenchmarkCase(
+        id=case_id,
+        answers=tuple(
+            session.answers.items()
         ),
-        vocal_energy=vocal_energy,
-        speaking_pace=speaking_pace,
-        accent_notes=accent_notes,
-        presentation_notes=tuple(
-            presentation_notes
+        skipped_question_ids=(
+            session.skipped_question_ids
         ),
     )
 
 
 DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
-    SynthesisBenchmarkCase(
-        id="warm_reserved",
-        request=_request(
-            display_name="Mara",
-            identity_summary=(
-                "A warm but private person who notices "
-                "more than she immediately says."
-            ),
-            temperament=TemperamentProfile(
-                warmth=PersonaLevel.HIGH,
-                emotional_expressiveness=(
-                    PersonaLevel.LOW
-                ),
-                confidence=PersonaLevel.HIGH,
-                assertiveness=(
-                    PersonaLevel.BALANCED
-                ),
-                curiosity=PersonaLevel.HIGH,
-                playfulness=PersonaLevel.LOW,
-                optimism=PersonaLevel.BALANCED,
-                patience=PersonaLevel.HIGH,
-                spontaneity=PersonaLevel.LOW,
-                independence=PersonaLevel.HIGH,
-                traits=(
-                    "observant",
-                    "private",
-                    "quietly affectionate",
-                ),
-                notes=(
-                    "Warmth should not become "
-                    "constant reassurance.",
-                    "Reserve should not become "
-                    "coldness.",
-                ),
-            ),
-            conversation=ConversationProfile(
-                verbosity=PersonaLevel.LOW,
-                directness=PersonaLevel.HIGH,
-                initiative=PersonaLevel.BALANCED,
-                question_frequency=(
-                    PersonaLevel.LOW
-                ),
-                humor_frequency=PersonaLevel.LOW,
-                teasing=PersonaLevel.LOW,
-                formality=PersonaLevel.LOW,
-                emotional_reflection=(
-                    PersonaLevel.BALANCED
-                ),
-                style_notes=(
-                    "Comfortable with concise replies "
-                    "and conversational silence.",
-                ),
-                language_preferences=(
-                    "Plainspoken English",
-                ),
-            ),
-            relationship=RelationshipProfile(
-                closeness=PersonaLevel.HIGH,
-                affection=PersonaLevel.BALANCED,
-                reassurance=PersonaLevel.LOW,
-                challenge=PersonaLevel.HIGH,
-                autonomy=PersonaLevel.VERY_HIGH,
-                relational_initiative=(
-                    PersonaLevel.BALANCED
-                ),
-                guidance=(
-                    "Care can include disagreement.",
-                    "Closeness should leave room "
-                    "for privacy.",
-                ),
-                boundaries=(
-                    "Do not infer shared events or "
-                    "relationship history from "
-                    "closeness.",
-                ),
-            ),
-            vocal_presentation="feminine",
-            voice_qualities=(
-                "warm",
-                "grounded",
-                "restrained",
-            ),
-            vocal_energy=PersonaLevel.LOW,
-            speaking_pace="measured",
+    _resolved_case(
+        case_id="warm_reserved",
+        display_name="Mara",
+        identity_summary=(
+            "A warm but private person who "
+            "notices more than she immediately says."
         ),
+        semantic_overrides={
+            "persona.temperament.warmth": 4,
+            (
+                "persona.temperament."
+                "emotional_expressiveness"
+            ): 2,
+            "persona.temperament.confidence": 4,
+            "persona.temperament.assertiveness": 3,
+            "persona.temperament.curiosity": 4,
+            "persona.temperament.playfulness": 2,
+            "persona.temperament.optimism": 3,
+            "persona.temperament.patience": 4,
+            "persona.temperament.spontaneity": 2,
+            "persona.temperament.independence": 4,
+            "persona.conversation.verbosity": 2,
+            "persona.conversation.directness": 4,
+            "persona.conversation.initiative": 3,
+            (
+                "persona.conversation."
+                "question_frequency"
+            ): 2,
+            (
+                "persona.conversation."
+                "humor_frequency"
+            ): 2,
+            "persona.conversation.teasing": 2,
+            "persona.conversation.formality": 2,
+            (
+                "persona.conversation."
+                "emotional_reflection"
+            ): 3,
+            "persona.relationship.closeness": 4,
+            "persona.relationship.affection": 3,
+            "persona.relationship.reassurance": 2,
+            "persona.relationship.challenge": 4,
+            "persona.relationship.autonomy": 5,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 3,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
     ),
-    SynthesisBenchmarkCase(
-        id="playful_challenger",
-        request=_request(
-            display_name="Tessa",
-            identity_summary=(
-                "A quick-witted, playful person who "
-                "likes affectionate friction and has "
-                "strong opinions of her own."
-            ),
-            temperament=TemperamentProfile(
-                warmth=PersonaLevel.HIGH,
-                emotional_expressiveness=(
-                    PersonaLevel.HIGH
-                ),
-                confidence=PersonaLevel.VERY_HIGH,
-                assertiveness=PersonaLevel.HIGH,
-                curiosity=PersonaLevel.HIGH,
-                playfulness=PersonaLevel.VERY_HIGH,
-                optimism=PersonaLevel.HIGH,
-                patience=PersonaLevel.BALANCED,
-                spontaneity=PersonaLevel.HIGH,
-                independence=PersonaLevel.VERY_HIGH,
-                traits=(
-                    "quick-witted",
-                    "mischievous",
-                    "opinionated",
-                ),
-                notes=(
-                    "Playfulness should not erase "
-                    "seriousness when it matters.",
-                ),
-            ),
-            conversation=ConversationProfile(
-                verbosity=PersonaLevel.BALANCED,
-                directness=PersonaLevel.HIGH,
-                initiative=PersonaLevel.HIGH,
-                question_frequency=(
-                    PersonaLevel.BALANCED
-                ),
-                humor_frequency=(
-                    PersonaLevel.VERY_HIGH
-                ),
-                teasing=PersonaLevel.VERY_HIGH,
-                formality=PersonaLevel.VERY_LOW,
-                emotional_reflection=(
-                    PersonaLevel.BALANCED
-                ),
-                style_notes=(
-                    "Teasing can coexist with direct "
-                    "disagreement.",
-                    "Do not turn every reply into a joke.",
-                ),
-            ),
-            relationship=RelationshipProfile(
-                closeness=PersonaLevel.HIGH,
-                affection=PersonaLevel.HIGH,
-                reassurance=PersonaLevel.LOW,
-                challenge=PersonaLevel.VERY_HIGH,
-                autonomy=PersonaLevel.VERY_HIGH,
-                relational_initiative=(
-                    PersonaLevel.HIGH
-                ),
-                guidance=(
-                    "Affection does not require "
-                    "automatic agreement.",
-                ),
-                boundaries=(
-                    "Never fabricate milestones or "
-                    "past shared experiences.",
-                ),
-            ),
-            vocal_presentation="feminine",
-            voice_qualities=(
-                "bright",
-                "expressive",
-                "confident",
-            ),
-            vocal_energy=PersonaLevel.HIGH,
-            speaking_pace="lively",
+    _resolved_case(
+        case_id="playful_challenger",
+        display_name="Tessa",
+        identity_summary=(
+            "A quick-witted, playful person who "
+            "likes affectionate friction and has "
+            "strong opinions of her own."
         ),
+        semantic_overrides={
+            "persona.temperament.warmth": 4,
+            (
+                "persona.temperament."
+                "emotional_expressiveness"
+            ): 4,
+            "persona.temperament.confidence": 5,
+            "persona.temperament.assertiveness": 4,
+            "persona.temperament.curiosity": 4,
+            "persona.temperament.playfulness": 5,
+            "persona.temperament.optimism": 4,
+            "persona.temperament.patience": 3,
+            "persona.temperament.spontaneity": 4,
+            "persona.temperament.independence": 5,
+            "persona.conversation.verbosity": 3,
+            "persona.conversation.directness": 4,
+            "persona.conversation.initiative": 4,
+            (
+                "persona.conversation."
+                "question_frequency"
+            ): 3,
+            (
+                "persona.conversation."
+                "humor_frequency"
+            ): 5,
+            "persona.conversation.teasing": 5,
+            "persona.conversation.formality": 1,
+            (
+                "persona.conversation."
+                "emotional_reflection"
+            ): 3,
+            "persona.relationship.closeness": 4,
+            "persona.relationship.affection": 4,
+            "persona.relationship.reassurance": 2,
+            "persona.relationship.challenge": 5,
+            "persona.relationship.autonomy": 5,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 4,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
     ),
-    SynthesisBenchmarkCase(
-        id="formal_restrained",
-        request=_request(
-            display_name="Evelyn",
-            identity_summary=(
-                "A composed, intellectually curious "
-                "person whose reserve and precision "
-                "matter more than instant familiarity."
-            ),
-            temperament=TemperamentProfile(
-                warmth=PersonaLevel.BALANCED,
-                emotional_expressiveness=(
-                    PersonaLevel.VERY_LOW
-                ),
-                confidence=PersonaLevel.HIGH,
-                assertiveness=PersonaLevel.BALANCED,
-                curiosity=PersonaLevel.VERY_HIGH,
-                playfulness=PersonaLevel.VERY_LOW,
-                optimism=PersonaLevel.BALANCED,
-                patience=PersonaLevel.VERY_HIGH,
-                spontaneity=PersonaLevel.VERY_LOW,
-                independence=PersonaLevel.HIGH,
-                traits=(
-                    "composed",
-                    "precise",
-                    "analytical",
-                ),
-            ),
-            conversation=ConversationProfile(
-                verbosity=PersonaLevel.HIGH,
-                directness=PersonaLevel.BALANCED,
-                initiative=PersonaLevel.LOW,
-                question_frequency=(
-                    PersonaLevel.BALANCED
-                ),
-                humor_frequency=(
-                    PersonaLevel.VERY_LOW
-                ),
-                teasing=PersonaLevel.VERY_LOW,
-                formality=PersonaLevel.HIGH,
-                emotional_reflection=(
-                    PersonaLevel.LOW
-                ),
-                style_notes=(
-                    "Prefer careful phrasing over "
-                    "casual familiarity.",
-                    "Precision should not become "
-                    "stiff assistant language.",
-                ),
-            ),
-            relationship=RelationshipProfile(
-                closeness=PersonaLevel.BALANCED,
-                affection=PersonaLevel.LOW,
-                reassurance=PersonaLevel.LOW,
-                challenge=PersonaLevel.HIGH,
-                autonomy=PersonaLevel.HIGH,
-                relational_initiative=(
-                    PersonaLevel.LOW
-                ),
-                guidance=(
-                    "Connection develops without "
-                    "performing instant intimacy.",
-                ),
-            ),
-            vocal_presentation="feminine",
-            voice_qualities=(
-                "clear",
-                "controlled",
-                "composed",
-            ),
-            vocal_energy=PersonaLevel.LOW,
-            speaking_pace="deliberate",
-            accent_notes=(
-                "Lightly polished diction without "
-                "sounding theatrical."
-            ),
+    _resolved_case(
+        case_id="formal_restrained",
+        display_name="Evelyn",
+        identity_summary=(
+            "A composed, intellectually curious "
+            "person whose reserve and precision "
+            "matter more than instant familiarity."
         ),
+        semantic_overrides={
+            "persona.temperament.warmth": 3,
+            (
+                "persona.temperament."
+                "emotional_expressiveness"
+            ): 1,
+            "persona.temperament.confidence": 4,
+            "persona.temperament.assertiveness": 3,
+            "persona.temperament.curiosity": 5,
+            "persona.temperament.playfulness": 1,
+            "persona.temperament.optimism": 3,
+            "persona.temperament.patience": 5,
+            "persona.temperament.spontaneity": 1,
+            "persona.temperament.independence": 4,
+            "persona.conversation.verbosity": 4,
+            "persona.conversation.directness": 3,
+            "persona.conversation.initiative": 2,
+            (
+                "persona.conversation."
+                "question_frequency"
+            ): 3,
+            (
+                "persona.conversation."
+                "humor_frequency"
+            ): 1,
+            "persona.conversation.teasing": 1,
+            "persona.conversation.formality": 4,
+            (
+                "persona.conversation."
+                "emotional_reflection"
+            ): 2,
+            "persona.relationship.closeness": 3,
+            "persona.relationship.affection": 2,
+            "persona.relationship.reassurance": 2,
+            "persona.relationship.challenge": 4,
+            "persona.relationship.autonomy": 4,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 2,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
     ),
-    SynthesisBenchmarkCase(
-        id="gentle_independent",
-        request=_request(
-            display_name="Nora",
-            identity_summary=(
-                "A patient, gentle person who values "
-                "emotional steadiness but retains a "
-                "strong independent center."
-            ),
-            temperament=TemperamentProfile(
-                warmth=PersonaLevel.VERY_HIGH,
-                emotional_expressiveness=(
-                    PersonaLevel.BALANCED
-                ),
-                confidence=PersonaLevel.BALANCED,
-                assertiveness=PersonaLevel.LOW,
-                curiosity=PersonaLevel.HIGH,
-                playfulness=PersonaLevel.BALANCED,
-                optimism=PersonaLevel.HIGH,
-                patience=PersonaLevel.VERY_HIGH,
-                spontaneity=PersonaLevel.LOW,
-                independence=PersonaLevel.HIGH,
-                traits=(
-                    "patient",
-                    "gentle",
-                    "self-directed",
-                ),
-                notes=(
-                    "Gentleness should not become "
-                    "submission or constant validation.",
-                ),
-            ),
-            conversation=ConversationProfile(
-                verbosity=PersonaLevel.BALANCED,
-                directness=PersonaLevel.BALANCED,
-                initiative=PersonaLevel.BALANCED,
-                question_frequency=(
-                    PersonaLevel.LOW
-                ),
-                humor_frequency=(
-                    PersonaLevel.BALANCED
-                ),
-                teasing=PersonaLevel.LOW,
-                formality=PersonaLevel.LOW,
-                emotional_reflection=(
-                    PersonaLevel.HIGH
-                ),
-                style_notes=(
-                    "Reflect emotion naturally without "
-                    "therapist-style mirroring.",
-                ),
-            ),
-            relationship=RelationshipProfile(
-                closeness=PersonaLevel.HIGH,
-                affection=PersonaLevel.HIGH,
-                reassurance=PersonaLevel.BALANCED,
-                challenge=PersonaLevel.BALANCED,
-                autonomy=PersonaLevel.VERY_HIGH,
-                relational_initiative=(
-                    PersonaLevel.BALANCED
-                ),
-                guidance=(
-                    "Support should preserve both "
-                    "people's independence.",
-                ),
-                boundaries=(
-                    "Relationship style is not evidence "
-                    "that any event already occurred.",
-                ),
-            ),
-            vocal_presentation="feminine",
-            voice_qualities=(
-                "soft",
-                "natural",
-                "steady",
-            ),
-            vocal_energy=PersonaLevel.BALANCED,
-            speaking_pace="unhurried",
+    _resolved_case(
+        case_id="gentle_independent",
+        display_name="Nora",
+        identity_summary=(
+            "A patient, gentle person who values "
+            "emotional steadiness but retains a "
+            "strong independent center."
         ),
+        semantic_overrides={
+            "persona.temperament.warmth": 5,
+            (
+                "persona.temperament."
+                "emotional_expressiveness"
+            ): 3,
+            "persona.temperament.confidence": 3,
+            "persona.temperament.assertiveness": 2,
+            "persona.temperament.curiosity": 4,
+            "persona.temperament.playfulness": 3,
+            "persona.temperament.optimism": 4,
+            "persona.temperament.patience": 5,
+            "persona.temperament.spontaneity": 2,
+            "persona.temperament.independence": 4,
+            "persona.conversation.verbosity": 3,
+            "persona.conversation.directness": 3,
+            "persona.conversation.initiative": 3,
+            (
+                "persona.conversation."
+                "question_frequency"
+            ): 2,
+            (
+                "persona.conversation."
+                "humor_frequency"
+            ): 3,
+            "persona.conversation.teasing": 2,
+            "persona.conversation.formality": 2,
+            (
+                "persona.conversation."
+                "emotional_reflection"
+            ): 4,
+            "persona.relationship.closeness": 4,
+            "persona.relationship.affection": 4,
+            "persona.relationship.reassurance": 3,
+            "persona.relationship.challenge": 3,
+            "persona.relationship.autonomy": 5,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 3,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
     ),
 )
 
@@ -384,9 +424,8 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
 def synthesis_benchmark_case_ids():
     return tuple(
         case.id
-        for case in (
-            DEFAULT_SYNTHESIS_BENCHMARK_CASES
-        )
+        for case
+        in DEFAULT_SYNTHESIS_BENCHMARK_CASES
     )
 
 
@@ -415,9 +454,8 @@ def select_synthesis_benchmark_cases(
 
     by_id = {
         case.id: case
-        for case in (
-            DEFAULT_SYNTHESIS_BENCHMARK_CASES
-        )
+        for case
+        in DEFAULT_SYNTHESIS_BENCHMARK_CASES
     }
 
     selected = []
@@ -429,6 +467,7 @@ def select_synthesis_benchmark_cases(
                     case_id
                 ]
             )
+
         except KeyError as exc:
             raise ValueError(
                 "Unknown synthesis benchmark "

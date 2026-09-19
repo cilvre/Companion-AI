@@ -18,7 +18,7 @@ from app.creator.synthesis_benchmark_cases import (
 )
 
 
-REPORT_SCHEMA_VERSION = 1
+REPORT_SCHEMA_VERSION = 2
 
 
 def _metadata_mapping(
@@ -30,6 +30,42 @@ def _metadata_mapping(
     return asdict(
         metadata
     )
+
+
+def _output_mapping(
+    output,
+):
+    return {
+        "output": output.output.value,
+        "generated": output.generated,
+        "request": (
+            output.request.to_payload()
+            if output.request is not None
+            else None
+        ),
+        "succeeded": output.succeeded,
+        "text": output.text,
+        "metadata": (
+            _metadata_mapping(
+                output.metadata
+            )
+        ),
+        "raw_content": (
+            output.raw_content
+        ),
+        "error": (
+            None
+            if output.succeeded
+            else {
+                "type": (
+                    output.error_type
+                ),
+                "message": (
+                    output.error_message
+                ),
+            }
+        ),
+    }
 
 
 def build_benchmark_report(
@@ -49,43 +85,57 @@ def build_benchmark_report(
 
     generation_seconds = []
 
+    case_seconds = []
+
     for case, result in zip(
         cases,
         run.results,
         strict=True,
     ):
-        metadata = (
-            _metadata_mapping(
-                result.metadata
-            )
+        case_seconds.append(
+            result.elapsed_seconds
         )
 
-        if (
-            result.metadata is not None
-        ):
-            generation_seconds.append(
-                result
-                .metadata
-                .elapsed_seconds
-            )
+        for output in result.outputs:
+            if (
+                output.metadata
+                is not None
+            ):
+                generation_seconds.append(
+                    output
+                    .metadata
+                    .elapsed_seconds
+                )
 
         results.append(
             {
                 "case_id": (
                     result.case_id
                 ),
-                "request": (
-                    case
-                    .request
-                    .to_payload()
-                ),
+                "questionnaire": {
+                    "answers": (
+                        case.answer_mapping()
+                    ),
+                    "skipped_question_ids": (
+                        list(
+                            case
+                            .skipped_question_ids
+                        )
+                    ),
+                },
                 "succeeded": (
                     result.succeeded
                 ),
-                "metadata": metadata,
-                "raw_content": (
-                    result.raw_content
+                "elapsed_seconds": (
+                    result.elapsed_seconds
                 ),
+                "outputs": [
+                    _output_mapping(
+                        output
+                    )
+                    for output
+                    in result.outputs
+                ],
                 "synthesis": (
                     result
                     .synthesis
@@ -124,12 +174,25 @@ def build_benchmark_report(
         else None
     )
 
+    case_seconds_sum = sum(
+        case_seconds
+    )
+
+    average_case_seconds = (
+        case_seconds_sum
+        / len(
+            case_seconds
+        )
+        if case_seconds
+        else None
+    )
+
     return {
         "schema_version": (
             REPORT_SCHEMA_VERSION
         ),
         "benchmark": (
-            "persona_synthesis"
+            "isolated_section_synthesis"
         ),
         "configuration": {
             "endpoint_url": (
@@ -149,7 +212,8 @@ def build_benchmark_report(
             ),
             "case_ids": [
                 case.id
-                for case in cases
+                for case
+                in cases
             ],
         },
         "aggregate": {
@@ -165,11 +229,26 @@ def build_benchmark_report(
             "contract_success_rate": (
                 run.contract_success_rate
             ),
+            "generated_requests": (
+                run.generated_requests
+            ),
+            "successful_outputs": (
+                run.successful_outputs
+            ),
+            "failed_outputs": (
+                run.failed_outputs
+            ),
             "generation_seconds_sum": (
                 generation_seconds_sum
             ),
             "average_generation_seconds": (
                 average_generation_seconds
+            ),
+            "case_seconds_sum": (
+                case_seconds_sum
+            ),
+            "average_case_seconds": (
+                average_case_seconds
             ),
         },
         "results": results,
@@ -179,9 +258,9 @@ def build_benchmark_report(
 def _build_parser():
     parser = argparse.ArgumentParser(
         description=(
-            "Run the Companion AI persona-synthesis "
-            "benchmark against an OpenAI-compatible "
-            "chat-completions endpoint."
+            "Run the Companion AI production-isolated "
+            "creator synthesis benchmark against an "
+            "OpenAI-compatible chat-completions endpoint."
         )
     )
 
@@ -285,6 +364,7 @@ def main(
                 post=post,
             )
         )
+
     except (
         TypeError,
         ValueError,
@@ -326,10 +406,11 @@ def main(
     ]
 
     print(
-        "Persona synthesis benchmark:"
+        "Isolated synthesis benchmark:"
         f" {aggregate['successful_cases']}"
         f"/{aggregate['total_cases']}"
-        " cases passed the synthesis contract."
+        " cases passed the production "
+        "synthesis contract."
     )
 
     print(

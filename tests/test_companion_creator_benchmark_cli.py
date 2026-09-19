@@ -5,34 +5,39 @@ from app.creator.benchmark_cli import (
 )
 
 
-def synthesis_json():
-    return json.dumps(
-        {
-            "identity": (
-                "A distinct person."
-            ),
-            "personality": (
-                "Their personality preserves the "
-                "configured tensions."
-            ),
-            "conversation": (
-                "Their conversational behavior "
-                "follows the structured design."
-            ),
-            "relationship": (
-                "Their relationship style does not "
-                "invent shared history."
-            ),
-            "inner_life": (
-                "They have their own values and "
-                "motivations."
-            ),
-            "presentation": (
-                "Their presentation follows the "
-                "specified vocal qualities."
-            ),
-        }
-    )
+GENERATED_OUTPUTS = (
+    "identity",
+    "personality",
+    "conversation",
+    "relationship",
+    "inner_life",
+    "presentation",
+)
+
+
+def output_from_payload(
+    payload,
+):
+    prompt = payload[
+        "messages"
+    ][1][
+        "content"
+    ]
+
+    matches = [
+        output
+        for output
+        in GENERATED_OUTPUTS
+        if (
+            "field named "
+            f"{output!r}"
+            in prompt
+        )
+    ]
+
+    assert len(matches) == 1
+
+    return matches[0]
 
 
 class FakeResponse:
@@ -42,12 +47,7 @@ class FakeResponse:
         content=None,
         model="reported-model",
     ):
-        self._content = (
-            synthesis_json()
-            if content is None
-            else content
-        )
-
+        self._content = content
         self._model = model
 
     def raise_for_status(
@@ -78,7 +78,25 @@ class FakeResponse:
         }
 
 
-def test_cli_writes_reproducible_json_report(
+def successful_response(
+    payload,
+):
+    output = output_from_payload(
+        payload
+    )
+
+    return FakeResponse(
+        content=json.dumps(
+            {
+                output: (
+                    f"{output} benchmark prose"
+                ),
+            }
+        )
+    )
+
+
+def test_cli_writes_reproducible_production_path_report(
     tmp_path,
 ):
     output = (
@@ -102,7 +120,9 @@ def test_cli_writes_reproducible_json_report(
             }
         )
 
-        return FakeResponse()
+        return successful_response(
+            json
+        )
 
     code = main(
         [
@@ -129,11 +149,11 @@ def test_cli_writes_reproducible_json_report(
 
     assert report[
         "schema_version"
-    ] == 1
+    ] == 2
 
     assert report[
         "benchmark"
-    ] == "persona_synthesis"
+    ] == "isolated_section_synthesis"
 
     assert report[
         "configuration"
@@ -161,6 +181,12 @@ def test_cli_writes_reproducible_json_report(
         "successful_cases"
     ] == 1
 
+    assert report[
+        "aggregate"
+    ][
+        "generated_requests"
+    ] == 6
+
     result = report[
         "results"
     ][0]
@@ -173,17 +199,16 @@ def test_cli_writes_reproducible_json_report(
         "succeeded"
     ] is True
 
-    assert result[
-        "metadata"
-    ][
-        "reported_model"
-    ] == "reported-model"
-
-    assert result[
-        "metadata"
-    ][
-        "total_tokens"
-    ] == 350
+    assert (
+        result[
+            "questionnaire"
+        ][
+            "answers"
+        ][
+            "display_name"
+        ]
+        == "Mara"
+    )
 
     assert set(
         result[
@@ -198,16 +223,104 @@ def test_cli_writes_reproducible_json_report(
         "presentation",
     }
 
+    assert (
+        result[
+            "synthesis"
+        ][
+            "inner_life"
+        ]
+        == "inner_life benchmark prose"
+    )
+
+    by_output = {
+        item[
+            "output"
+        ]: item
+        for item
+        in result[
+            "outputs"
+        ]
+    }
+
+    assert set(
+        by_output
+    ) == {
+        "identity",
+        "personality",
+        "conversation",
+        "relationship",
+        "inner_life",
+        "presentation",
+    }
+
+    assert (
+        by_output[
+            "identity"
+        ][
+            "metadata"
+        ][
+            "reported_model"
+        ]
+        == "reported-model"
+    )
+
+    assert (
+        by_output[
+            "identity"
+        ][
+            "metadata"
+        ][
+            "total_tokens"
+        ]
+        == 350
+    )
+
+    assert (
+        by_output[
+            "inner_life"
+        ][
+            "generated"
+        ]
+        is True
+    )
+
+    assert (
+        by_output[
+            "inner_life"
+        ][
+            "request"
+        ]
+        is not None
+    )
+
+    assert (
+        by_output[
+            "inner_life"
+        ][
+            "text"
+        ]
+        == "inner_life benchmark prose"
+    )
+
+    assert (
+        by_output[
+            "inner_life"
+        ][
+            "metadata"
+        ]
+        is not None
+    )
+
     assert result[
         "error"
     ] is None
 
     assert len(
         captured
-    ) == 1
+    ) == 6
 
 
-def test_each_benchmark_case_has_fresh_messages(
+def test_each_benchmark_case_has_fresh_isolated_messages(
     tmp_path,
 ):
     captured_messages = []
@@ -224,7 +337,9 @@ def test_each_benchmark_case_has_fresh_messages(
             ]
         )
 
-        return FakeResponse()
+        return successful_response(
+            json
+        )
 
     code = main(
         [
@@ -249,7 +364,7 @@ def test_each_benchmark_case_has_fresh_messages(
 
     assert len(
         captured_messages
-    ) == 2
+    ) == 12
 
     for messages in captured_messages:
         assert len(
@@ -258,18 +373,23 @@ def test_each_benchmark_case_has_fresh_messages(
 
         assert [
             message["role"]
-            for message in messages
+            for message
+            in messages
         ] == [
             "system",
             "user",
         ]
 
     first = json.dumps(
-        captured_messages[0]
+        captured_messages[
+            :6
+        ]
     )
 
     second = json.dumps(
-        captured_messages[1]
+        captured_messages[
+            6:
+        ]
     )
 
     assert "Mara" in first
@@ -279,13 +399,33 @@ def test_each_benchmark_case_has_fresh_messages(
     assert "Mara" not in second
 
 
-def test_cli_records_failed_case_and_returns_nonzero(
+def test_cli_records_failed_output_and_returns_nonzero(
     tmp_path,
 ):
     output = (
         tmp_path
         / "failed.json"
     )
+
+    calls = 0
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            return FakeResponse(
+                content="not valid json"
+            )
+
+        return successful_response(
+            json
+        )
 
     code = main(
         [
@@ -298,11 +438,7 @@ def test_cli_records_failed_case_and_returns_nonzero(
             "--output",
             str(output),
         ],
-        post=lambda *args, **kwargs: (
-            FakeResponse(
-                content="not valid json"
-            )
-        ),
+        post=fake_post,
     )
 
     assert code == 1
@@ -331,18 +467,35 @@ def test_cli_records_failed_case_and_returns_nonzero(
         "synthesis"
     ] is None
 
-    assert result[
-        "raw_content"
-    ] == "not valid json"
+    identity = next(
+        item
+        for item
+        in result[
+            "outputs"
+        ]
+        if (
+            item[
+                "output"
+            ]
+            == "identity"
+        )
+    )
 
-    assert result[
-        "error"
-    ][
-        "type"
-    ] in {
-        "ValueError",
-        "SynthesisContractError",
-    }
+    assert (
+        identity[
+            "raw_content"
+        ]
+        == "not valid json"
+    )
+
+    assert (
+        identity[
+            "error"
+        ][
+            "type"
+        ]
+        == "SynthesisContractError"
+    )
 
 
 def test_cli_runs_all_cases_by_default(
@@ -351,14 +504,20 @@ def test_cli_runs_all_cases_by_default(
     calls = []
 
     def fake_post(
-        *args,
-        **kwargs,
+        url,
+        *,
+        json,
+        timeout,
     ):
         calls.append(
-            1
+            output_from_payload(
+                json
+            )
         )
 
-        return FakeResponse()
+        return successful_response(
+            json
+        )
 
     output = (
         tmp_path
@@ -390,9 +549,25 @@ def test_cli_runs_all_cases_by_default(
     ) == report[
         "aggregate"
     ][
-        "total_cases"
+        "generated_requests"
     ]
+
+    assert (
+        report[
+            "aggregate"
+        ][
+            "generated_requests"
+        ]
+        == (
+            report[
+                "aggregate"
+            ][
+                "total_cases"
+            ]
+            * 6
+        )
+    )
 
     assert len(
         calls
-    ) >= 4
+    ) >= 24

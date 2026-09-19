@@ -5,73 +5,24 @@ import pytest
 from app.creator.openai_synthesis import (
     OpenAICompatibleSynthesisBackend,
 )
-from app.creator.persona import (
-    PersonaBlueprint,
-    PersonaLevel,
-)
-from app.creator.synthesis import (
-    PersonaSynthesisRequest,
-)
 from app.creator.synthesis_benchmark import (
     SynthesisBenchmarkCase,
     SynthesisBenchmarkResult,
     run_synthesis_benchmark,
 )
+from app.creator.synthesis_benchmark_cases import (
+    DEFAULT_SYNTHESIS_BENCHMARK_CASES,
+)
 
 
-def request(
-    name="Rowan",
-):
-    return PersonaSynthesisRequest(
-        display_name=name,
-        persona=PersonaBlueprint(
-            identity_summary=(
-                "A thoughtful and independent person."
-            ),
-        ),
-        vocal_presentation="feminine",
-        voice_qualities=(
-            "warm",
-            "grounded",
-        ),
-        vocal_energy=(
-            PersonaLevel.BALANCED
-        ),
-        speaking_pace="measured",
-    )
-
-
-def result_json(
-    name="Rowan",
-):
-    return json.dumps(
-        {
-            "identity": (
-                f"{name} is thoughtful "
-                "and independent."
-            ),
-            "personality": (
-                "They are warm without losing "
-                "their own judgment."
-            ),
-            "conversation": (
-                "They speak deliberately and "
-                "naturally."
-            ),
-            "relationship": (
-                "They allow closeness while "
-                "preserving autonomy."
-            ),
-            "inner_life": (
-                "Curiosity and reflection give "
-                "their inner life momentum."
-            ),
-            "presentation": (
-                "Their spoken presence is warm "
-                "and grounded."
-            ),
-        }
-    )
+GENERATED_OUTPUTS = (
+    "identity",
+    "personality",
+    "conversation",
+    "relationship",
+    "inner_life",
+    "presentation",
+)
 
 
 class FakeResponse:
@@ -90,6 +41,35 @@ class FakeResponse:
         self,
     ):
         return self._payload
+
+
+def output_from_payload(
+    payload,
+):
+    prompt = payload[
+        "messages"
+    ][1][
+        "content"
+    ]
+
+    matches = [
+        output
+        for output
+        in GENERATED_OUTPUTS
+        if (
+            "field named "
+            f"{output!r}"
+            in prompt
+        )
+    ]
+
+    if len(matches) != 1:
+        raise AssertionError(
+            "Could not identify isolated "
+            "synthesis output from prompt"
+        )
+
+    return matches[0]
 
 
 def response(
@@ -120,26 +100,71 @@ def response(
     )
 
 
-def test_benchmark_records_successful_case():
+def successful_response(
+    payload,
+    *,
+    model="test-model",
+):
+    output = output_from_payload(
+        payload
+    )
+
+    return response(
+        json.dumps(
+            {
+                output: (
+                    f"{output} benchmark prose"
+                ),
+            }
+        ),
+        model=model,
+    )
+
+
+def output_result(
+    result,
+    output,
+):
+    return next(
+        item
+        for item
+        in result.outputs
+        if item.output.value == output
+    )
+
+
+def test_benchmark_records_successful_production_case():
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(
+            json
+        )
+
+        return successful_response(
+            json,
+            model="reported-model",
+        )
+
     backend = (
         OpenAICompatibleSynthesisBackend(
             "http://example.invalid/chat",
             "requested-model",
-            post=lambda *args, **kwargs: (
-                response(
-                    result_json()
-                )
-            ),
+            post=fake_post,
         )
     )
 
     run = run_synthesis_benchmark(
         backend,
         (
-            SynthesisBenchmarkCase(
-                id="balanced",
-                request=request(),
-            ),
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
         ),
     )
 
@@ -154,36 +179,70 @@ def test_benchmark_records_successful_case():
 
     assert (
         result.synthesis.identity
-        == "Rowan is thoughtful and independent."
+        == "identity benchmark prose"
     )
 
     assert (
-        result.metadata.requested_model
+        result.synthesis.personality
+        == "personality benchmark prose"
+    )
+
+    assert (
+        result.synthesis.inner_life
+        == "inner_life benchmark prose"
+    )
+
+    assert len(
+        captured
+    ) == 6
+
+    assert run.generated_requests == 6
+
+    identity = output_result(
+        result,
+        "identity",
+    )
+
+    assert identity.generated is True
+    assert identity.succeeded is True
+
+    assert (
+        identity.metadata.requested_model
         == "requested-model"
     )
 
-    assert result.metadata.total_tokens == 180
+    assert identity.metadata.total_tokens == 180
+
+    inner_life = output_result(
+        result,
+        "inner_life",
+    )
+
+    assert inner_life.generated is True
+    assert inner_life.succeeded is True
+    assert inner_life.request is not None
+    assert inner_life.metadata is not None
+    assert (
+        inner_life.text
+        == "inner_life benchmark prose"
+    )
 
 
-def test_benchmark_continues_after_contract_failure():
-    calls = 0
+def test_benchmark_uses_isolated_requests_and_excludes_context():
+    captured = []
 
     def fake_post(
-        *args,
-        **kwargs,
+        url,
+        *,
+        json,
+        timeout,
     ):
-        nonlocal calls
-        calls += 1
+        captured.append(
+            json
+        )
 
-        if calls == 1:
-            return response(
-                "not json"
-            )
-
-        return response(
-            result_json(
-                "Ember"
-            )
+        return successful_response(
+            json
         )
 
     backend = (
@@ -197,16 +256,87 @@ def test_benchmark_continues_after_contract_failure():
     run = run_synthesis_benchmark(
         backend,
         (
-            SynthesisBenchmarkCase(
-                id="bad-output",
-                request=request(),
-            ),
-            SynthesisBenchmarkCase(
-                id="good-output",
-                request=request(
-                    "Ember"
-                ),
-            ),
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
+        ),
+    )
+
+    assert run.successful_cases == 1
+
+    assert {
+        output_from_payload(
+            payload
+        )
+        for payload
+        in captured
+    } == set(
+        GENERATED_OUTPUTS
+    )
+
+    wire = json.dumps(
+        captured
+    )
+
+    assert (
+        "one isolated domain"
+        in wire
+    )
+
+    assert (
+        "Information from every other persona "
+        "domain is intentionally unavailable."
+        in wire
+    )
+
+    for forbidden in (
+        "user_facts",
+        "companion_facts",
+        "shared_history",
+        "shared_context",
+        "relationship_state",
+    ):
+        assert forbidden not in wire
+
+
+def test_benchmark_continues_after_contract_failure():
+    calls = 0
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            return response(
+                "not json"
+            )
+
+        return successful_response(
+            json
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=fake_post,
+        )
+    )
+
+    run = run_synthesis_benchmark(
+        backend,
+        (
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                1
+            ],
         ),
     )
 
@@ -220,55 +350,96 @@ def test_benchmark_continues_after_contract_failure():
 
     assert failed.succeeded is False
     assert failed.synthesis is None
+
+    identity = output_result(
+        failed,
+        "identity",
+    )
+
+    assert identity.succeeded is False
+
     assert (
-        failed.error_type
+        identity.error_type
         == "SynthesisContractError"
     )
-    assert failed.error_message
+
+    assert identity.error_message
+    assert identity.raw_content == "not json"
 
     assert succeeded.succeeded is True
 
     assert (
         succeeded.synthesis.identity
-        == "Ember is thoughtful and independent."
+        == "identity benchmark prose"
     )
 
 
 def test_truncation_metadata_is_preserved_on_failure():
+    calls = 0
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            output = output_from_payload(
+                json
+            )
+
+            return response(
+                json_module.dumps(
+                    {
+                        output: "truncated",
+                    }
+                ),
+                finish_reason="length",
+            )
+
+        return successful_response(
+            json
+        )
+
+    json_module = json
+
     backend = (
         OpenAICompatibleSynthesisBackend(
             "http://example.invalid/chat",
             "test-model",
-            post=lambda *args, **kwargs: (
-                response(
-                    result_json(),
-                    finish_reason="length",
-                )
-            ),
+            post=fake_post,
         )
     )
 
     run = run_synthesis_benchmark(
         backend,
         (
-            SynthesisBenchmarkCase(
-                id="truncated",
-                request=request(),
-            ),
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
         ),
     )
 
     result = run.results[0]
 
     assert result.succeeded is False
-    assert result.error_type == "RuntimeError"
+
+    identity = output_result(
+        result,
+        "identity",
+    )
+
+    assert identity.error_type == "RuntimeError"
 
     assert (
-        result.metadata.finish_reason
+        identity.metadata.finish_reason
         == "length"
     )
 
-    assert result.metadata.total_tokens == 180
+    assert identity.metadata.total_tokens == 180
 
 
 def test_empty_benchmark_has_zero_success_rate():
@@ -293,16 +464,17 @@ def test_empty_benchmark_has_zero_success_rate():
     assert run.successful_cases == 0
     assert run.failed_cases == 0
     assert run.contract_success_rate == 0.0
+    assert run.generated_requests == 0
 
 
-def test_benchmark_case_requires_structured_request():
+def test_benchmark_case_requires_questionnaire_answers_tuple():
     with pytest.raises(
         TypeError,
-        match="PersonaSynthesisRequest",
+        match="answers must be an immutable tuple",
     ):
         SynthesisBenchmarkCase(
             id="bad",
-            request={},
+            answers={},
         )
 
 
@@ -351,31 +523,40 @@ def test_failed_result_cannot_contain_synthesis():
             case_id="bad",
             succeeded=False,
             synthesis=object(),
-            metadata=None,
+            outputs=(),
+            elapsed_seconds=0.0,
             error_type="RuntimeError",
             error_message="failed",
         )
 
 
 def test_failed_case_does_not_inherit_previous_metadata():
-    calls = 0
+    identity_calls = 0
 
     def fake_post(
-        *args,
-        **kwargs,
+        url,
+        *,
+        json,
+        timeout,
     ):
-        nonlocal calls
-        calls += 1
+        nonlocal identity_calls
 
-        if calls == 1:
-            return response(
-                result_json()
-            )
+        output = output_from_payload(
+            json
+        )
 
-        return FakeResponse(
-            {
-                "choices": [],
-            }
+        if output == "identity":
+            identity_calls += 1
+
+            if identity_calls == 2:
+                return FakeResponse(
+                    {
+                        "choices": [],
+                    }
+                )
+
+        return successful_response(
+            json
         )
 
     backend = (
@@ -389,55 +570,90 @@ def test_failed_case_does_not_inherit_previous_metadata():
     run = run_synthesis_benchmark(
         backend,
         (
-            SynthesisBenchmarkCase(
-                id="success-first",
-                request=request(),
-            ),
-            SynthesisBenchmarkCase(
-                id="failure-second",
-                request=request(
-                    "Ember"
-                ),
-            ),
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                1
+            ],
         ),
     )
 
     first, second = run.results
 
     assert first.succeeded is True
-    assert first.metadata is not None
+
+    assert (
+        output_result(
+            first,
+            "identity",
+        )
+        .metadata
+        is not None
+    )
 
     assert second.succeeded is False
-    assert second.metadata is None
+
+    assert (
+        output_result(
+            second,
+            "identity",
+        )
+        .metadata
+        is None
+    )
 
 
 def test_benchmark_preserves_raw_contract_failure_content():
-    raw_content = "not valid synthesis json"
+    raw_content = (
+        "not valid synthesis json"
+    )
+
+    calls = 0
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            return response(
+                raw_content
+            )
+
+        return successful_response(
+            json
+        )
 
     backend = (
         OpenAICompatibleSynthesisBackend(
             "http://example.invalid/chat",
             "test-model",
-            post=lambda *args, **kwargs: (
-                response(
-                    raw_content
-                )
-            ),
+            post=fake_post,
         )
     )
 
     run = run_synthesis_benchmark(
         backend,
         (
-            SynthesisBenchmarkCase(
-                id="raw-failure",
-                request=request(),
-            ),
+            DEFAULT_SYNTHESIS_BENCHMARK_CASES[
+                0
+            ],
         ),
     )
 
     result = run.results[0]
 
     assert result.succeeded is False
-    assert result.raw_content == raw_content
+
+    identity = output_result(
+        result,
+        "identity",
+    )
+
+    assert identity.raw_content == raw_content
     assert result.synthesis is None
