@@ -23,6 +23,12 @@ DEFAULT_SYNTHESIS_TEMPERATURE = 0.2
 DEFAULT_SYNTHESIS_MAX_TOKENS = 1800
 DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 120.0
 
+DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS = {
+    "chat_template_kwargs": {
+        "enable_thinking": False,
+    },
+}
+
 _RESERVED_REQUEST_FIELDS = frozenset(
     {
         "model",

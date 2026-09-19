@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from app.creator.openai_synthesis import (
+    DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS,
     DEFAULT_SYNTHESIS_MAX_TOKENS,
     DEFAULT_SYNTHESIS_TEMPERATURE,
     DEFAULT_SYNTHESIS_TIMEOUT_SECONDS,
@@ -18,7 +19,7 @@ from app.creator.synthesis_benchmark_cases import (
 )
 
 
-REPORT_SCHEMA_VERSION = 2
+REPORT_SCHEMA_VERSION = 3
 
 
 def _metadata_mapping(
@@ -210,6 +211,9 @@ def build_benchmark_report(
             "timeout_seconds": (
                 backend.timeout_seconds
             ),
+            "extra_request_fields": (
+                backend.extra_request_fields
+            ),
             "case_ids": [
                 case.id
                 for case
@@ -360,6 +364,9 @@ def main(
                 ),
                 timeout_seconds=(
                     args.timeout_seconds
+                ),
+                extra_request_fields=(
+                    DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS
                 ),
                 post=post,
             )

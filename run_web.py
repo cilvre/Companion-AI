@@ -15,6 +15,7 @@ from app.companion_chooser import (
     create_companion_chooser_server,
 )
 from app.creator.openai_synthesis import (
+    DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS,
     OpenAICompatibleSynthesisBackend,
 )
 from app.startup_selection import (
@@ -66,11 +67,9 @@ def _create_creator_synthesis_backend():
     return OpenAICompatibleSynthesisBackend(
         endpoint_url,
         model,
-        extra_request_fields={
-            "chat_template_kwargs": {
-                "enable_thinking": False,
-            },
-        },
+        extra_request_fields=(
+            DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS
+        ),
     )
 
 

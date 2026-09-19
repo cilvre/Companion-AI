@@ -152,7 +152,7 @@ def test_cli_writes_reproducible_production_path_report(
 
     assert report[
         "schema_version"
-    ] == 2
+    ] == 3
 
     assert report[
         "benchmark"
@@ -163,6 +163,16 @@ def test_cli_writes_reproducible_production_path_report(
     ][
         "requested_model"
     ] == "requested-model"
+
+    assert report[
+        "configuration"
+    ][
+        "extra_request_fields"
+    ] == {
+        "chat_template_kwargs": {
+            "enable_thinking": False,
+        },
+    }
 
     assert report[
         "configuration"
@@ -321,6 +331,15 @@ def test_cli_writes_reproducible_production_path_report(
     assert len(
         captured
     ) == 6
+
+    for call in captured:
+        assert call[
+            "payload"
+        ][
+            "chat_template_kwargs"
+        ] == {
+            "enable_thinking": False,
+        }
 
 
 def test_each_benchmark_case_has_fresh_isolated_messages(
