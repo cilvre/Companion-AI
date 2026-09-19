@@ -416,3 +416,91 @@ def test_creator_model_info_excludes_url_secrets():
     assert "api_key" not in serialized
     assert "hidden" not in serialized
 
+def test_main_ctrl_c_during_chooser_exits_cleanly(
+    monkeypatch,
+):
+    companion = profile(
+        "rowan"
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: object(),
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "discover_companions",
+        lambda: [
+            companion
+        ],
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "resolve_startup_companion",
+        lambda settings, companions: (
+            SimpleNamespace(
+                companion=None,
+            )
+        ),
+    )
+
+    chooser_calls = []
+
+    def interrupt_chooser(
+        companions,
+        *,
+        host,
+        port,
+    ):
+        chooser_calls.append(
+            (
+                tuple(companions),
+                host,
+                port,
+            )
+        )
+
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        run_web,
+        "_choose_companion",
+        interrupt_chooser,
+    )
+
+    runtime_calls = []
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_runtime_server",
+        lambda *args, **kwargs: (
+            runtime_calls.append(
+                (
+                    args,
+                    kwargs,
+                )
+            )
+        ),
+    )
+
+    result = run_web.main()
+
+    assert result is None
+
+    assert chooser_calls == [
+        (
+            (
+                companion,
+            ),
+            "127.0.0.1",
+            8765,
+        ),
+    ]
+
+    assert runtime_calls == []
+

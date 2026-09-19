@@ -263,11 +263,15 @@ def main():
     companion = selection.companion
 
     if companion is None:
-        companion, port = _choose_companion(
-            companions,
-            host=host,
-            port=port,
-        )
+        try:
+            companion, port = _choose_companion(
+                companions,
+                host=host,
+                port=port,
+            )
+        except KeyboardInterrupt:
+            print()
+            return
 
     server = _create_runtime_server(
         companion,
