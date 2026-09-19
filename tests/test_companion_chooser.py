@@ -5878,3 +5878,182 @@ def test_creator_javascript_handles_skipped_blank_and_motion_override(
         "response.text()"
         in javascript
     )
+
+def test_creator_frontend_keeps_revisited_sections_sequential(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "async function advanceAfterQuestion("
+        in javascript
+    )
+
+    assert (
+        "creator.current_question_id"
+        in javascript
+    )
+
+    assert (
+        "=== questionId"
+        in javascript
+    )
+
+    assert (
+        "reachedEnd"
+        in javascript
+    )
+
+    assert (
+        "advanceAfterQuestion(\n"
+        "      creator,\n"
+        "      question.id\n"
+        "    )"
+        in javascript
+    )
+
+
+def test_creator_frontend_preserves_active_form_during_synthesis_poll(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "preserveQuestionForm: true"
+        in javascript
+    )
+
+    assert (
+        "browserStillAtPollOrigin"
+        in javascript
+    )
+
+    assert (
+        "serverStillAtPollOrigin"
+        in javascript
+    )
+
+    assert (
+        "renderSynthesisStatus("
+        in javascript
+    )
+
+    assert (
+        "renderSynthesisAlert("
+        in javascript
+    )
+
+
+def test_creator_frontend_uses_five_stop_scale_slider(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/styles.css",
+        ),
+        timeout=2,
+    ) as response:
+        stylesheet = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert 'input.type = "range"' in javascript
+    assert 'input.min = "1"' in javascript
+    assert 'input.max = "5"' in javascript
+    assert 'input.step = "1"' in javascript
+
+    assert (
+        "creator-scale-dot"
+        in javascript
+    )
+
+    assert (
+        ".creator-scale-input"
+        in stylesheet
+    )
+
+    assert (
+        ".creator-scale-dot"
+        in stylesheet
+    )
+
+    assert (
+        "creator-scale-option"
+        not in javascript
+    )
+
+
+def test_creator_layout_places_generation_beside_questions_then_below(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/styles.css",
+        ),
+        timeout=2,
+    ) as response:
+        stylesheet = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        "Creator questionnaire workspace layout"
+        in stylesheet
+    )
+
+    assert (
+        '"questions status"'
+        in stylesheet
+    )
+
+    assert (
+        "@media (max-width: 980px)"
+        in stylesheet
+    )
+
+    assert (
+        '"questions"\n'
+        '      "status"'
+        in stylesheet
+    )

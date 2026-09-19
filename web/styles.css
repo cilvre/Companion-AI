@@ -2037,7 +2037,7 @@ select {
 }
 
 .creator-choice-grid,
-.creator-scale-grid {
+.creator-scale-slider {
   margin: 0;
   padding: 0;
   border: 0;
@@ -2122,16 +2122,12 @@ select {
   line-height: 1.45;
 }
 
-.creator-scale-grid {
+.creator-scale-slider {
   display: grid;
-  grid-template-columns:
-    repeat(5, minmax(0, 1fr));
-  gap: 9px;
+  gap: 10px;
 }
 
 .creator-scale-endpoints {
-  grid-column: 1 / -1;
-  margin-bottom: 2px;
   display: flex;
   justify-content: space-between;
   gap: 18px;
@@ -2143,46 +2139,127 @@ select {
   text-align: right;
 }
 
-.creator-scale-option {
-  min-height: 58px;
+.creator-scale-control {
+  position: relative;
+  height: 36px;
+  margin-top: 2px;
+}
+
+.creator-scale-track {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  right: 11px;
+  z-index: 1;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+
+.creator-scale-track {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
+  justify-content: space-between;
+}
+
+.creator-scale-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
   border:
-    1px solid
+    2px solid
     var(--border-strong);
-  border-radius: 12px;
-  background:
-    rgba(255, 255, 255, 0.025);
-  cursor: pointer;
-  font-weight: 650;
+  border-radius: 50%;
+  background: var(--panel-deep);
   transition:
+    transform 140ms ease,
     border-color 140ms ease,
-    background 140ms ease,
-    transform 140ms ease;
+    background 140ms ease;
 }
 
-.creator-scale-option:hover {
-  border-color:
+.creator-scale-dot[data-active="true"] {
+  transform: scale(1.45);
+  border-color: var(--creator-accent);
+  background: var(--creator-accent);
+}
+
+.creator-scale-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.creator-scale-input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+}
+
+.creator-scale-input::-moz-range-track {
+  height: 4px;
+  border: 0;
+  background: transparent;
+}
+
+.creator-scale-input::-moz-range-progress {
+  background: transparent;
+}
+
+.creator-scale-input::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+  appearance: none;
+  -webkit-appearance: none;
+  border:
+    2px solid
+    var(--creator-accent);
+  border-radius: 50%;
+  background: var(--panel-soft);
+  box-shadow:
+    0 0 0 4px
     rgba(
       var(--creator-accent-rgb),
-      0.48
+      0.10
     );
 }
 
-.creator-scale-option:has(input:checked) {
-  border-color:
+.creator-scale-input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border:
+    2px solid
+    var(--creator-accent);
+  border-radius: 50%;
+  background: var(--panel-soft);
+  box-shadow:
+    0 0 0 4px
     rgba(
       var(--creator-accent-rgb),
-      0.85
-    );
-  background:
-    rgba(
-      var(--creator-accent-rgb),
-      0.14
+      0.10
     );
 }
+
+.creator-scale-input[data-selected="false"]
+::-webkit-slider-thumb {
+  border-color: var(--text-muted);
+  box-shadow: none;
+}
+
+.creator-scale-input[data-selected="false"]
+::-moz-range-thumb {
+  border-color: var(--text-muted);
+  box-shadow: none;
+}
+
 
 .creator-text-answer {
   width: 100%;
@@ -2241,19 +2318,6 @@ textarea.creator-text-answer {
     margin-top: 14px;
   }
 
-  .creator-scale-grid {
-    gap: 6px;
-  }
-
-  .creator-scale-option {
-    min-height: 52px;
-    gap: 4px;
-  }
-
-  .creator-scale-option input {
-    margin: 0;
-  }
-
   .creator-question-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -2278,7 +2342,7 @@ textarea.creator-text-answer {
 
 @media (prefers-reduced-motion: reduce) {
   .creator-option,
-  .creator-scale-option {
+  .creator-scale-dot {
     transition: none;
   }
 }
@@ -2303,5 +2367,74 @@ textarea.creator-text-answer {
   .creator-motion-toggle {
     width: 100%;
     margin-left: 0;
+  }
+}
+
+/* ============================================================
+   Creator questionnaire workspace layout
+   ============================================================ */
+
+.creator-card {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(270px, 320px);
+  grid-template-areas:
+    "heading heading"
+    "alert alert"
+    "questions status"
+    "stop stop";
+  column-gap: 24px;
+  row-gap: 0;
+}
+
+.creator-card > .chooser-card-copy {
+  grid-area: heading;
+  min-width: 0;
+}
+
+#creator-synthesis-alert {
+  grid-area: alert;
+  min-width: 0;
+}
+
+#creator-questions {
+  grid-area: questions;
+  min-width: 0;
+}
+
+#creator-synthesis-status {
+  grid-area: status;
+  min-width: 0;
+  align-self: start;
+}
+
+.creator-stop-actions {
+  grid-area: stop;
+  min-width: 0;
+}
+
+.creator-card
+.creator-synthesis-status {
+  margin:
+    18px
+    0
+    24px;
+}
+
+@media (max-width: 980px) {
+  .creator-card {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "heading"
+      "alert"
+      "questions"
+      "status"
+      "stop";
+  }
+
+  .creator-card
+  .creator-synthesis-status {
+    margin-top: 18px;
   }
 }

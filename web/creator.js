@@ -251,6 +251,34 @@ function buildChoiceInput(
 }
 
 
+function updateScaleDots(
+  input,
+  dots
+) {
+  const selected = (
+    input.dataset.selected === "true"
+  );
+
+  const value = Number(
+    input.value
+  );
+
+  for (
+    const dot
+    of dots.querySelectorAll(
+      ".creator-scale-dot"
+    )
+  ) {
+    dot.dataset.active = String(
+      selected
+      && Number(
+        dot.dataset.value
+      ) === value
+    );
+  }
+}
+
+
 function buildScaleInput(
   form,
   question,
@@ -259,7 +287,9 @@ function buildScaleInput(
     "fieldset"
   );
 
-  fieldset.className = "creator-scale-grid";
+  fieldset.className = (
+    "creator-scale-slider"
+  );
 
   if (
     question.scale_min_label
@@ -301,48 +331,108 @@ function buildScaleInput(
     );
   }
 
+  const control = document.createElement(
+    "div"
+  );
+
+  control.className = (
+    "creator-scale-control"
+  );
+
+  const track = document.createElement(
+    "div"
+  );
+
+  track.className = (
+    "creator-scale-track"
+  );
+
+  track.setAttribute(
+    "aria-hidden",
+    "true"
+  );
+
   for (
     let value = 1;
     value <= 5;
     value += 1
   ) {
-    const row = document.createElement(
-      "label"
-    );
-
-    row.className = "creator-scale-option";
-
-    const input = document.createElement(
-      "input"
-    );
-
-    input.type = "radio";
-    input.name = "creator-answer";
-    input.value = String(value);
-
-    input.checked = (
-      question.answered
-      && !question.skipped
-      && Number(
-        question.answer
-      ) === value
-    );
-
-    const text = document.createElement(
+    const dot = document.createElement(
       "span"
     );
 
-    text.textContent = String(value);
+    dot.className = "creator-scale-dot";
 
-    row.append(
-      input,
-      text
+    dot.dataset.value = String(
+      value
     );
 
-    fieldset.appendChild(
-      row
+    dot.dataset.active = "false";
+
+    track.appendChild(
+      dot
     );
   }
+
+  const input = document.createElement(
+    "input"
+  );
+
+  input.type = "range";
+  input.name = "creator-answer";
+  input.className = "creator-scale-input";
+
+  input.min = "1";
+  input.max = "5";
+  input.step = "1";
+
+  input.setAttribute(
+    "aria-label",
+    question.prompt
+  );
+
+  const hasSavedAnswer = (
+    question.answered
+    && !question.skipped
+  );
+
+  input.value = String(
+    hasSavedAnswer
+      ? Number(
+          question.answer
+        )
+      : 3
+  );
+
+  input.dataset.selected = String(
+    hasSavedAnswer
+  );
+
+  input.addEventListener(
+    "input",
+    () => {
+      input.dataset.selected = "true";
+
+      updateScaleDots(
+        input,
+        track
+      );
+    }
+  );
+
+  control.append(
+    track,
+    input
+  );
+
+  fieldset.appendChild(
+    control
+  );
+
+  updateScaleDots(
+    input,
+    track
+  );
 
   form.appendChild(
     fieldset
@@ -408,6 +498,28 @@ function readAnswer(
   }
 
   if (
+    question.kind === "scale"
+  ) {
+    const input = form.querySelector(
+      'input[type="range"][name="creator-answer"]'
+    );
+
+    if (
+      !input
+      || input.dataset.selected !== "true"
+    ) {
+      throw new Error(
+        "Move the slider to choose an answer "
+        + "before continuing."
+      );
+    }
+
+    return Number(
+      input.value
+    );
+  }
+
+  if (
     question.kind
     === "multi_choice"
   ) {
@@ -427,14 +539,6 @@ function readAnswer(
   if (!selected) {
     throw new Error(
       "Choose an answer before continuing."
-    );
-  }
-
-  if (
-    question.kind === "scale"
-  ) {
-    return Number(
-      selected.value
     );
   }
 
@@ -705,6 +809,19 @@ function formHasAnswer(
     );
   }
 
+  if (
+    question.kind === "scale"
+  ) {
+    const input = form.querySelector(
+      'input[type="range"][name="creator-answer"]'
+    );
+
+    return Boolean(
+      input
+      && input.dataset.selected === "true"
+    );
+  }
+
   return Boolean(
     form.querySelector(
       '[name="creator-answer"]:checked'
@@ -714,7 +831,8 @@ function formHasAnswer(
 
 
 async function advanceAfterQuestion(
-  creator
+  creator,
+  questionId
 ) {
   const sectionComplete = (
     creator
@@ -725,8 +843,20 @@ async function advanceAfterQuestion(
     .visible_questions
   );
 
+  // The backend advances to the next visible question whenever one
+  // exists. Therefore the submitted id remains current only when the
+  // user has actually reached the final visible question. This matters
+  // when reviewing an already-complete section: Save & continue should
+  // walk forward one card at a time instead of immediately reconfirming
+  // and jumping out of the section.
+  const reachedEnd = (
+    creator.current_question_id
+    === questionId
+  );
+
   if (
     sectionComplete
+    && reachedEnd
     && !creator
       .synthesis_health
       .progression_blocked
@@ -739,6 +869,7 @@ async function advanceAfterQuestion(
 
   return creator;
 }
+
 
 async function submitAnswer(
   form,
@@ -776,7 +907,8 @@ async function submitAnswer(
     }
 
     creator = await advanceAfterQuestion(
-      creator
+      creator,
+      question.id
     );
 
     await transitionCreatorState(
@@ -804,7 +936,8 @@ async function skipQuestion(
     );
 
     creator = await advanceAfterQuestion(
-      creator
+      creator,
+      question.id
     );
 
     await transitionCreatorState(
@@ -1527,6 +1660,7 @@ function scheduleSynthesisPoll(
 
       loadCreatorState({
         preserveError: true,
+        preserveQuestionForm: true,
       });
     },
     700
@@ -2491,8 +2625,32 @@ function renderCreatorState(
 async function loadCreatorState(
   {
     preserveError = false,
+    preserveQuestionForm = false,
   } = {}
 ) {
+  const pollOriginStage = (
+    preserveQuestionForm
+      ? (
+          document.body.dataset.creatorStage
+          || null
+        )
+      : null
+  );
+
+  const pollOriginCard = (
+    preserveQuestionForm
+      ? questionsRoot.querySelector(
+          ".creator-question-card"
+        )
+      : null
+  );
+
+  const pollOriginQuestion = (
+    pollOriginCard
+      ? pollOriginCard.dataset.questionId
+      : null
+  );
+
   try {
     const response = await fetch(
       "/api/creator/state",
@@ -2510,6 +2668,93 @@ async function loadCreatorState(
       );
     }
 
+    if (preserveQuestionForm) {
+      const currentCard = (
+        questionsRoot.querySelector(
+          ".creator-question-card"
+        )
+      );
+
+      const currentQuestion = (
+        currentCard
+          ? currentCard.dataset.questionId
+          : null
+      );
+
+      const browserStillAtPollOrigin = (
+        (
+          document.body.dataset.creatorStage
+          || null
+        ) === pollOriginStage
+        && currentQuestion
+        === pollOriginQuestion
+      );
+
+      // A user action completed while this poll was in flight.
+      // Its response is newer than this poll, so never render the
+      // stale polling snapshot over the new question.
+      if (!browserStillAtPollOrigin) {
+        return;
+      }
+
+      const serverStillAtPollOrigin = (
+        payload.creator.stage.id
+        === pollOriginStage
+        && (
+          payload.creator.current_question_id
+          ?? null
+        ) === pollOriginQuestion
+      );
+
+      if (serverStillAtPollOrigin) {
+        // Synthesis state may change while the user is actively making
+        // selections. Refresh only the background/status surfaces so
+        // unchecked text, choices, and slider state remain untouched.
+        updateStopForNow(
+          payload.creator
+        );
+
+        if (
+          payload.creator.draft
+          && payload.creator.draft.saved === false
+        ) {
+          showCreatorError(
+            "Your companion creation is still open, "
+            + "but it could not be autosaved"
+            + (
+              payload.creator.draft.error_message
+                ? (
+                    `: ${
+                      payload
+                      .creator
+                      .draft
+                      .error_message
+                    }`
+                  )
+                : "."
+            )
+          );
+        }
+
+        renderSynthesisStatus(
+          payload.creator
+        );
+
+        renderSynthesisAlert(
+          payload.creator
+        );
+
+        scheduleSynthesisPoll(
+          payload.creator
+        );
+
+        return;
+      }
+    }
+
+    // The authoritative stage/question actually changed, such as the
+    // final synthesis stage becoming the review stage. In that case a
+    // full render is appropriate.
     renderCreatorState(
       payload.creator,
       {
