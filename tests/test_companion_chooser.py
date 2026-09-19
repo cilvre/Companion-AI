@@ -1394,7 +1394,7 @@ def test_creator_changed_section_creates_next_revision(
     ] == 2
 
 
-def test_creator_javascript_exposes_review_and_continue(
+def test_creator_javascript_exposes_automatic_section_continue(
     chooser_server,
 ):
     with urlopen(
@@ -1413,7 +1413,7 @@ def test_creator_javascript_exposes_review_and_continue(
     assert "/api/creator/continue" in javascript
 
     assert (
-        '"Review & continue"'
+        "advanceAfterQuestion"
         in javascript
     )
 
@@ -5817,4 +5817,64 @@ def test_creator_javascript_uses_single_question_navigation(
     assert (
         ":has(input:checked)"
         in stylesheet
+    )
+
+def test_creator_javascript_handles_skipped_blank_and_motion_override(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    with open(
+        "web/creator.html",
+        encoding="utf-8",
+    ) as handle:
+        html = handle.read()
+
+    assert "formHasAnswer" in javascript
+    assert "advanceAfterQuestion" in javascript
+
+    assert (
+        'question.skipped'
+        in javascript
+    )
+
+    assert (
+        '"/api/creator/skip"'
+        in javascript
+    )
+
+    assert (
+        '"/api/creator/continue"'
+        in javascript
+    )
+
+    assert (
+        "CREATOR_MOTION_STORAGE_KEY"
+        in javascript
+    )
+
+    assert (
+        "prefers-reduced-motion: reduce"
+        in javascript
+    )
+
+    assert (
+        "creator-motion-toggle"
+        in html
+    )
+
+    assert (
+        "response.text()"
+        in javascript
     )

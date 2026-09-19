@@ -31,6 +31,14 @@ const stopForNowNote = document.querySelector(
 );
 
 
+const motionToggle = document.querySelector(
+  "#creator-motion-toggle"
+);
+
+const CREATOR_MOTION_STORAGE_KEY = (
+  "companion.creator.motion"
+);
+
 const synthesisOutputLabels = {
   identity: "Identity",
   personality: "Personality",
@@ -453,7 +461,25 @@ async function creatorPost(
     }
   );
 
-  const result = await response.json();
+  const responseText = await response.text();
+
+  let result;
+
+  try {
+    result = (
+      responseText
+        ? JSON.parse(
+            responseText
+          )
+        : {}
+    );
+  } catch (_error) {
+    throw new Error(
+      "The creator server returned an unexpected "
+      + `response (HTTP ${response.status}). `
+      + "Restart run_web.py and reload the page."
+    );
+  }
 
   if (!response.ok) {
     const error = new Error(
@@ -503,12 +529,62 @@ function creatorCanGoBack(
 }
 
 
+function storedCreatorMotionMode() {
+  try {
+    return localStorage.getItem(
+      CREATOR_MOTION_STORAGE_KEY
+    );
+  } catch (_error) {
+    return null;
+  }
+}
+
+
 function reducedMotionPreferred() {
+  const stored = storedCreatorMotionMode();
+
+  if (stored === "full") {
+    return false;
+  }
+
+  if (stored === "reduced") {
+    return true;
+  }
+
   return (
     window.matchMedia
     && window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches
+  );
+}
+
+
+function initializeCreatorMotionPreference() {
+  if (!motionToggle) {
+    return;
+  }
+
+  motionToggle.checked = (
+    !reducedMotionPreferred()
+  );
+
+  motionToggle.addEventListener(
+    "change",
+    () => {
+      try {
+        localStorage.setItem(
+          CREATOR_MOTION_STORAGE_KEY,
+          (
+            motionToggle.checked
+              ? "full"
+              : "reduced"
+          )
+        );
+      } catch (_error) {
+        // Motion preference persistence is optional.
+      }
+    }
   );
 }
 
@@ -541,14 +617,14 @@ async function transitionCreatorState(
 
   const outgoingOffset = (
     forward
-      ? "-56px"
-      : "56px"
+      ? "-105%"
+      : "105%"
   );
 
   const incomingOffset = (
     forward
-      ? "56px"
-      : "-56px"
+      ? "105%"
+      : "-105%"
   );
 
   try {
@@ -559,15 +635,15 @@ async function transitionCreatorState(
           transform: "translateX(0)",
         },
         {
-          opacity: 0,
+          opacity: 0.28,
           transform: (
             `translateX(${outgoingOffset})`
           ),
         },
       ],
       {
-        duration: 170,
-        easing: "ease-in",
+        duration: 220,
+        easing: "cubic-bezier(0.4, 0, 0.8, 0.4)",
         fill: "forwards",
       }
     );
@@ -593,7 +669,7 @@ async function transitionCreatorState(
   incoming.animate(
     [
       {
-        opacity: 0,
+        opacity: 0.28,
         transform: (
           `translateX(${incomingOffset})`
         ),
@@ -604,29 +680,103 @@ async function transitionCreatorState(
       },
     ],
     {
-      duration: 210,
-      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      duration: 260,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
     }
   );
 }
 
+
+function formHasAnswer(
+  form,
+  question
+) {
+  if (
+    question.kind === "short_text"
+    || question.kind === "long_text"
+  ) {
+    const input = form.elements[
+      "creator-answer"
+    ];
+
+    return (
+      typeof input.value === "string"
+      && input.value.trim() !== ""
+    );
+  }
+
+  return Boolean(
+    form.querySelector(
+      '[name="creator-answer"]:checked'
+    )
+  );
+}
+
+
+async function advanceAfterQuestion(
+  creator
+) {
+  const sectionComplete = (
+    creator
+    .section_progress
+    .resolved_questions
+    === creator
+    .section_progress
+    .visible_questions
+  );
+
+  if (
+    sectionComplete
+    && !creator
+      .synthesis_health
+      .progression_blocked
+  ) {
+    return creatorPost(
+      "/api/creator/continue",
+      {}
+    );
+  }
+
+  return creator;
+}
 
 async function submitAnswer(
   form,
   question,
 ) {
   try {
-    const answer = readAnswer(
-      form,
-      question
-    );
+    let creator;
 
-    const creator = await creatorPost(
-      "/api/creator/answer",
-      {
-        question_id: question.id,
-        answer,
-      }
+    if (
+      question.skipped
+      && !formHasAnswer(
+        form,
+        question
+      )
+    ) {
+      creator = await creatorPost(
+        "/api/creator/skip",
+        {
+          question_id: question.id,
+        }
+      );
+    } else {
+      const answer = readAnswer(
+        form,
+        question
+      );
+
+      creator = await creatorPost(
+        "/api/creator/answer",
+        {
+          question_id: question.id,
+          answer,
+        }
+      );
+    }
+
+    creator = await advanceAfterQuestion(
+      creator
     );
 
     await transitionCreatorState(
@@ -646,11 +796,15 @@ async function skipQuestion(
   question,
 ) {
   try {
-    const creator = await creatorPost(
+    let creator = await creatorPost(
       "/api/creator/skip",
       {
         question_id: question.id,
       }
+    );
+
+    creator = await advanceAfterQuestion(
+      creator
     );
 
     await transitionCreatorState(
@@ -839,10 +993,13 @@ function buildQuestionForm(
   saveButton.className = "primary-button";
 
   saveButton.textContent = (
-    question.answered
-    || question.skipped
-      ? "Save changes & continue"
-      : "Save & continue"
+    question.skipped
+      ? "Continue"
+      : (
+          question.answered
+            ? "Save changes & continue"
+            : "Save & continue"
+        )
   );
 
   actions.appendChild(
@@ -2296,10 +2453,12 @@ function renderCreatorState(
   }
 
   if (
-    creator.section_progress.visible_questions
-    > 0
+    !currentQuestion
     && creator.section_progress.resolved_questions
     === creator.section_progress.visible_questions
+    && !creator
+      .synthesis_health
+      .progression_blocked
   ) {
     const continueButton = document.createElement(
       "button"
@@ -2311,13 +2470,7 @@ function renderCreatorState(
       + "creator-section-continue"
     );
 
-    continueButton.textContent = "Review & continue";
-
-    continueButton.disabled = (
-      creator
-      .synthesis_health
-      .progression_blocked
-    );
+    continueButton.textContent = "Continue";
 
     continueButton.addEventListener(
       "click",
@@ -2377,5 +2530,7 @@ stopForNowButton.addEventListener(
   stopForNow
 );
 
+
+initializeCreatorMotionPreference();
 
 loadCreatorState();

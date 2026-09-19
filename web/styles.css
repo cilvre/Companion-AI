@@ -2282,3 +2282,26 @@ textarea.creator-text-answer {
     transition: none;
   }
 }
+
+/* Creator motion preference */
+
+.creator-motion-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.creator-motion-toggle input {
+  accent-color: var(--creator-accent);
+}
+
+@media (max-width: 620px) {
+  .creator-motion-toggle {
+    width: 100%;
+    margin-left: 0;
+  }
+}
