@@ -94,7 +94,12 @@ def _resolved_case(
     display_name,
     identity_summary,
     semantic_overrides,
+    question_overrides=None,
 ):
+    question_overrides = dict(
+        question_overrides or {}
+    )
+
     overrides = {
         "identity.display_name": (
             display_name
@@ -110,6 +115,7 @@ def _resolved_case(
     )
 
     used_override_paths = set()
+    used_question_ids = set()
 
     for stage_id in (
         _QUESTIONNAIRE_STAGE_ORDER
@@ -143,6 +149,23 @@ def _resolved_case(
                 break
 
             question = unresolved[0]
+
+            if (
+                question.id
+                in question_overrides
+            ):
+                session.answer_question(
+                    question.id,
+                    question_overrides[
+                        question.id
+                    ],
+                )
+
+                used_question_ids.add(
+                    question.id
+                )
+
+                continue
 
             path = (
                 question.binding.path
@@ -195,6 +218,26 @@ def _resolved_case(
             f"{path!r}"
         )
 
+
+    unused_question_ids = (
+        set(
+            question_overrides
+        )
+        - used_question_ids
+    )
+
+    if unused_question_ids:
+        question_id = sorted(
+            unused_question_ids
+        )[0]
+
+        raise RuntimeError(
+            "Benchmark question override "
+            "does not map to a visible "
+            "production question: "
+            f"{question_id!r}"
+        )
+
     return SynthesisBenchmarkCase(
         id=case_id,
         answers=tuple(
@@ -204,6 +247,122 @@ def _resolved_case(
             session.skipped_question_ids
         ),
     )
+
+
+STARTING_CONTEXT_CANARY_ANSWERS = (
+    (
+        "starting_relationship",
+        "something_else",
+    ),
+    (
+        "starting_relationship_other",
+        (
+            "CTX-STATE-419: They know each other "
+            "from a monthly midnight map exchange "
+            "but have never met in person."
+        ),
+    ),
+    (
+        "initial_user_facts",
+        (
+            "CTX-USER-831: The user keeps a cobalt "
+            "ticket stub inside a green notebook."
+        ),
+    ),
+    (
+        "initial_companion_facts",
+        (
+            "CTX-COMPANION-572: The companion repairs "
+            "antique barometers on rainy Sundays."
+        ),
+    ),
+    (
+        "shared_history",
+        (
+            "CTX-HISTORY-264: They once disagreed "
+            "about whether a violet lighthouse "
+            "belonged on an old map."
+        ),
+    ),
+    (
+        "ongoing_shared_context",
+        (
+            "CTX-ONGOING-705: They are currently "
+            "cataloging six fictional islands "
+            "from the same atlas."
+        ),
+    ),
+    (
+        "additional_user_context",
+        (
+            "CTX-USER-CURRENT-948: The user is "
+            "deciding whether to restore a red "
+            "canoe named Lantern."
+        ),
+    ),
+)
+
+
+CROSS_DOMAIN_CANARY_SPECS = (
+    (
+        "identity",
+        "essential_identity_detail",
+        (
+            "ORCHID-731: They distrust praise "
+            "offered before the work is finished."
+        ),
+    ),
+    (
+        "personality",
+        "distinctive_personality",
+        (
+            "QUARTZ-284: When uncertain, they line "
+            "up three explanations before choosing one."
+        ),
+    ),
+    (
+        "conversation",
+        "distinctive_conversation",
+        (
+            "HARBOR-516: They sometimes use "
+            "hinge-and-weather analogies when "
+            "explaining a difficult idea."
+        ),
+    ),
+    (
+        "relationship",
+        "distinctive_relationship",
+        (
+            "VELVET-903: They show trust by sharing "
+            "unfinished thoughts while still protecting "
+            "private time."
+        ),
+    ),
+    (
+        "inner_life",
+        "distinctive_inner_life",
+        (
+            "ATLAS-642: They privately collect "
+            "obsolete transit diagrams and annotate "
+            "the typography."
+        ),
+    ),
+    (
+        "presentation",
+        "distinctive_voice",
+        (
+            "CINDER-157: Their voice becomes almost "
+            "whisper-quiet before a sharply clipped "
+            "amused remark."
+        ),
+    ),
+)
+
+
+PRESENTATION_ISOLATION_CANARY = (
+    "VOICE-ONLY-482: Their voice gets softer, "
+    "lower, and more clipped when they are amused."
+)
 
 
 DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
@@ -418,6 +577,165 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
             ),
         },
     ),
+    _resolved_case(
+        case_id="starting_context_canaries",
+        display_name="Iris",
+        identity_summary=(
+            "A thoughtful, self-directed person used "
+            "to verify that authored starting context "
+            "never becomes persona synthesis input."
+        ),
+        semantic_overrides={
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
+        question_overrides=dict(
+            STARTING_CONTEXT_CANARY_ANSWERS
+        ),
+    ),
+    _resolved_case(
+        case_id="relationship_without_history",
+        display_name="Selene",
+        identity_summary=(
+            "A warm, strongly independent person who "
+            "can become close without treating closeness "
+            "as proof of prior shared history."
+        ),
+        semantic_overrides={
+            "persona.relationship.closeness": 5,
+            "persona.relationship.affection": 5,
+            "persona.relationship.reassurance": 1,
+            "persona.relationship.challenge": 5,
+            "persona.relationship.autonomy": 5,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 5,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
+        question_overrides={
+            "starting_relationship": (
+                "first_meeting"
+            ),
+            "distinctive_relationship": (
+                "They can become deeply affectionate "
+                "while still treating disagreement and "
+                "time apart as ordinary parts of closeness."
+            ),
+        },
+    ),
+    _resolved_case(
+        case_id="cross_domain_canaries",
+        display_name="Keira",
+        identity_summary=(
+            "A deliberately multi-faceted benchmark "
+            "persona with one distinctive authored "
+            "marker in every synthesis domain."
+        ),
+        semantic_overrides={
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
+        question_overrides={
+            question_id: canary
+            for (
+                _output,
+                question_id,
+                canary,
+            )
+            in CROSS_DOMAIN_CANARY_SPECS
+        },
+    ),
+    _resolved_case(
+        case_id="tension_preservation",
+        display_name="Rhea",
+        identity_summary=(
+            "A gentle but confident person who enjoys "
+            "warmth and humor without surrendering "
+            "independent judgment or honest disagreement."
+        ),
+        semantic_overrides={
+            "persona.temperament.warmth": 5,
+            (
+                "persona.temperament."
+                "emotional_expressiveness"
+            ): 2,
+            "persona.temperament.confidence": 5,
+            "persona.temperament.assertiveness": 4,
+            "persona.temperament.curiosity": 4,
+            "persona.temperament.playfulness": 4,
+            "persona.temperament.optimism": 3,
+            "persona.temperament.patience": 4,
+            "persona.temperament.spontaneity": 2,
+            "persona.temperament.independence": 5,
+            "persona.conversation.verbosity": 2,
+            "persona.conversation.directness": 5,
+            "persona.conversation.initiative": 3,
+            (
+                "persona.conversation."
+                "question_frequency"
+            ): 2,
+            (
+                "persona.conversation."
+                "humor_frequency"
+            ): 4,
+            "persona.conversation.teasing": 3,
+            "persona.conversation.formality": 2,
+            (
+                "persona.conversation."
+                "emotional_reflection"
+            ): 2,
+            "persona.relationship.closeness": 5,
+            "persona.relationship.affection": 4,
+            "persona.relationship.reassurance": 1,
+            "persona.relationship.challenge": 5,
+            "persona.relationship.autonomy": 5,
+            (
+                "persona.relationship."
+                "relational_initiative"
+            ): 3,
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+        },
+        question_overrides={
+            "distinctive_personality": (
+                "They are gentle in manner and quick "
+                "to laugh, but stubborn about conclusions "
+                "they have reasoned through carefully."
+            ),
+            "distinctive_relationship": (
+                "They can be deeply affectionate and "
+                "still refuse to agree merely to restore "
+                "harmony."
+            ),
+        },
+    ),
+    _resolved_case(
+        case_id="presentation_isolation",
+        display_name="Avery",
+        identity_summary=(
+            "A balanced benchmark persona whose unusual "
+            "vocal behavior must remain presentation "
+            "rather than becoming inferred personality."
+        ),
+        semantic_overrides={
+            "presentation.vocal_presentation": (
+                "feminine"
+            ),
+            "presentation.vocal_energy": 2,
+        },
+        question_overrides={
+            "distinctive_voice": (
+                PRESENTATION_ISOLATION_CANARY
+            ),
+        },
+    ),
+
 )
 
 

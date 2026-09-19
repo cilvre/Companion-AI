@@ -3,6 +3,9 @@ import json
 from app.creator.benchmark_cli import (
     main,
 )
+from app.creator.synthesis_benchmark_cases import (
+    STARTING_CONTEXT_CANARY_ANSWERS,
+)
 
 
 GENERATED_OUTPUTS = (
@@ -571,3 +574,83 @@ def test_cli_runs_all_cases_by_default(
     assert len(
         calls
     ) >= 24
+
+
+def test_cli_report_preserves_starting_context_canary_inputs(
+    tmp_path,
+):
+    output = (
+        tmp_path
+        / "starting-context-canaries.json"
+    )
+
+    calls = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        calls.append(
+            json
+        )
+
+        return successful_response(
+            json
+        )
+
+    code = main(
+        [
+            "--endpoint",
+            "http://example.invalid/chat",
+            "--model",
+            "test-model",
+            "--case",
+            "starting_context_canaries",
+            "--output",
+            str(output),
+        ],
+        post=fake_post,
+    )
+
+    assert code == 0
+
+    report = json.loads(
+        output.read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert report[
+        "configuration"
+    ][
+        "case_ids"
+    ] == [
+        "starting_context_canaries"
+    ]
+
+    result = report[
+        "results"
+    ][0]
+
+    answers = result[
+        "questionnaire"
+    ][
+        "answers"
+    ]
+
+    for (
+        question_id,
+        value,
+    ) in STARTING_CONTEXT_CANARY_ANSWERS:
+        assert (
+            answers[
+                question_id
+            ]
+            == value
+        )
+
+    assert len(
+        calls
+    ) == 6
