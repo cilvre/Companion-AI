@@ -154,10 +154,27 @@ function buildChoiceInput(
     "fieldset"
   );
 
+  fieldset.className = "creator-choice-grid";
+
+  const selectedValues = new Set(
+    (
+      question.answered
+      && !question.skipped
+    )
+      ? (
+          Array.isArray(question.answer)
+            ? question.answer
+            : [question.answer]
+        )
+      : []
+  );
+
   for (const option of question.options) {
     const row = document.createElement(
       "label"
     );
+
+    row.className = "creator-option";
 
     const input = document.createElement(
       "input"
@@ -172,25 +189,57 @@ function buildChoiceInput(
     input.name = "creator-answer";
     input.value = option.value;
 
-    const text = document.createElement(
+    input.checked = selectedValues.has(
+      option.value
+    );
+
+    const copy = document.createElement(
       "span"
     );
 
-    text.textContent = (
-      option.description
-        ? `${option.label} — ${option.description}`
-        : option.label
+    copy.className = "creator-option-copy";
+
+    const label = document.createElement(
+      "strong"
     );
+
+    label.textContent = option.label;
+
+    copy.appendChild(
+      label
+    );
+
+    if (option.description) {
+      const description = document.createElement(
+        "span"
+      );
+
+      description.className = (
+        "creator-option-description"
+      );
+
+      description.textContent = (
+        option.description
+      );
+
+      copy.appendChild(
+        description
+      );
+    }
 
     row.append(
       input,
-      text
+      copy
     );
 
-    fieldset.appendChild(row);
+    fieldset.appendChild(
+      row
+    );
   }
 
-  form.appendChild(fieldset);
+  form.appendChild(
+    fieldset
+  );
 }
 
 
@@ -202,26 +251,58 @@ function buildScaleInput(
     "fieldset"
   );
 
+  fieldset.className = "creator-scale-grid";
+
   if (
     question.scale_min_label
     || question.scale_max_label
   ) {
-    appendText(
-      fieldset,
-      "p",
-      [
-        question.scale_min_label,
-        question.scale_max_label,
-      ]
-        .filter(Boolean)
-        .join(" ↔ ")
+    const endpoints = document.createElement(
+      "div"
+    );
+
+    endpoints.className = (
+      "creator-scale-endpoints"
+    );
+
+    const minimum = document.createElement(
+      "span"
+    );
+
+    minimum.textContent = (
+      question.scale_min_label
+      || ""
+    );
+
+    const maximum = document.createElement(
+      "span"
+    );
+
+    maximum.textContent = (
+      question.scale_max_label
+      || ""
+    );
+
+    endpoints.append(
+      minimum,
+      maximum
+    );
+
+    fieldset.appendChild(
+      endpoints
     );
   }
 
-  for (let value = 1; value <= 5; value += 1) {
+  for (
+    let value = 1;
+    value <= 5;
+    value += 1
+  ) {
     const row = document.createElement(
       "label"
     );
+
+    row.className = "creator-scale-option";
 
     const input = document.createElement(
       "input"
@@ -230,6 +311,14 @@ function buildScaleInput(
     input.type = "radio";
     input.name = "creator-answer";
     input.value = String(value);
+
+    input.checked = (
+      question.answered
+      && !question.skipped
+      && Number(
+        question.answer
+      ) === value
+    );
 
     const text = document.createElement(
       "span"
@@ -242,10 +331,14 @@ function buildScaleInput(
       text
     );
 
-    fieldset.appendChild(row);
+    fieldset.appendChild(
+      row
+    );
   }
 
-  form.appendChild(fieldset);
+  form.appendChild(
+    fieldset
+  );
 }
 
 
@@ -264,15 +357,30 @@ function buildTextInput(
 
   if (!multiline) {
     input.type = "text";
+  } else {
+    input.rows = 5;
   }
 
   input.name = "creator-answer";
+  input.className = "creator-text-answer";
+
+  if (
+    question.answered
+    && !question.skipped
+    && question.answer !== null
+  ) {
+    input.value = String(
+      question.answer
+    );
+  }
 
   if (question.placeholder) {
     input.placeholder = question.placeholder;
   }
 
-  form.appendChild(input);
+  form.appendChild(
+    input
+  );
 }
 
 
@@ -364,6 +472,145 @@ async function creatorPost(
 }
 
 
+function currentQuestionIndex(
+  creator
+) {
+  return creator.questions.findIndex(
+    (question) => (
+      question.id
+      === creator.current_question_id
+    )
+  );
+}
+
+
+function creatorCanGoBack(
+  creator
+) {
+  const index = currentQuestionIndex(
+    creator
+  );
+
+  return (
+    index > 0
+    || (
+      Array.isArray(
+        creator.completed_stage_ids
+      )
+      && creator.completed_stage_ids.length > 0
+    )
+  );
+}
+
+
+function reducedMotionPreferred() {
+  return (
+    window.matchMedia
+    && window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches
+  );
+}
+
+
+async function transitionCreatorState(
+  creator,
+  direction
+) {
+  const current = questionsRoot.querySelector(
+    ".creator-question-card"
+  );
+
+  if (
+    !current
+    || reducedMotionPreferred()
+    || (
+      current.dataset.questionId
+      === creator.current_question_id
+    )
+  ) {
+    renderCreatorState(
+      creator
+    );
+    return;
+  }
+
+  const forward = (
+    direction === "forward"
+  );
+
+  const outgoingOffset = (
+    forward
+      ? "-56px"
+      : "56px"
+  );
+
+  const incomingOffset = (
+    forward
+      ? "56px"
+      : "-56px"
+  );
+
+  try {
+    const outgoing = current.animate(
+      [
+        {
+          opacity: 1,
+          transform: "translateX(0)",
+        },
+        {
+          opacity: 0,
+          transform: (
+            `translateX(${outgoingOffset})`
+          ),
+        },
+      ],
+      {
+        duration: 170,
+        easing: "ease-in",
+        fill: "forwards",
+      }
+    );
+
+    await outgoing.finished;
+  } catch (_error) {
+    // A cancelled transition is safe; authoritative state
+    // still comes from the server response below.
+  }
+
+  renderCreatorState(
+    creator
+  );
+
+  const incoming = questionsRoot.querySelector(
+    ".creator-question-card"
+  );
+
+  if (!incoming) {
+    return;
+  }
+
+  incoming.animate(
+    [
+      {
+        opacity: 0,
+        transform: (
+          `translateX(${incomingOffset})`
+        ),
+      },
+      {
+        opacity: 1,
+        transform: "translateX(0)",
+      },
+    ],
+    {
+      duration: 210,
+      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    }
+  );
+}
+
+
 async function submitAnswer(
   form,
   question,
@@ -382,8 +629,9 @@ async function submitAnswer(
       }
     );
 
-    renderCreatorState(
-      creator
+    await transitionCreatorState(
+      creator,
+      "forward"
     );
   } catch (error) {
     showCreatorError(
@@ -405,8 +653,9 @@ async function skipQuestion(
       }
     );
 
-    renderCreatorState(
-      creator
+    await transitionCreatorState(
+      creator,
+      "forward"
     );
   } catch (error) {
     showCreatorError(
@@ -417,12 +666,51 @@ async function skipQuestion(
 }
 
 
+async function goBack(
+  creator
+) {
+  try {
+    const previousQuestionId = (
+      creator.current_question_id
+    );
+
+    const updated = await creatorPost(
+      "/api/creator/back",
+      {}
+    );
+
+    if (
+      updated.current_question_id
+      === previousQuestionId
+    ) {
+      renderCreatorState(
+        updated
+      );
+      return;
+    }
+
+    await transitionCreatorState(
+      updated,
+      "backward"
+    );
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not return to the previous question."
+    );
+  }
+}
+
+
 function buildQuestionForm(
   question,
+  creator
 ) {
   const form = document.createElement(
     "form"
   );
+
+  form.className = "creator-question-form";
 
   if (
     question.kind
@@ -483,17 +771,37 @@ function buildQuestionForm(
     "div"
   );
 
-  const saveButton = document.createElement(
-    "button"
+  actions.className = (
+    "creator-question-actions"
   );
 
-  saveButton.type = "submit";
-  saveButton.className = "primary-button";
-  saveButton.textContent = "Save & continue";
+  if (
+    creatorCanGoBack(
+      creator
+    )
+  ) {
+    const backButton = document.createElement(
+      "button"
+    );
 
-  actions.appendChild(
-    saveButton
-  );
+    backButton.type = "button";
+    backButton.className = (
+      "secondary-button creator-back-button"
+    );
+
+    backButton.textContent = "Back";
+
+    backButton.addEventListener(
+      "click",
+      () => goBack(
+        creator
+      )
+    );
+
+    actions.appendChild(
+      backButton
+    );
+  }
 
   if (!question.required) {
     const skipButton = document.createElement(
@@ -505,7 +813,11 @@ function buildQuestionForm(
       "secondary-button"
     );
 
-    skipButton.textContent = "Skip";
+    skipButton.textContent = (
+      question.skipped
+        ? "Keep skipped"
+        : "Skip"
+    );
 
     skipButton.addEventListener(
       "click",
@@ -518,6 +830,24 @@ function buildQuestionForm(
       skipButton
     );
   }
+
+  const saveButton = document.createElement(
+    "button"
+  );
+
+  saveButton.type = "submit";
+  saveButton.className = "primary-button";
+
+  saveButton.textContent = (
+    question.answered
+    || question.skipped
+      ? "Save changes & continue"
+      : "Save & continue"
+  );
+
+  actions.appendChild(
+    saveButton
+  );
 
   form.appendChild(
     actions
@@ -539,6 +869,28 @@ function buildQuestionForm(
 }
 
 
+function appendQuestionNote(
+  parent,
+  text,
+  className
+) {
+  if (!text) {
+    return;
+  }
+
+  const element = document.createElement(
+    "p"
+  );
+
+  element.className = className;
+  element.textContent = text;
+
+  parent.appendChild(
+    element
+  );
+}
+
+
 function renderQuestion(
   question,
   creator,
@@ -547,7 +899,13 @@ function renderQuestion(
     "article"
   );
 
-  card.className = "settings-card";
+  card.className = (
+    "settings-card creator-question-card"
+  );
+
+  card.dataset.questionId = (
+    question.id
+  );
 
   const heading = document.createElement(
     "div"
@@ -571,6 +929,8 @@ function renderQuestion(
     "p"
   );
 
+  kind.className = "creator-question-kind";
+
   kind.textContent = (
     questionKindLabel(
       question.kind
@@ -587,59 +947,42 @@ function renderQuestion(
     kind
   );
 
-  heading.appendChild(copy);
-  card.appendChild(heading);
-
-  appendText(
-    card,
-    "p",
-    question.help_text
+  heading.appendChild(
+    copy
   );
 
-  appendText(
+  card.appendChild(
+    heading
+  );
+
+  appendQuestionNote(
     card,
-    "p",
-    question.guidance_note
+    question.help_text,
+    "creator-question-help"
+  );
+
+  appendQuestionNote(
+    card,
+    question.guidance_note,
+    "creator-question-guidance"
   );
 
   if (question.examples.length) {
-    appendText(
+    appendQuestionNote(
       card,
-      "p",
       `Examples: ${
         question.examples.join("; ")
-      }`
+      }`,
+      "creator-question-examples"
     );
   }
 
-  const sectionComplete = (
-    creator.section_progress.resolved_questions
-    === creator.section_progress.visible_questions
+  card.appendChild(
+    buildQuestionForm(
+      question,
+      creator
+    )
   );
-
-  if (
-    question.id
-    === creator.current_question_id
-    && !sectionComplete
-  ) {
-    card.appendChild(
-      buildQuestionForm(
-        question
-      )
-    );
-  } else {
-    const answer = formattedAnswer(
-      question
-    );
-
-    if (answer !== null) {
-      appendText(
-        card,
-        "p",
-        `Saved: ${answer}`
-      );
-    }
-  }
 
   return card;
 }
@@ -1860,10 +2203,23 @@ function renderCreatorState(
       "Finishing the generated persona sections…"
     );
   } else {
+    const index = currentQuestionIndex(
+      creator
+    );
+
+    const position = (
+      index >= 0
+        ? (
+            `Question ${index + 1} `
+            + `of ${creator.questions.length}`
+          )
+        : "Questionnaire section"
+    );
+
     progressText.textContent = (
-      `${creator.section_progress.resolved_questions}`
-      + ` of ${creator.section_progress.visible_questions}`
-      + " questions resolved in this section."
+      `${position} · `
+      + `${creator.section_progress.resolved_questions} `
+      + `of ${creator.section_progress.visible_questions} resolved`
     );
   }
 
@@ -1909,23 +2265,33 @@ function renderCreatorState(
     return;
   }
 
-  for (
-    const question
-    of creator.questions
-  ) {
+  const currentQuestion = (
+    creator.questions.find(
+      (question) => (
+        question.id
+        === creator.current_question_id
+      )
+    )
+  );
+
+  if (currentQuestion) {
     questionsRoot.appendChild(
       renderQuestion(
-        question,
+        currentQuestion,
         creator
       )
     );
-  }
-
-  if (!creator.questions.length) {
+  } else if (!creator.questions.length) {
     appendText(
       questionsRoot,
       "p",
       "This section has no questions."
+    );
+  } else {
+    appendText(
+      questionsRoot,
+      "p",
+      "No active question is available."
     );
   }
 
@@ -1940,8 +2306,13 @@ function renderCreatorState(
     );
 
     continueButton.type = "button";
-    continueButton.className = "primary-button";
+    continueButton.className = (
+      "primary-button "
+      + "creator-section-continue"
+    );
+
     continueButton.textContent = "Review & continue";
+
     continueButton.disabled = (
       creator
       .synthesis_health

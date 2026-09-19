@@ -796,3 +796,133 @@ def test_multi_choice_accepts_answer_inside_bounds():
         "private",
         "playful",
     )
+
+def test_restore_allows_cursor_inside_completed_questionnaire_prefix():
+    session = CreationSession(
+        sample_questionnaire()
+    )
+
+    session.answer_question(
+        "name",
+        "Rowan",
+    )
+
+    session.answer_question(
+        "identity",
+        "A thoughtful companion.",
+    )
+
+    session.complete_current_stage()
+
+    session.go_to_question(
+        "warmth"
+    )
+
+    session.answer_question(
+        "warmth",
+        4,
+    )
+
+    session.answer_question(
+        "humor",
+        "dry",
+    )
+
+    session.complete_current_stage()
+
+    session.go_to_question(
+        "name"
+    )
+
+    snapshot = session.snapshot()
+
+    restored = CreationSession.restore(
+        sample_questionnaire(),
+        current_stage_id=(
+            snapshot.current_stage_id
+        ),
+        current_question_id=(
+            snapshot.current_question_id
+        ),
+        answers=snapshot.answers,
+        skipped_question_ids=(
+            snapshot.skipped_question_ids
+        ),
+        completed_stage_ids=(
+            snapshot.completed_stage_ids
+        ),
+        overall_floor=(
+            session
+            .creation_progress()
+            .overall_fraction
+        ),
+    )
+
+    assert (
+        restored.current_stage.id
+        == "basics"
+    )
+
+    assert (
+        restored.current_question().id
+        == "name"
+    )
+
+    assert set(
+        restored.completed_stage_ids
+    ) >= {
+        "basics",
+        "personality",
+    }
+
+
+def test_reconfirming_identical_answer_preserves_completed_stages():
+    session = CreationSession(
+        sample_questionnaire()
+    )
+
+    session.answer_question(
+        "name",
+        "Rowan",
+    )
+
+    session.answer_question(
+        "identity",
+        "A thoughtful companion.",
+    )
+
+    session.complete_current_stage()
+
+    session.go_to_question(
+        "warmth"
+    )
+
+    session.answer_question(
+        "warmth",
+        4,
+    )
+
+    session.answer_question(
+        "humor",
+        "dry",
+    )
+
+    session.complete_current_stage()
+
+    session.go_to_question(
+        "name"
+    )
+
+    before = (
+        session.completed_stage_ids
+    )
+
+    session.answer_question(
+        "name",
+        "Rowan",
+    )
+
+    assert (
+        session.completed_stage_ids
+        == before
+    )

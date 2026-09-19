@@ -809,8 +809,11 @@ class CompanionCreatorWebState:
         question_id,
     ):
         """
-        Move to the next unresolved visible question without completing or
-        leaving the current questionnaire section.
+        Move to the next visible question without leaving the section.
+
+        This remains sequential when revisiting previously resolved answers:
+        Save & continue advances one card rather than jumping over existing
+        answers.
         """
 
         visible = (
@@ -825,24 +828,18 @@ class CompanionCreatorWebState:
             if question.id == question_id
         )
 
-        answers = self._session.answers
-
-        skipped = set(
-            self._session
-            .skipped_question_ids
+        next_index = (
+            current_index + 1
         )
 
-        for question in visible[
-            current_index + 1:
-        ]:
-            if (
-                question.id not in answers
-                and question.id not in skipped
-            ):
-                self._session.go_to_question(
-                    question.id
-                )
-                return
+        if next_index < len(
+            visible
+        ):
+            self._session.go_to_question(
+                visible[
+                    next_index
+                ].id
+            )
 
     def answer_current(
         self,
@@ -888,6 +885,43 @@ class CompanionCreatorWebState:
             )
 
             self._autosave_locked()
+
+    def go_back(
+        self,
+    ):
+        """
+        Navigate backward through questionnaire questions and sections.
+
+        Navigation alone changes no answers, revisions, or synthesis state.
+        The cursor is autosaved so a resumed draft returns to the same place.
+        """
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            if (
+                self._session
+                .current_stage
+                .id
+                not in QUESTIONNAIRE_STAGE_IDS
+            ):
+                raise RuntimeError(
+                    "Creator back navigation is only "
+                    "available during the questionnaire"
+                )
+
+            self._session.back()
+
+            self._autosave_locked()
+
+            return (
+                self._session
+                .snapshot()
+            )
 
     def _review_status_locked(
         self,
@@ -2782,6 +2816,49 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_back(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if payload:
+            self._send_json_error(
+                "Creator back request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.go_back()
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_retry(
         self,
     ):
@@ -3676,6 +3753,13 @@ class CompanionChooserRequestHandler(
                     ),
                 }
             )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/back"
+        ):
+            self._handle_creator_back()
             return
 
         if (

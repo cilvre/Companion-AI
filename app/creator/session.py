@@ -824,15 +824,25 @@ class CreationSession:
                 "completed stage ids must be unique"
             )
 
-        expected_completed = tuple(
+        stage_order = tuple(
             stage.id
             for stage
-            in session._stages[
-                :stage_index
-            ]
+            in session._stages
         )
 
-        if completed != expected_completed:
+        # Normal forward progress keeps completed stages immediately
+        # behind the current stage. Backward review may temporarily put
+        # the cursor inside that already-completed prefix. Both states
+        # are valid as long as completion remains one contiguous prefix
+        # and every stage before the current cursor is completed.
+        if (
+            completed
+            != stage_order[
+                :len(completed)
+            ]
+            or len(completed)
+            < stage_index
+        ):
             raise ValueError(
                 "restored completed stages do not "
                 "match the current creation stage"
@@ -1075,6 +1085,20 @@ class CreationSession:
             value,
         )
 
+        # Browsing backward through existing answers must not invalidate
+        # downstream completion merely because the user confirms the
+        # exact same value again.
+        if (
+            question.id
+            in self._answers
+            and question.id
+            not in self._skipped
+            and self._answers[
+                question.id
+            ] == normalized
+        ):
+            return normalized
+
         self._answers[
             question.id
         ] = normalized
@@ -1119,6 +1143,16 @@ class CreationSession:
                 "Cannot skip a question that "
                 "is not currently visible"
             )
+
+        # Reconfirming an existing skip is navigation, not a
+        # semantic edit, so it must not invalidate later work.
+        if (
+            question.id
+            in self._skipped
+            and question.id
+            not in self._answers
+        ):
+            return
 
         self._answers.pop(
             question.id,

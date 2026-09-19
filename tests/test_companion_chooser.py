@@ -5661,3 +5661,160 @@ def test_created_browser_companion_can_be_selected_for_runtime_handoff(
         handed_off.data_dir
         == created.data_dir
     )
+
+def test_creator_back_endpoint_moves_to_previous_answered_question(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    session = (
+        creator_state
+        .session()
+    )
+
+    session.answer_question(
+        "display_name",
+        "Rowan Vale",
+    )
+
+    session.go_to_question(
+        "identity_concept"
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/back",
+        {},
+    )
+
+    assert (
+        payload[
+            "creator"
+        ][
+            "current_question_id"
+        ]
+        == "display_name"
+    )
+
+
+def test_creator_revisited_answer_advances_to_next_visible_question(
+    chooser_server,
+):
+    post_json(
+        chooser_server,
+        "/api/creator/start",
+        {},
+    )
+
+    creator_state = (
+        chooser_server
+        .chooser_state
+        .creator_state()
+    )
+
+    session = (
+        creator_state
+        .session()
+    )
+
+    session.answer_question(
+        "display_name",
+        "Rowan Vale",
+    )
+
+    session.answer_question(
+        "identity_concept",
+        (
+            "A thoughtful independent person "
+            "with a strong curiosity about the world."
+        ),
+    )
+
+    session.go_to_question(
+        "display_name"
+    )
+
+    creator_state.answer_current(
+        "display_name",
+        "Ember Vale",
+    )
+
+    assert (
+        session.current_question().id
+        == "identity_concept"
+    )
+
+
+def test_creator_javascript_uses_single_question_navigation(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/styles.css",
+        ),
+        timeout=2,
+    ) as response:
+        stylesheet = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert (
+        '"/api/creator/back"'
+        in javascript
+    )
+
+    assert (
+        "transitionCreatorState"
+        in javascript
+    )
+
+    assert (
+        "creator.questions.find("
+        in javascript
+    )
+
+    assert (
+        "creator-question-card"
+        in javascript
+    )
+
+    assert (
+        "creator-question-card"
+        in stylesheet
+    )
+
+    assert (
+        "creator-choice-grid"
+        in stylesheet
+    )
+
+    assert (
+        ":has(input:checked)"
+        in stylesheet
+    )
