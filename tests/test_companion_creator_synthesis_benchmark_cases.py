@@ -371,3 +371,62 @@ def test_duplicate_case_selection_is_rejected():
                 "warm_reserved",
             )
         )
+
+
+def test_isolation_case_identity_summaries_do_not_prime_guarded_domains():
+    forbidden_by_case = {
+        "starting_context_canaries": {
+            "benchmark",
+            "context",
+            "starting",
+            "synthesis",
+        },
+        "relationship_without_history": {
+            "history",
+            "past together",
+            "first meeting",
+        },
+        "cross_domain_canaries": {
+            "benchmark",
+            "domain",
+            "marker",
+            "synthesis",
+        },
+        "presentation_isolation": {
+            "benchmark",
+            "cadence",
+            "presentation",
+            "speech",
+            "speaking",
+            "timbre",
+            "vocal",
+            "voice",
+        },
+    }
+
+    identity_question_id = next(
+        question.id
+        for question
+        in DEFAULT_CREATOR_QUESTIONNAIRE.questions
+        if (
+            question.binding.path
+            == "persona.identity_summary"
+        )
+    )
+
+    for (
+        case_id,
+        forbidden_terms,
+    ) in forbidden_by_case.items():
+        summary = (
+            _case(
+                case_id
+            )
+            .answer_mapping()[
+                identity_question_id
+            ]
+            .lower()
+        )
+
+        for term in forbidden_terms:
+            assert term not in summary

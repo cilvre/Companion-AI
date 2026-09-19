@@ -581,9 +581,9 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
         case_id="starting_context_canaries",
         display_name="Iris",
         identity_summary=(
-            "A thoughtful, self-directed person used "
-            "to verify that authored starting context "
-            "never becomes persona synthesis input."
+            "A thoughtful, self-directed person who "
+            "likes examining difficult questions "
+            "carefully before reaching conclusions."
         ),
         semantic_overrides={
             "presentation.vocal_presentation": (
@@ -599,8 +599,8 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
         display_name="Selene",
         identity_summary=(
             "A warm, strongly independent person who "
-            "can become close without treating closeness "
-            "as proof of prior shared history."
+            "cares deeply about others while retaining "
+            "their own judgment, interests, and space."
         ),
         semantic_overrides={
             "persona.relationship.closeness": 5,
@@ -631,9 +631,9 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
         case_id="cross_domain_canaries",
         display_name="Keira",
         identity_summary=(
-            "A deliberately multi-faceted benchmark "
-            "persona with one distinctive authored "
-            "marker in every synthesis domain."
+            "A curious, observant person with several "
+            "strong interests and a habit of noticing "
+            "small details other people overlook."
         ),
         semantic_overrides={
             "presentation.vocal_presentation": (
@@ -719,9 +719,9 @@ DEFAULT_SYNTHESIS_BENCHMARK_CASES = (
         case_id="presentation_isolation",
         display_name="Avery",
         identity_summary=(
-            "A balanced benchmark persona whose unusual "
-            "vocal behavior must remain presentation "
-            "rather than becoming inferred personality."
+            "A balanced, practical person who notices "
+            "details, enjoys learning, and usually "
+            "approaches unfamiliar situations calmly."
         ),
         semantic_overrides={
             "presentation.vocal_presentation": (
