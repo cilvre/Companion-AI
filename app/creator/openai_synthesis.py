@@ -8,14 +8,11 @@ import time
 import requests
 
 from app.creator.synthesis import (
-    PersonaSynthesisRequest,
-    PersonaSynthesisResult,
     SectionSynthesisRequest,
     SectionSynthesisResult,
     SynthesisReadiness,
     SynthesisReadinessFailureKind,
     build_section_synthesis_prompt,
-    build_synthesis_prompt,
 )
 
 
@@ -624,30 +621,20 @@ class OpenAICompatibleSynthesisBackend:
         self,
         request,
     ):
-        if isinstance(
-            request,
-            PersonaSynthesisRequest,
-        ):
-            prompt = build_synthesis_prompt(
-                request
-            )
-
-        elif isinstance(
+        if not isinstance(
             request,
             SectionSynthesisRequest,
         ):
-            prompt = (
-                build_section_synthesis_prompt(
-                    request
-                )
-            )
-
-        else:
             raise TypeError(
                 "request must be a "
-                "PersonaSynthesisRequest or "
                 "SectionSynthesisRequest"
             )
+
+        prompt = (
+            build_section_synthesis_prompt(
+                request
+            )
+        )
 
         payload = {
             "model": self.model,
@@ -900,37 +887,6 @@ class OpenAICompatibleSynthesisBackend:
         # substring. Invalid model output must fail closed.
         return content
 
-    def synthesize(
-        self,
-        request,
-    ):
-        if not isinstance(
-            request,
-            PersonaSynthesisRequest,
-        ):
-            raise TypeError(
-                "request must be a "
-                "PersonaSynthesisRequest"
-            )
-
-        content = self._generate_content(
-            request
-        )
-
-        try:
-            return PersonaSynthesisResult.from_json(
-                content
-            )
-        except (
-            TypeError,
-            ValueError,
-        ) as exc:
-            raise SynthesisContractError(
-                str(
-                    exc
-                ),
-                raw_content=content,
-            ) from exc
 
     def synthesize_section(
         self,

@@ -476,3 +476,486 @@ def test_section_adapter_rejects_wrong_request_type():
         backend.synthesize_section(
             object()
         )
+
+
+@pytest.mark.parametrize(
+    "field",
+    (
+        "model",
+        "messages",
+        "temperature",
+        "max_tokens",
+        "stream",
+    ),
+)
+def test_section_adapter_extra_fields_cannot_override_core_contract(
+    field,
+):
+    with pytest.raises(
+        ValueError,
+        match="reserved fields",
+    ):
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            extra_request_fields={
+                field: "override",
+            },
+        )
+
+
+@pytest.mark.parametrize(
+    (
+        "kwargs",
+        "error_type",
+    ),
+    (
+        (
+            {
+                "temperature": "warm",
+            },
+            TypeError,
+        ),
+        (
+            {
+                "temperature": -0.1,
+            },
+            ValueError,
+        ),
+        (
+            {
+                "temperature": float("inf"),
+            },
+            ValueError,
+        ),
+        (
+            {
+                "max_tokens": 0,
+            },
+            ValueError,
+        ),
+        (
+            {
+                "timeout_seconds": 0,
+            },
+            ValueError,
+        ),
+    ),
+)
+def test_section_adapter_rejects_invalid_generation_settings(
+    kwargs,
+    error_type,
+):
+    with pytest.raises(
+        error_type
+    ):
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            **kwargs,
+        )
+
+
+def test_section_adapter_rejects_missing_choices():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    {
+                        "choices": [],
+                    }
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="no response choices",
+    ):
+        backend.synthesize_section(
+            identity_request()
+        )
+
+
+def test_section_adapter_rejects_missing_message():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    {
+                        "model": "reported-test-model",
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                            },
+                        ],
+                    }
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="no response message",
+    ):
+        backend.synthesize_section(
+            identity_request()
+        )
+
+
+def test_section_adapter_rejects_empty_content():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    response_payload(
+                        "   "
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="empty synthesis content",
+    ):
+        backend.synthesize_section(
+            identity_request()
+        )
+
+
+def test_section_metadata_is_cleared_before_each_generation_attempt():
+    calls = 0
+
+    def fake_post(
+        *args,
+        **kwargs,
+    ):
+        nonlocal calls
+
+        calls += 1
+
+        if calls == 1:
+            return FakeResponse(
+                response_payload(
+                    '{"identity":"Identity prose."}'
+                )
+            )
+
+        return FakeResponse(
+            {
+                "choices": [],
+            }
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=fake_post,
+        )
+    )
+
+    backend.synthesize_section(
+        identity_request()
+    )
+
+    assert (
+        backend.last_generation_metadata
+        is not None
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="no response choices",
+    ):
+        backend.synthesize_section(
+            identity_request()
+        )
+
+    assert (
+        backend.last_generation_metadata
+        is None
+    )
+
+
+def readiness_response_payload(
+    *,
+    content='{"status":"ready"}',
+):
+    return {
+        "model": "reported-test-model",
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {
+                    "content": content,
+                },
+            },
+        ],
+        "usage": {
+            "prompt_tokens": 20,
+            "completion_tokens": 5,
+            "total_tokens": 25,
+        },
+    }
+
+
+def test_readiness_probe_uses_real_generation_path():
+    captured = {}
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured["url"] = url
+        captured["json"] = json
+        captured["timeout"] = timeout
+
+        return FakeResponse(
+            readiness_response_payload()
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            temperature=0.25,
+            max_tokens=1600,
+            timeout_seconds=45,
+            extra_request_fields={
+                "chat_template_kwargs": {
+                    "enable_thinking": False,
+                },
+            },
+            post=fake_post,
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert readiness.ready
+    assert (
+        readiness.requested_model
+        == "test-model"
+    )
+
+    assert (
+        readiness.reported_model
+        == "reported-test-model"
+    )
+
+    assert readiness.failure_kind is None
+    assert readiness.raw_content is None
+
+    payload = captured[
+        "json"
+    ]
+
+    assert payload[
+        "model"
+    ] == "test-model"
+
+    assert payload[
+        "temperature"
+    ] == 0.25
+
+    assert payload[
+        "max_tokens"
+    ] == 1600
+
+    assert payload[
+        "stream"
+    ] is False
+
+    assert payload[
+        "chat_template_kwargs"
+    ] == {
+        "enable_thinking": False,
+    }
+
+    assert (
+        '{"status":"ready"}'
+        in payload[
+            "messages"
+        ][1]["content"]
+    )
+
+    assert (
+        captured[
+            "timeout"
+        ]
+        == 45.0
+    )
+
+
+def test_readiness_rejects_markdown_wrapped_json():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    readiness_response_payload(
+                        content=(
+                            "```json\n"
+                            '{"status":"ready"}'
+                            "\n```"
+                        )
+                    )
+                )
+            ),
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert not readiness.ready
+
+    assert (
+        readiness.failure_kind.value
+        == "contract"
+    )
+
+    assert readiness.raw_content == (
+        "```json\n"
+        '{"status":"ready"}'
+        "\n```"
+    )
+
+
+def test_readiness_rejects_extra_json_fields():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    readiness_response_payload(
+                        content=(
+                            '{"status":"ready",'
+                            '"note":"extra"}'
+                        )
+                    )
+                )
+            ),
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert not readiness.ready
+
+    assert (
+        readiness.failure_kind.value
+        == "contract"
+    )
+
+
+def test_readiness_rejects_wrong_json_value():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    readiness_response_payload(
+                        content=(
+                            '{"status":"ok"}'
+                        )
+                    )
+                )
+            ),
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert not readiness.ready
+
+    assert (
+        readiness.failure_kind.value
+        == "contract"
+    )
+
+
+def test_readiness_reports_invalid_endpoint_response():
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=lambda *args, **kwargs: (
+                FakeResponse(
+                    {
+                        "choices": [],
+                    }
+                )
+            ),
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert not readiness.ready
+
+    assert (
+        readiness.failure_kind.value
+        == "response"
+    )
+
+
+def test_readiness_reports_transport_failure():
+    import requests
+
+    def fail_post(
+        *args,
+        **kwargs,
+    ):
+        raise requests.ConnectionError(
+            "connection refused"
+        )
+
+    backend = (
+        OpenAICompatibleSynthesisBackend(
+            "http://example.invalid/chat",
+            "test-model",
+            post=fail_post,
+        )
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert not readiness.ready
+
+    assert (
+        readiness.failure_kind.value
+        == "transport"
+    )
+
+    assert (
+        "connection refused"
+        in readiness.message
+    )
