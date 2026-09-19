@@ -2070,6 +2070,14 @@ class CreatorDraft:
                 "must be an array"
             )
 
+        synthesis_state = (
+            _synthesis_from_mapping(
+                value[
+                    "synthesis"
+                ]
+            )
+        )
+
         review_value = value[
             "review"
         ]
@@ -2097,12 +2105,50 @@ class CreatorDraft:
                 label="creator draft review",
             )
 
+            review_synthesis_value = (
+                review_value[
+                    "synthesis"
+                ]
+            )
+
+            if (
+                isinstance(
+                    review_synthesis_value,
+                    Mapping,
+                )
+                and review_synthesis_value.get(
+                    "inner_life"
+                )
+                is None
+            ):
+                generated_inner_life = (
+                    synthesis_state
+                    .generation(
+                        SynthesisOutput
+                        .INNER_LIFE
+                    )
+                    .text
+                )
+
+                if generated_inner_life is None:
+                    raise ValueError(
+                        "legacy creator draft has no "
+                        "generated inner_life text "
+                        "to restore"
+                    )
+
+                review_synthesis_value = dict(
+                    review_synthesis_value
+                )
+
+                review_synthesis_value[
+                    "inner_life"
+                ] = generated_inner_life
+
             review_synthesis = (
                 PersonaSynthesisResult
                 .from_mapping(
-                    review_value[
-                        "synthesis"
-                    ]
+                    review_synthesis_value
                 )
             )
 
@@ -2163,11 +2209,7 @@ class CreatorDraft:
                 in revision_values
             ),
             synthesis_state=(
-                _synthesis_from_mapping(
-                    value[
-                        "synthesis"
-                    ]
-                )
+                synthesis_state
             ),
             consecutive_synthesis_failures=(
                 value[

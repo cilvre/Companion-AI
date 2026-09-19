@@ -2836,32 +2836,49 @@ def test_creator_review_endpoint_applies_partial_synthesis_edits(
     )
 
 
-def test_creator_review_endpoint_allows_clearing_inner_life(
+def test_creator_review_endpoint_rejects_clearing_inner_life(
     chooser_server,
 ):
-    complete_browser_creator_to_review(
-        chooser_server
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
     )
 
-    payload = post_json(
-        chooser_server,
-        "/api/creator/review",
-        {
-            "changes": {
-                "inner_life": None,
+    original = (
+        creator_state
+        .review()
+        .synthesis
+        .inner_life
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/review",
+            {
+                "changes": {
+                    "inner_life": None,
+                },
             },
-        },
-    )
+        )
 
-    assert payload[
-        "creator"
-    ][
-        "review"
-    ][
-        "synthesis"
-    ][
-        "inner_life"
-    ] is None
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+    assert (
+        creator_state
+        .review()
+        .synthesis
+        .inner_life
+        == original
+    )
 
 
 def test_creator_review_endpoint_rejects_unknown_synthesis_field(

@@ -436,7 +436,7 @@ def test_section_adapter_rejects_truncated_result():
     )
 
 
-def test_section_adapter_accepts_empty_inner_life_null():
+def test_section_adapter_rejects_empty_inner_life_request():
     backend = (
         OpenAICompatibleSynthesisBackend(
             "http://example.invalid/chat",
@@ -444,23 +444,20 @@ def test_section_adapter_accepts_empty_inner_life_null():
             post=lambda *args, **kwargs: (
                 FakeResponse(
                     response_payload(
-                        '{"inner_life":null}'
+                        '{"inner_life":"invented"}'
                     )
                 )
             ),
         )
     )
 
-    result = backend.synthesize_section(
-        empty_inner_life_request()
-    )
-
-    assert (
-        result.output
-        is SynthesisOutput.INNER_LIFE
-    )
-
-    assert result.text is None
+    with pytest.raises(
+        ValueError,
+        match="requires authored inputs",
+    ):
+        backend.synthesize_section(
+            empty_inner_life_request()
+        )
 
 
 def test_section_adapter_rejects_wrong_request_type():

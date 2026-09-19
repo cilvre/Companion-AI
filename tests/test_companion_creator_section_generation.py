@@ -443,54 +443,45 @@ def test_ready_generation_checks_current_inputs():
     )
 
 
-def test_empty_inner_life_can_be_ready_with_none():
-    provenance = (
-        inner_life_provenance()
+def test_empty_inner_life_cannot_be_ready_without_text():
+    provenance = inner_life_provenance()
+
+    started = begin_section_generation(
+        SectionGeneration.absent(
+            SynthesisOutput.INNER_LIFE
+        ),
+        provenance,
     )
 
-    started = (
-        begin_section_generation(
-            SectionGeneration.absent(
-                SynthesisOutput.INNER_LIFE
-            ),
-            provenance,
-        )
-    )
-
-    ready = (
+    with pytest.raises(
+        TypeError,
+        match="generated section text",
+    ):
         complete_section_generation(
             started.generation,
             started.attempt,
             provenance,
             None,
         )
-    )
-
-    assert ready.authoritative
-    assert ready.text is None
 
 
 def test_authored_inner_life_cannot_be_ready_with_none():
-    provenance = (
-        inner_life_provenance(
-            values=(
-                "Autonomy",
-            ),
-        )
+    provenance = inner_life_provenance(
+        values=(
+            "Autonomy",
+        ),
     )
 
-    started = (
-        begin_section_generation(
-            SectionGeneration.absent(
-                SynthesisOutput.INNER_LIFE
-            ),
-            provenance,
-        )
+    started = begin_section_generation(
+        SectionGeneration.absent(
+            SynthesisOutput.INNER_LIFE
+        ),
+        provenance,
     )
 
     with pytest.raises(
-        ValueError,
-        match="semantic inputs are empty",
+        TypeError,
+        match="generated section text",
     ):
         complete_section_generation(
             started.generation,
@@ -504,8 +495,8 @@ def test_non_inner_life_ready_none_is_rejected():
     started = start_identity()
 
     with pytest.raises(
-        ValueError,
-        match="only inner_life",
+        TypeError,
+        match="generated section text",
     ):
         complete_section_generation(
             started.generation,

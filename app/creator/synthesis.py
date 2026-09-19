@@ -480,12 +480,12 @@ class SectionSynthesisResult:
     Editable prose produced for one isolated synthesis output.
 
     The strict parsing factories bind the result to the request that
-    authorized it. Inner-life nullability is determined by whether that
-    request contained any authored inner-life content.
+    authorized it. Every synthesized output is required to contain
+    nonblank prose.
     """
 
     output: SynthesisOutput
-    text: str | None
+    text: str
 
     schema_version: int = field(
         default=1,
@@ -507,17 +507,10 @@ class SectionSynthesisResult:
                 "unsupported synthesis output"
             ) from exc
 
-        if (
-            output
-            is SynthesisOutput.INNER_LIFE
-            and self.text is None
-        ):
-            cleaned = None
-        else:
-            cleaned = _clean_result_text(
-                self.text,
-                output.value,
-            )
+        cleaned = _clean_result_text(
+            self.text,
+            output.value,
+        )
 
         object.__setattr__(
             self,
@@ -592,29 +585,7 @@ class SectionSynthesisResult:
             expected_key
         ]
 
-        if (
-            request.output
-            is SynthesisOutput.INNER_LIFE
-        ):
-            if (
-                request.empty_inputs
-                and result_value is not None
-            ):
-                raise ValueError(
-                    "Empty inner-life synthesis "
-                    "must return null"
-                )
-
-            if (
-                not request.empty_inputs
-                and result_value is None
-            ):
-                raise ValueError(
-                    "Authored inner-life synthesis "
-                    "must return text"
-                )
-
-        elif result_value is None:
+        if result_value is None:
             raise TypeError(
                 f"{expected_key} must be a string"
             )
@@ -677,7 +648,7 @@ class PersonaSynthesisResult:
     personality: str
     conversation: str
     relationship: str
-    inner_life: str | None
+    inner_life: str
     presentation: str
 
     schema_version: int = field(
@@ -694,16 +665,10 @@ class PersonaSynthesisResult:
                 field_name,
             )
 
-            if (
-                field_name == "inner_life"
-                and value is None
-            ):
-                cleaned = None
-            else:
-                cleaned = _clean_result_text(
-                    value,
-                    field_name,
-                )
+            cleaned = _clean_result_text(
+                value,
+                field_name,
+            )
 
             object.__setattr__(
                 self,
@@ -1044,16 +1009,15 @@ def build_section_synthesis_prompt(
         is SynthesisOutput.INNER_LIFE
         and request.empty_inputs
     ):
-        result_instruction = (
-            'Return exactly this JSON object and no other text: '
-            '{"inner_life":null}'
+        raise ValueError(
+            "inner_life synthesis requires authored inputs"
         )
-    else:
-        result_instruction = (
-            "Return JSON only, with exactly one field named "
-            f"{output.value!r}. Its value must be one nonblank "
-            "string containing the synthesized prose."
-        )
+
+    result_instruction = (
+        "Return JSON only, with exactly one field named "
+        f"{output.value!r}. Its value must be one nonblank "
+        "string containing the synthesized prose."
+    )
 
     payload = json.dumps(
         request.to_payload(),
@@ -1111,26 +1075,20 @@ def build_synthesis_prompt(
         inner_life_payload.values()
     )
 
-    if inner_life_has_content:
-        inner_life_instruction = (
-            "- The inner_life domain contains "
-            "user-authored content. Return inner_life "
-            "as a JSON string synthesized only from "
-            "those inner_life fields. Do not add "
-            "values, motivations, interests, "
-            "preferences, quirks, beliefs, or internal "
-            "drives that are not represented there."
+    if not inner_life_has_content:
+        raise ValueError(
+            "inner_life synthesis requires authored inputs"
         )
-    else:
-        inner_life_instruction = (
-            "- The inner_life domain contains no "
-            "user-authored content. Return exactly "
-            "\"inner_life\": null. Do not infer or "
-            "invent inner-life content from identity, "
-            "temperament, conversation style, "
-            "relationship style, identity notes, or "
-            "presentation."
-        )
+
+    inner_life_instruction = (
+        "- The inner_life domain contains "
+        "user-authored content. Return inner_life "
+        "as a JSON string synthesized only from "
+        "those inner_life fields. Do not add "
+        "values, motivations, interests, "
+        "preferences, quirks, beliefs, or internal "
+        "drives that are not represented there."
+    )
 
     payload = json.dumps(
         raw_payload,
@@ -1163,12 +1121,12 @@ Rules:
 - Avoid repetitive generic language. Prefer concrete behavioral descriptions grounded in the supplied structure.
 - Do not add qualities merely because they would make the companion seem nicer, healthier, wiser, or more useful.
 - Return JSON only. Do not use Markdown or code fences.
-- Return exactly these six fields and no others:
+- Return exactly these six string fields and no others:
   identity: string
   personality: string
   conversation: string
   relationship: string
-  inner_life: string or null according to the inner-life rule above
+  inner_life: string
   presentation: string
 
 Structured companion configuration:

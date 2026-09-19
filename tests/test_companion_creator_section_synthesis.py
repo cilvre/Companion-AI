@@ -425,36 +425,21 @@ def test_section_result_rejects_runtime_marker():
         )
 
 
-def test_empty_inner_life_requires_null():
+def test_inner_life_result_rejects_null():
     request = SectionSynthesisRequest(
         provenance_for(
             SynthesisOutput.INNER_LIFE
         )
     )
 
-    assert request.empty_inputs
-
-    result = (
-        SectionSynthesisResult.from_mapping(
-            request,
-            {
-                "inner_life": None,
-            },
-        )
-    )
-
-    assert result.text is None
-
     with pytest.raises(
-        ValueError,
-        match="must return null",
+        TypeError,
+        match="inner_life must be a string",
     ):
         SectionSynthesisResult.from_mapping(
             request,
             {
-                "inner_life": (
-                    "Invented inner life."
-                ),
+                "inner_life": None,
             },
         )
 
@@ -474,8 +459,8 @@ def test_authored_inner_life_requires_text():
     assert not request.empty_inputs
 
     with pytest.raises(
-        ValueError,
-        match="must return text",
+        TypeError,
+        match="inner_life must be a string",
     ):
         SectionSynthesisResult.from_mapping(
             request,
@@ -561,21 +546,20 @@ def test_prompt_requests_only_one_result_field(
         )
 
 
-def test_empty_inner_life_prompt_requires_exact_null():
+def test_empty_inner_life_prompt_fails_closed():
     request = SectionSynthesisRequest(
         provenance_for(
             SynthesisOutput.INNER_LIFE
         )
     )
 
-    prompt = build_section_synthesis_prompt(
-        request
-    )
-
-    assert (
-        '{"inner_life":null}'
-        in prompt
-    )
+    with pytest.raises(
+        ValueError,
+        match="requires authored inputs",
+    ):
+        build_section_synthesis_prompt(
+            request
+        )
 
 
 def test_relationship_prompt_keeps_style_separate_from_history():

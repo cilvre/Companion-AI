@@ -362,29 +362,22 @@ def test_review_rejects_unstructured_voice_selection():
         )
 
 
-def test_human_review_can_clear_inner_life():
+def test_human_review_cannot_clear_inner_life():
     value = review()
 
-    assert "INNER LIFE" in (
-        value.prompt_template
-    )
+    original = value.synthesis.inner_life
 
-    edited = (
+    with pytest.raises(
+        TypeError,
+        match="inner_life",
+    ):
         value.with_synthesis_edits(
             inner_life=None,
         )
-    )
 
     assert (
-        edited.synthesis.inner_life
-        is None
+        value.synthesis.inner_life
+        == original
     )
 
-    assert "INNER LIFE" not in (
-        edited.prompt_template
-    )
-
-    assert (
-        edited.synthesis_edited
-        is True
-    )
+    assert value.synthesis_edited is False

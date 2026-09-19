@@ -7,6 +7,7 @@ from app.creator.openai_synthesis import (
     SynthesisGenerationMetadata,
 )
 from app.creator.persona import (
+    InnerLifeProfile,
     PersonaBlueprint,
     PersonaLevel,
 )
@@ -22,6 +23,14 @@ def request():
         persona=PersonaBlueprint(
             identity_summary=(
                 "A thoughtful and independent person."
+            ),
+            inner_life=InnerLifeProfile(
+                values=(
+                    "Autonomy",
+                ),
+                motivations=(
+                    "Understand difficult things",
+                ),
             ),
         ),
         vocal_presentation="feminine",

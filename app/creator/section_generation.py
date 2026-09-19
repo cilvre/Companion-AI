@@ -279,29 +279,9 @@ class SectionGeneration:
                     "contain an error"
                 )
 
-            if text is None:
-                if (
-                    output
-                    is not SynthesisOutput
-                    .INNER_LIFE
-                ):
-                    raise ValueError(
-                        "only inner_life may have "
-                        "an intentionally absent "
-                        "ready result"
-                    )
-
-                if not provenance.is_empty:
-                    raise ValueError(
-                        "inner_life may be ready "
-                        "without text only when its "
-                        "semantic inputs are empty"
-                    )
-
-            else:
-                text = _clean_text(
-                    text
-                )
+            text = _clean_text(
+                text
+            )
 
         elif (
             status

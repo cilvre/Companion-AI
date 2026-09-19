@@ -498,29 +498,19 @@ def _start_output(
     generation,
     provenance,
 ):
-    started = begin_section_generation(
-        generation,
-        provenance,
-    )
-
     if (
         provenance.output
         is SynthesisOutput.INNER_LIFE
         and provenance.is_empty
     ):
-        ready = complete_section_generation(
-            started.generation,
-            started.attempt,
-            provenance,
-            None,
+        raise ValueError(
+            "inner_life synthesis requires authored inputs"
         )
 
-        return (
-            state.replace(
-                ready
-            ),
-            None,
-        )
+    started = begin_section_generation(
+        generation,
+        provenance,
+    )
 
     task = SectionSynthesisTask(
         request=SectionSynthesisRequest(

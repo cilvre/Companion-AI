@@ -1012,3 +1012,73 @@ def test_creator_draft_rejects_unknown_voice_selection_field():
         CreatorDraft.from_mapping(
             payload
         )
+
+
+def test_creator_draft_restores_legacy_cleared_inner_life():
+    draft = review_ready_draft_with_voice(
+        ExistingVoiceSelection(
+            provider_id="speech-provider",
+            voice_id="warm-voice",
+            display_name="Warm Voice",
+        )
+    )
+
+    payload = json.loads(
+        json.dumps(
+            draft.to_mapping()
+        )
+    )
+
+    payload[
+        "review"
+    ][
+        "synthesis"
+    ][
+        "identity"
+    ] = "Legacy human-edited identity."
+
+    payload[
+        "review"
+    ][
+        "synthesis"
+    ][
+        "inner_life"
+    ] = None
+
+    payload[
+        "review"
+    ][
+        "synthesis_edited"
+    ] = True
+
+    restored = CreatorDraft.from_mapping(
+        payload
+    )
+
+    generated_inner_life = (
+        restored
+        .synthesis_state
+        .generation(
+            SynthesisOutput.INNER_LIFE
+        )
+        .text
+    )
+
+    assert (
+        restored
+        .review_synthesis
+        .inner_life
+        == generated_inner_life
+    )
+
+    assert (
+        restored
+        .review_synthesis
+        .identity
+        == "Legacy human-edited identity."
+    )
+
+    assert (
+        restored.review_synthesis_edited
+        is True
+    )

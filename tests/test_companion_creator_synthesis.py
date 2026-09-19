@@ -8,6 +8,7 @@ from app.creator.draft import (
     StartingContextBlueprint,
 )
 from app.creator.persona import (
+    InnerLifeProfile,
     PersonaBlueprint,
     PersonaLevel,
     TemperamentProfile,
@@ -28,6 +29,14 @@ def draft():
             identity_summary=(
                 "A private but warm person with "
                 "a fiercely independent streak."
+            ),
+            inner_life=InnerLifeProfile(
+                values=(
+                    "Autonomy",
+                ),
+                motivations=(
+                    "Understand difficult things",
+                ),
             ),
             temperament=TemperamentProfile(
                 warmth=PersonaLevel.HIGH,
@@ -405,41 +414,34 @@ def test_legacy_pending_marker_remains_reserved_for_synthesis():
         )
 
 
-def test_synthesis_result_allows_absent_inner_life():
+def test_synthesis_result_rejects_null_inner_life():
     value = valid_result_mapping()
 
     value["inner_life"] = None
 
-    result = (
-        PersonaSynthesisResult
-        .from_mapping(
+    with pytest.raises(
+        TypeError,
+        match="inner_life",
+    ):
+        PersonaSynthesisResult.from_mapping(
             value
         )
-    )
-
-    assert result.inner_life is None
-
-    assert (
-        result.to_mapping()
-        == value
-    )
 
 
-def test_synthesis_result_parses_null_inner_life_from_json():
+def test_synthesis_result_rejects_null_inner_life_from_json():
     value = valid_result_mapping()
 
     value["inner_life"] = None
 
-    result = (
-        PersonaSynthesisResult
-        .from_json(
+    with pytest.raises(
+        TypeError,
+        match="inner_life",
+    ):
+        PersonaSynthesisResult.from_json(
             json.dumps(
                 value
             )
         )
-    )
-
-    assert result.inner_life is None
 
 
 def test_synthesis_result_rejects_blank_inner_life():
@@ -505,7 +507,7 @@ def test_canonical_prompt_enforces_domain_boundaries():
     )
 
 
-def test_canonical_prompt_requires_null_for_empty_inner_life():
+def test_canonical_prompt_rejects_empty_inner_life():
     from dataclasses import replace
 
     from app.creator.persona import (
@@ -528,33 +530,19 @@ def test_canonical_prompt_requires_null_for_empty_inner_life():
         persona=empty_persona,
     )
 
-    assert request.to_payload()[
-        "inner_life"
-    ] == {
-        "values": [],
-        "motivations": [],
-        "interest_themes": [],
-        "preferences": [],
-        "quirks": [],
-        "notes": [],
-    }
-
-    prompt = build_synthesis_prompt(
-        request
+    assert not any(
+        request.to_payload()[
+            "inner_life"
+        ].values()
     )
 
-    assert (
-        '"inner_life": null'
-        in prompt
-    )
-
-    assert (
-        "Do not infer or invent inner-life content "
-        "from identity, temperament, conversation "
-        "style, relationship style, identity notes, "
-        "or presentation."
-        in prompt
-    )
+    with pytest.raises(
+        ValueError,
+        match="requires authored inputs",
+    ):
+        build_synthesis_prompt(
+            request
+        )
 
 
 def test_canonical_prompt_requires_string_for_authored_inner_life():
@@ -613,7 +601,7 @@ def test_canonical_prompt_requires_string_for_authored_inner_life():
     )
 
 
-def test_canonical_prompt_documents_nullable_inner_life():
+def test_canonical_prompt_requires_six_string_fields():
     prompt = build_synthesis_prompt(
         PersonaSynthesisRequest.from_draft(
             draft()
@@ -621,15 +609,16 @@ def test_canonical_prompt_documents_nullable_inner_life():
     )
 
     assert (
-        "inner_life: string or null "
-        "according to the inner-life rule above"
+        "Return exactly these six string fields"
         in prompt
     )
 
     assert (
-        "Return exactly these six string fields"
-        not in prompt
+        "inner_life: string"
+        in prompt
     )
+
+    assert "inner_life: string or null" not in prompt
 
 
 def test_request_serializes_owned_fields_without_global_notes():

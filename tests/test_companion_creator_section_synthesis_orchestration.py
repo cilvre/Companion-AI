@@ -697,7 +697,7 @@ def test_failed_generation_waits_for_explicit_retry():
     )
 
 
-def test_empty_inner_life_completes_without_model_task():
+def test_empty_inner_life_is_rejected_before_model_task():
     paths = (
         "persona.inner_life.interest_themes",
         "persona.inner_life.motivations",
@@ -732,16 +732,14 @@ def test_empty_inner_life_completes_without_model_task():
         )
     )
 
-    snapshot = (
-        SectionInputSnapshot.capture(
-            "own_life",
-            {},
-            skipped_question_ids=tuple(
-                question.id
-                for question
-                in questions
-            ),
-        )
+    snapshot = SectionInputSnapshot.capture(
+        "own_life",
+        {},
+        skipped_question_ids=tuple(
+            question.id
+            for question
+            in questions
+        ),
     )
 
     revision = confirm_section_revision(
@@ -752,28 +750,27 @@ def test_empty_inner_life_completes_without_model_task():
         "own_life": revision,
     }
 
-    plan = plan_confirmed_section(
-        questionnaire,
-        revision,
-        revisions,
-        SectionSynthesisState.empty(),
-    )
+    state = SectionSynthesisState.empty()
 
-    assert plan.tasks == ()
-
-    generation = (
-        plan.state.generation(
-            SynthesisOutput.INNER_LIFE
+    with pytest.raises(
+        ValueError,
+        match="requires authored inputs",
+    ):
+        plan_confirmed_section(
+            questionnaire,
+            revision,
+            revisions,
+            state,
         )
-    )
 
     assert (
-        generation.status
-        is SectionGenerationStatus.READY
+        state
+        .generation(
+            SynthesisOutput.INNER_LIFE
+        )
+        .status
+        is SectionGenerationStatus.ABSENT
     )
-
-    assert generation.text is None
-    assert generation.attempt_number == 1
 
 
 def test_starting_context_plans_no_synthesis():

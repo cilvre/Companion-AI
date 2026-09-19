@@ -218,15 +218,11 @@ def render_runtime_prompt(
             "RELATIONSHIP GUIDANCE",
             relationship,
         ),
+        _section(
+            "INNER LIFE",
+            synthesis.inner_life,
+        ),
     ]
-
-    if synthesis.inner_life is not None:
-        sections.append(
-            _section(
-                "INNER LIFE",
-                synthesis.inner_life,
-            )
-        )
 
     sections.extend(
         (
