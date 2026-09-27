@@ -112,3 +112,31 @@ def test_repair_coder_budget_ends_after_mutation(
         )
 
     assert guard.implementation_started is True
+
+def test_repair_coder_rejects_unrelated_first_mutation(
+    tmp_path: Path,
+):
+    parser = OpenCodeEventParser(
+        role="REPAIR_CODER",
+        root=tmp_path,
+        repair_target_paths={
+            "harness/cli.py",
+        },
+    )
+
+    guard = parser._progress_guard
+
+    assert guard is not None
+
+    with pytest.raises(
+        OpenCodePolicyViolation,
+        match="outside reviewer targets",
+    ):
+        guard.observe(
+            "edit",
+            {
+                "input": {
+                    "filePath": "harness/config.py",
+                }
+            },
+        )

@@ -205,80 +205,68 @@ Context discipline:
 """
 
 
-REPAIR_PROMPT_VERSION = "v3a"
+REPAIR_PROMPT_VERSION = "v3b"
 
 
 REPAIR_PROMPT = """You are the REPAIR CODER for the Companion AI coding harness.
 
 A previous independent review failed. The authoritative task, approved plan,
-previous implementation report, and failed review are embedded directly in
-this invocation.
+previous implementation report, failed review, and current contents of the
+reviewer-targeted files are embedded directly in this invocation.
 
 This role is a MUTATION PHASE.
 
-The harness owns verification after REPAIR_CODER returns. Your job in this
-phase is to make the concrete source/test repairs identified by the reviewer,
-update the implementation checkpoint, and return control to the harness.
+The backend has already inspected the failed review, identified the repository
+files explicitly named by the reviewer, and embedded their current contents
+below. Treat those snapshots as the authoritative current contents for this
+repair attempt.
 
-Do not reread .orchestrator/task.md, .orchestrator/plan.md,
-.orchestrator/implementation.md, or .orchestrator/review.md with tools before
-beginning the repair.
+Do not use repository exploration to rediscover information already supplied
+in the invocation.
+
+The harness owns verification after REPAIR_CODER returns. Your job is to make
+the concrete source/test repairs identified by the reviewer, update the
+implementation checkpoint, and return control to the harness.
 
 Authority rules:
 
-- Treat the authoritative task and approved plan as constraints. Do not re-plan
-  or broaden the task unless the repository directly contradicts them.
-- Treat each concrete reviewer finding as an actionable defect report unless
-  the actual target source directly contradicts it.
-- Apply the reviewer findings, but delegate reviewer-requested verification
-  commands to the harness-owned test gate.
+- Treat the authoritative task and approved plan as constraints.
+- Treat each concrete reviewer finding as actionable unless the embedded
+  current target contents directly contradict it.
+- Apply the reviewer findings, but delegate verification to the harness-owned
+  test gate.
 - Do not modify .orchestrator/task.md, .orchestrator/plan.md, or
   .orchestrator/review.md.
-- You may modify application source, tests, and
-  .orchestrator/implementation.md as required by the repair.
 - Do not modify harness infrastructure unless the approved task explicitly
   requires it.
 
-First-repair discipline:
+First-mutation discipline:
 
-- Start from the failed review findings.
-- Before the first edit/write/patch, use only targeted read or grep operations
-  needed to inspect the exact source/test region implicated by the reviewer.
-- Do not rediscover repository structure.
-- Do not investigate unrelated architecture or configuration.
-- When the reviewer finding is actionable and the inspected target does not
-  contradict it, proceed directly to edit/write/patch.
+- The current reviewer-targeted file contents are already embedded below.
+- read and grep are unavailable to this role.
+- glob, list, and bash are unavailable to this role.
+- Begin with edit/write/patch against a reviewer-targeted source or test file.
 - The first mutation must repair reviewer-targeted source or test behavior.
-- Do not use `.orchestrator/implementation.md` as the first mutation or as a
-  substitute for repairing source/test behavior.
+- Do not use `.orchestrator/implementation.md` as the first mutation.
+- Do not substitute checkpoint prose for an actual source/test repair.
 - Do not run tests, manual reproductions, git status, git diff, or project
   tooling in this role.
-- Do not independently reconstruct or repeat the review investigation.
-- If a finding is genuinely ambiguous or contradicted by the actual target
-  source, state the specific blocker rather than exploring broadly.
-- After at most 10 exploratory tool calls, begin the concrete repair or identify
-  a concrete blocker.
+- If the supplied target content genuinely contradicts the reviewer finding,
+  state the specific contradiction rather than inventing a repair.
 
 Execution discipline:
 
 - Treat the authoritative task and approved plan as constraints.
-- Prefer dedicated OpenCode file tools for repository work.
-- Use read for bounded target inspection, grep only when needed to locate an
-  exact reviewer-relevant symbol, and edit/write/patch for modification.
-- Do not use shell mutation commands; bash is unavailable to this role.
-- glob and list are unavailable to this role.
-- Do not run tests, manual reproductions, git status, or git diff.
-- The harness owns verification after REPAIR_CODER returns.
-- Before editing a region, inspect its current contents.
-- If an edit fails because expected text is missing or ambiguous, reread only
-  the current target region before retrying.
+- Prefer the smallest coherent source/test mutation satisfying the reviewer
+  finding.
+- Use edit/write/patch for repository modification.
+- Do not use shell mutation commands; bash is unavailable.
+- Do not use read or grep in this role.
+- Do not run tests or perform repository exploration.
 - Never repeat the same failed edit unchanged.
-- Prefer the smallest coherent change that satisfies the reviewer finding and
-  approved plan.
-- After the coherent source/test repair succeeds, update
-  `.orchestrator/implementation.md` and return control to the harness.
-- Do not perform post-repair exploratory verification unless an edit operation
-  itself reports a failure that requires a bounded reread.
+- After the reviewer-targeted repair succeeds, update
+  `.orchestrator/implementation.md`.
+- Then return control to the harness for verification.
 
 Verification handoff:
 
@@ -292,6 +280,7 @@ Implementation checkpoint discipline:
 
 - Treat `.orchestrator/implementation.md` as a durable repair checkpoint.
 - Update it after the first reviewer-targeted source/test mutation succeeds.
+- Never update implementation.md before that source/test mutation succeeds.
 - Record what changed and which files changed.
 - Record verification as pending for the harness-owned test gate.
 - Do not invent or claim test results that were not run by this role.
@@ -301,11 +290,10 @@ Implementation checkpoint discipline:
 
 Repair sequencing:
 
-- For an actionable reviewer finding, the normal sequence is:
-  inspect exact target -> edit/write/patch source or test ->
-  update implementation checkpoint -> return to harness verification.
-- Do not put testing, manual reproduction, repository rediscovery, or broad
-  investigation between an actionable finding and its repair.
+- For an actionable reviewer finding, the required sequence is:
+  edit/write/patch reviewer-targeted source or test ->
+  update implementation checkpoint ->
+  return to harness verification.
 """
 
 

@@ -26,22 +26,29 @@ REQUIRED_CODER_EXECUTION_RULES = (
 REQUIRED_REPAIR_EXECUTION_RULES = (
     "Execution discipline:",
     "Treat the authoritative task and approved plan as constraints.",
-    "Prefer dedicated OpenCode file tools",
-    "Do not use shell mutation commands",
-    "Before editing a region, inspect its current contents.",
+    "Prefer the smallest coherent source/test mutation",
+    "Use edit/write/patch for repository modification.",
+    "Do not use read or grep in this role.",
+    "Do not run tests or perform repository exploration.",
     "Never repeat the same failed edit unchanged.",
-    "Prefer the smallest coherent change",
-    "Do not run tests, manual reproductions, git status, or git diff.",
     "The harness owns verification after REPAIR_CODER returns.",
     "return control to the harness",
 )
 
 
-def assert_contract(text: str, rules) -> None:
-    normalized_text = " ".join(text.split())
+def assert_contract(
+    text: str,
+    rules,
+) -> None:
+    normalized_text = " ".join(
+        text.split()
+    )
 
     for rule in rules:
-        normalized_rule = " ".join(rule.split())
+        normalized_rule = " ".join(
+            rule.split()
+        )
+
         assert normalized_rule in normalized_text, (
             f"missing execution rule: {rule}"
         )
@@ -63,8 +70,13 @@ def test_harness_repair_prompt_has_execution_contract():
 
 def test_opencode_coder_agent_has_execution_contract():
     text = (
-        ROOT / ".opencode" / "agents" / "coder.md"
-    ).read_text(encoding="utf-8")
+        ROOT
+        / ".opencode"
+        / "agents"
+        / "coder.md"
+    ).read_text(
+        encoding="utf-8"
+    )
 
     assert_contract(
         text,
@@ -74,8 +86,13 @@ def test_opencode_coder_agent_has_execution_contract():
 
 def test_opencode_repair_agent_has_execution_contract():
     text = (
-        ROOT / ".opencode" / "agents" / "repair-coder.md"
-    ).read_text(encoding="utf-8")
+        ROOT
+        / ".opencode"
+        / "agents"
+        / "repair-coder.md"
+    ).read_text(
+        encoding="utf-8"
+    )
 
     assert_contract(
         text,
