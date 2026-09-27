@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from harness.backends.opencode import (
     OpenCodeEventParser,
+    OpenCodePolicyViolation,
     build_opencode_command,
+    run_opencode_agent,
 )
 
 
@@ -169,4 +173,120 @@ def test_parser_reports_sanitized_provider_error():
         "[opencode] error name=APIError "
         "code=ProviderResponseStreamError "
         "message=SSE read timed out"
+    )
+
+def test_policy_violation_preserves_backend_metrics(
+    tmp_path,
+    monkeypatch,
+):
+    def tool_event(
+        call_id,
+        pattern,
+    ):
+        return event(
+            "tool_use",
+            sessionID="ses_policy",
+            part={
+                "tool": "grep",
+                "callID": call_id,
+                "state": {
+                    "status": "completed",
+                    "input": {
+                        "pattern": pattern,
+                    },
+                },
+            },
+        )
+
+    def fake_run_agent(**kwargs):
+        line_handler = kwargs["line_handler"]
+
+        line_handler(
+            event(
+                "step_start",
+                sessionID="ses_policy",
+                part={
+                    "type": "step-start",
+                },
+            )
+        )
+
+        for index in range(10):
+            line_handler(
+                tool_event(
+                    f"grep-{index}",
+                    f"symbol-{index}",
+                )
+            )
+
+        line_handler(
+            event(
+                "step_finish",
+                sessionID="ses_policy",
+                part={
+                    "type": "step-finish",
+                    "reason": "tool-calls",
+                    "tokens": {
+                        "input": 100,
+                        "output": 20,
+                        "reasoning": 7,
+                    },
+                },
+            )
+        )
+
+        line_handler(
+            event(
+                "step_start",
+                sessionID="ses_policy",
+                part={
+                    "type": "step-start",
+                },
+            )
+        )
+
+        line_handler(
+            tool_event(
+                "grep-10",
+                "one-too-many",
+            )
+        )
+
+        raise AssertionError(
+            "policy violation should have interrupted fake agent"
+        )
+
+    monkeypatch.setattr(
+        "harness.backends.opencode.run_agent",
+        fake_run_agent,
+    )
+
+    with pytest.raises(
+        OpenCodePolicyViolation,
+        match="exploration budget exceeded",
+    ) as caught:
+        run_opencode_agent(
+            root=tmp_path,
+            command="opencode",
+            model="provider/model",
+            role="REPAIR_CODER",
+            prompt="repair",
+        )
+
+    violation = caught.value
+
+    assert violation.session_id == "ses_policy"
+    assert violation.tool_calls == 11
+    assert violation.steps == 2
+    assert violation.input_tokens == 100
+    assert violation.output_tokens == 20
+    assert violation.reasoning_tokens == 7
+
+    assert violation.elapsed_seconds is not None
+    assert violation.elapsed_seconds >= 0
+
+    assert violation.violating_tool == "grep"
+    assert (
+        violation.violating_tool_summary
+        == "one-too-many"
     )

@@ -133,7 +133,7 @@ def test_coder_rejects_eleventh_exploration_call(
     with pytest.raises(
         OpenCodePolicyViolation,
         match="exploration budget exceeded",
-    ):
+    ) as caught:
         parser.parse(
             tool_event(
                 "grep-10",
@@ -143,6 +143,15 @@ def test_coder_rejects_eleventh_exploration_call(
                 },
             )
         )
+
+    violation = caught.value
+
+    assert violation.violating_tool == "grep"
+    assert (
+        violation.violating_tool_summary
+        == "one-too-many"
+    )
+    assert parser.tool_calls == 11
 
 
 def test_edit_ends_initial_exploration_budget(

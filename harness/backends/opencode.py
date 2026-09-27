@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shlex
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -18,6 +19,28 @@ ROLE_AGENTS = {
 
 class OpenCodePolicyViolation(RuntimeError):
     """Raised when an agent violates a deterministic harness policy."""
+
+    def __init__(
+        self,
+        message: str,
+    ):
+        super().__init__(message)
+
+        # Populated as the violation moves through the parser/backend.
+        # These fields intentionally mirror AgentResult metrics so a
+        # bounded policy failure remains useful benchmark data.
+        self.session_id: str | None = None
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.reasoning_tokens = 0
+        self.tool_calls = 0
+        self.steps = 0
+        self.elapsed_seconds: float | None = None
+
+        # Sanitized identity of the tool event that triggered policy
+        # enforcement. Never retain raw tool payload/output here.
+        self.violating_tool: str | None = None
+        self.violating_tool_summary: str | None = None
 
 
 class CoderProgressGuard:
@@ -578,10 +601,17 @@ class OpenCodeEventParser:
                         )
 
                     if self._progress_guard:
-                        self._progress_guard.observe(
-                            tool,
-                            state,
-                        )
+                        try:
+                            self._progress_guard.observe(
+                                tool,
+                                state,
+                            )
+                        except OpenCodePolicyViolation as exc:
+                            exc.violating_tool = tool
+                            exc.violating_tool_summary = (
+                                summary or None
+                            )
+                            raise
 
                     if warning:
                         return f"[opencode] {warning}"
@@ -697,6 +727,8 @@ def run_opencode_agent(
         root=root,
     )
 
+    started_at = time.monotonic()
+
     try:
         result = run_agent(
             root=root,
@@ -738,6 +770,16 @@ def run_opencode_agent(
         raise
 
     except OpenCodePolicyViolation as exc:
+        exc.session_id = parser.session_id
+        exc.input_tokens = parser.input_tokens
+        exc.output_tokens = parser.output_tokens
+        exc.reasoning_tokens = parser.reasoning_tokens
+        exc.tool_calls = parser.tool_calls
+        exc.steps = parser.steps
+        exc.elapsed_seconds = (
+            time.monotonic() - started_at
+        )
+
         violation = (
             f"[opencode] policy_violation {exc}"
         )
