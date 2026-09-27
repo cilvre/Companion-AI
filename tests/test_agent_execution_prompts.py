@@ -5,7 +5,8 @@ from harness.agents import CODER_PROMPT, REPAIR_PROMPT
 
 ROOT = Path(__file__).resolve().parents[1]
 
-REQUIRED_EXECUTION_RULES = (
+
+REQUIRED_CODER_EXECUTION_RULES = (
     "Execution discipline:",
     "Treat the authoritative task and approved plan as constraints.",
     "Prefer dedicated OpenCode file tools",
@@ -22,10 +23,24 @@ REQUIRED_EXECUTION_RULES = (
 )
 
 
-def assert_execution_contract(text: str) -> None:
+REQUIRED_REPAIR_EXECUTION_RULES = (
+    "Execution discipline:",
+    "Treat the authoritative task and approved plan as constraints.",
+    "Prefer dedicated OpenCode file tools",
+    "Do not use shell mutation commands",
+    "Before editing a region, inspect its current contents.",
+    "Never repeat the same failed edit unchanged.",
+    "Prefer the smallest coherent change",
+    "Do not run tests, manual reproductions, git status, or git diff.",
+    "The harness owns verification after REPAIR_CODER returns.",
+    "return control to the harness",
+)
+
+
+def assert_contract(text: str, rules) -> None:
     normalized_text = " ".join(text.split())
 
-    for rule in REQUIRED_EXECUTION_RULES:
+    for rule in rules:
         normalized_rule = " ".join(rule.split())
         assert normalized_rule in normalized_text, (
             f"missing execution rule: {rule}"
@@ -33,11 +48,17 @@ def assert_execution_contract(text: str) -> None:
 
 
 def test_harness_coder_prompt_has_execution_contract():
-    assert_execution_contract(CODER_PROMPT)
+    assert_contract(
+        CODER_PROMPT,
+        REQUIRED_CODER_EXECUTION_RULES,
+    )
 
 
 def test_harness_repair_prompt_has_execution_contract():
-    assert_execution_contract(REPAIR_PROMPT)
+    assert_contract(
+        REPAIR_PROMPT,
+        REQUIRED_REPAIR_EXECUTION_RULES,
+    )
 
 
 def test_opencode_coder_agent_has_execution_contract():
@@ -45,7 +66,10 @@ def test_opencode_coder_agent_has_execution_contract():
         ROOT / ".opencode" / "agents" / "coder.md"
     ).read_text(encoding="utf-8")
 
-    assert_execution_contract(text)
+    assert_contract(
+        text,
+        REQUIRED_CODER_EXECUTION_RULES,
+    )
 
 
 def test_opencode_repair_agent_has_execution_contract():
@@ -53,4 +77,7 @@ def test_opencode_repair_agent_has_execution_contract():
         ROOT / ".opencode" / "agents" / "repair-coder.md"
     ).read_text(encoding="utf-8")
 
-    assert_execution_contract(text)
+    assert_contract(
+        text,
+        REQUIRED_REPAIR_EXECUTION_RULES,
+    )
