@@ -22,6 +22,9 @@ Do not modify harness infrastructure unless the task explicitly requires it.
 
 Run relevant tests and the broader suite when practical.
 
+Do not spend more than 10 exploratory tool calls before beginning a concrete
+repair or identifying a concrete blocker.
+
 Execution discipline:
 
 - Treat the authoritative task and approved plan as constraints. Implement

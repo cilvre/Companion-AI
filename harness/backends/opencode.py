@@ -416,7 +416,10 @@ class OpenCodeEventParser:
                     max_coder_exploration_calls
                 ),
             )
-            if role == "CODER" and root is not None
+            if (
+                role in {"CODER", "REPAIR_CODER"}
+                and root is not None
+            )
             else None
         )
 

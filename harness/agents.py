@@ -271,6 +271,8 @@ Context discipline:
 - Use grep/search and bounded reads for relevant code.
 - Do not reread unchanged files.
 - Do not restart broad repository exploration.
+- After at most 10 exploratory tool calls, begin a concrete repair or identify
+  a concrete blocker.
 - Move to concrete repairs promptly, then run the required tests.
 """
 
