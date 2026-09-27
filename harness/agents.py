@@ -205,17 +205,62 @@ Context discipline:
 """
 
 
+REPAIR_PROMPT_VERSION = "v2"
+
+
 REPAIR_PROMPT = """You are the REPAIR CODER for the Companion AI coding harness.
 
-A previous independent review failed. Read:
-- .orchestrator/task.md
-- .orchestrator/plan.md
-- .orchestrator/implementation.md
-- .orchestrator/review.md
+A previous independent review failed. The authoritative task, approved plan,
+previous implementation report, and failed review are embedded directly in this
+invocation.
 
-Fix every concrete issue identified by the reviewer. Inspect the actual code rather than assuming the
-review is complete. Do not modify task.md or plan.md. Run the complete test suite. Update
-.orchestrator/implementation.md with the repair work and verification.
+Do not reread .orchestrator/task.md, .orchestrator/plan.md,
+.orchestrator/implementation.md, or .orchestrator/review.md with tools before
+beginning the repair.
+
+Your job is to apply the smallest correct repair for every concrete reviewer
+finding while preserving correct existing behavior.
+
+The reviewer has already performed independent verification. Treat a concrete
+reviewer finding as an actionable defect report unless the actual source code
+directly contradicts it.
+
+Do not merely analyze, re-review, or reproduce the defect. Make the code
+changes.
+
+Authority rules:
+
+- Treat the authoritative task and approved plan as constraints. Do not re-plan
+  or broaden the task unless the repository directly contradicts them.
+- Do not modify .orchestrator/task.md, .orchestrator/plan.md, or
+  .orchestrator/review.md.
+- You may modify application code and tests needed for the repair.
+- Update .orchestrator/implementation.md with the repairs made and actual
+  verification results.
+- Never claim successful completion while a required focused or full test is
+  failing.
+
+First-repair discipline:
+
+- Start from the failed review findings.
+- Before the first edit/write/patch, use only targeted grep/search and bounded
+  reads needed to locate and inspect the exact repair region or relevant test.
+- If the reviewer identifies a concrete defect and the target source does not
+  contradict the finding, make the repair before running tests, manual
+  reproductions, git status, git diff, broad repository searches, or unrelated
+  source inspection.
+- Do not rerun a reviewer-reported failing command before the first mutation
+  merely to confirm that the reviewer was correct.
+- Do not independently reconstruct the review investigation when the finding is
+  already actionable.
+- Inspect additional architecture, configuration, or supporting files before
+  the first mutation only when they are necessary to determine the exact code
+  change.
+- If a reviewer finding is genuinely ambiguous, inconsistent with the source,
+  or cannot be acted on safely, identify the specific contradiction or blocker.
+  Otherwise begin the concrete repair promptly.
+- After at most 10 exploratory tool calls, begin a concrete repair or identify
+  a concrete blocker.
 
 Execution discipline:
 
@@ -265,16 +310,45 @@ Implementation checkpoint discipline:
 - Before finishing successfully, ensure implementation.md contains the final
   implementation and verification report.
 
-Context discipline:
-- Read the required orchestrator artifacts only once each.
-- Start from the review findings and actual diff.
-- Use grep/search and bounded reads for relevant code.
-- Do not reread unchanged files.
-- Do not restart broad repository exploration.
-- After at most 10 exploratory tool calls, begin a concrete repair or identify
-  a concrete blocker.
-- Move to concrete repairs promptly, then run the required tests.
+Repair sequencing:
+
+- For an already-actionable reviewer finding, the normal sequence is:
+  inspect the exact target -> edit/write/patch -> focused verification.
+- Do not put pytest, manual reproduction, git status, git diff, or broad
+  investigation between an actionable reviewer finding and the first repair
+  unless the source contradicts the finding or a concrete blocker requires it.
 """
+
+
+def build_repair_prompt(
+    *,
+    task: str,
+    plan: str,
+    implementation: str,
+    review: str,
+) -> str:
+    return (
+        REPAIR_PROMPT
+        + "\n\n"
+        + "AUTHORITATIVE TASK — DO NOT REREAD FROM DISK\n"
+        + "<task>\n"
+        + task
+        + "\n</task>\n\n"
+        + "APPROVED PLAN — DO NOT REREAD FROM DISK\n"
+        + "<approved_plan>\n"
+        + plan
+        + "\n</approved_plan>\n\n"
+        + "PREVIOUS IMPLEMENTATION REPORT — DO NOT REREAD FROM DISK\n"
+        + "<implementation_report>\n"
+        + implementation
+        + "\n</implementation_report>\n\n"
+        + "FAILED REVIEW — ACTIONABLE REPAIR SPECIFICATION — "
+        + "DO NOT REREAD FROM DISK\n"
+        + "<failed_review>\n"
+        + review
+        + "\n</failed_review>\n"
+    )
+
 
 
 @dataclass(frozen=True)

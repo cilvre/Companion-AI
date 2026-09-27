@@ -7,7 +7,7 @@ from pathlib import Path
 from .agents import (
     CODER_PROMPT,
     ORCHESTRATOR_PROMPT,
-    REPAIR_PROMPT,
+    build_repair_prompt,
     REVIEWER_PROMPT,
     run_agent,
 )
@@ -384,6 +384,29 @@ class Harness:
             + "<approved_plan>\n"
             + plan
             + "\n</approved_plan>\n"
+        )
+
+    def _build_repair_prompt(self) -> str:
+        task = self.config.task_path.read_text(
+            encoding="utf-8"
+        )
+        plan = self.config.plan_path.read_text(
+            encoding="utf-8"
+        )
+        implementation = (
+            self.config.implementation_path.read_text(
+                encoding="utf-8"
+            )
+        )
+        review = self.config.review_path.read_text(
+            encoding="utf-8"
+        )
+
+        return build_repair_prompt(
+            task=task,
+            plan=plan,
+            implementation=implementation,
+            review=review,
         )
 
     def run_role(
@@ -824,7 +847,7 @@ class Harness:
 
                 self.run_role(
                     "REPAIR_CODER",
-                    REPAIR_PROMPT,
+                    self._build_repair_prompt(),
                     protected,
                     )
 
