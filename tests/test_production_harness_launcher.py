@@ -87,11 +87,17 @@ def test_production_launcher_removes_benchmark_config_overrides():
         )
 
 
-def test_production_launcher_uses_version_specific_database():
+def test_production_launcher_uses_isolated_version_specific_runtime():
     text = launcher_text()
 
     assert (
-        'opencode-v1.18.30.sqlite'
+        'RUNTIME_ROOT="$HOME/.local/state/'
+        'companion-ai/opencode-v1.18.30"'
+        in text
+    )
+
+    assert (
+        'V1_DB="$RUNTIME_ROOT/opencode.sqlite"'
         in text
     )
 
@@ -99,6 +105,25 @@ def test_production_launcher_uses_version_specific_database():
         'OPENCODE_DB="$V1_DB"'
         in text
     )
+
+    assert (
+        '${XDG_STATE_HOME:-'
+        not in text
+    )
+
+
+def test_production_launcher_overrides_all_xdg_runtime_locations():
+    text = launcher_text()
+
+    expected = (
+        'XDG_CONFIG_HOME="$PROD_XDG_CONFIG_HOME"',
+        'XDG_DATA_HOME="$PROD_XDG_DATA_HOME"',
+        'XDG_CACHE_HOME="$PROD_XDG_CACHE_HOME"',
+        'XDG_STATE_HOME="$PROD_XDG_STATE_HOME"',
+    )
+
+    for value in expected:
+        assert value in text
 
 
 def test_production_launcher_keeps_project_agents_enabled():

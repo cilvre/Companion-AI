@@ -19,9 +19,14 @@ main() {
 
     STRIX_BASE_URL="http://192.168.1.172:1234/v1"
 
-    STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/companion-ai"
+    RUNTIME_ROOT="$HOME/.local/state/companion-ai/opencode-v1.18.30"
 
-    V1_DB="$STATE_ROOT/opencode-v1.18.30.sqlite"
+    PROD_XDG_CONFIG_HOME="$RUNTIME_ROOT/xdg-config"
+    PROD_XDG_DATA_HOME="$RUNTIME_ROOT/xdg-data"
+    PROD_XDG_CACHE_HOME="$RUNTIME_ROOT/xdg-cache"
+    PROD_XDG_STATE_HOME="$RUNTIME_ROOT/xdg-state"
+
+    V1_DB="$RUNTIME_ROOT/opencode.sqlite"
 
     if [ ! -x "$PY" ]; then
         echo "ERROR: Python venv missing: $PY"
@@ -48,7 +53,11 @@ main() {
     fi
 
     mkdir -p \
-        "$STATE_ROOT" \
+        "$RUNTIME_ROOT" \
+        "$PROD_XDG_CONFIG_HOME" \
+        "$PROD_XDG_DATA_HOME" \
+        "$PROD_XDG_CACHE_HOME" \
+        "$PROD_XDG_STATE_HOME" \
         || return 1
 
     "$PY" - \
@@ -194,6 +203,11 @@ PYMODEL
     echo "opencode_version=$actual_version"
     echo "model=$MODEL_REF"
     echo "strix=$STRIX_BASE_URL"
+    echo "runtime_root=$RUNTIME_ROOT"
+    echo "xdg_config_home=$PROD_XDG_CONFIG_HOME"
+    echo "xdg_data_home=$PROD_XDG_DATA_HOME"
+    echo "xdg_cache_home=$PROD_XDG_CACHE_HOME"
+    echo "xdg_state_home=$PROD_XDG_STATE_HOME"
     echo "opencode_db=$V1_DB"
 
     if [ "${1:-}" = "--check" ]; then
@@ -220,6 +234,10 @@ PYMODEL
         -u OPENCODE_CLI_CONFIG_CONTENT \
         -u OPENCODE_PURE \
         -u OPENCODE_DISABLE_PROJECT_CONFIG \
+        XDG_CONFIG_HOME="$PROD_XDG_CONFIG_HOME" \
+        XDG_DATA_HOME="$PROD_XDG_DATA_HOME" \
+        XDG_CACHE_HOME="$PROD_XDG_CACHE_HOME" \
+        XDG_STATE_HOME="$PROD_XDG_STATE_HOME" \
         PWD="$ROOT" \
         COMPANION_OPENCODE_COMMAND="$V1_BIN" \
         COMPANION_OPENCODE_MODEL="$MODEL_REF" \
