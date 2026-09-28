@@ -271,6 +271,7 @@ def test_policy_violation_preserves_backend_metrics(
             model="provider/model",
             role="REPAIR_CODER",
             prompt="repair",
+            enable_progress_guard=True,
         )
 
     violation = caught.value

@@ -781,6 +781,8 @@ class OpenCodeEventParser:
         root: Path | None = None,
         max_coder_exploration_calls: int = 10,
         repair_target_paths: set[str] | None = None,
+        enable_progress_guard: bool = True,
+        enable_checkpoint_guard: bool = True,
     ):
         self.session_id: str | None = None
         self.input_tokens = 0
@@ -807,7 +809,8 @@ class OpenCodeEventParser:
                 ),
             )
             if (
-                role in {"CODER", "REPAIR_CODER"}
+                enable_progress_guard
+                and role in {"CODER", "REPAIR_CODER"}
                 and root is not None
             )
             else None
@@ -818,7 +821,8 @@ class OpenCodeEventParser:
                 root=root,
             )
             if (
-                role in {"CODER", "REPAIR_CODER"}
+                enable_checkpoint_guard
+                and role in {"CODER", "REPAIR_CODER"}
                 and root is not None
             )
             else None
@@ -1080,38 +1084,23 @@ def run_opencode_agent(
     stage_timeout_seconds: int = 7200,
     stall_timeout_seconds: int = 300,
     poll_seconds: float = 1.0,
+    enable_progress_guard: bool = False,
+    enable_checkpoint_guard: bool = False,
 ) -> AgentResult:
-    effective_prompt = prompt
-    repair_target_paths = None
-
-    if (
-        role == "REPAIR_CODER"
-        and "<failed_review>" in prompt
-    ):
-        (
-            effective_prompt,
-            repair_targets,
-        ) = append_repair_target_context(
-            prompt,
-            root,
-        )
-
-        if not repair_targets:
-            raise RuntimeError(
-                "REPAIR_CODER failed review "
-                "did not identify repository "
-                "target files"
-            )
-
-        repair_target_paths = set(
-            repair_targets
-        )
-
+    # Production CODER/REPAIR_CODER sessions use the coding
+    # agent's normal inspect/edit/test workflow. The historical
+    # exploration, first-mutation, and checkpoint guards remain
+    # available to isolated tests but are intentionally disabled
+    # for real harness execution.
     parser = OpenCodeEventParser(
         role=role,
         root=root,
-        repair_target_paths=(
-            repair_target_paths
+        repair_target_paths=None,
+        enable_progress_guard=(
+            enable_progress_guard
+        ),
+        enable_checkpoint_guard=(
+            enable_checkpoint_guard
         ),
     )
 
@@ -1119,7 +1108,7 @@ def run_opencode_agent(
         command=command,
         model=model,
         role=role,
-        prompt=effective_prompt,
+        prompt=prompt,
         root=root,
     )
 

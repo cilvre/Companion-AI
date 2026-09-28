@@ -1,98 +1,47 @@
 ---
-description: Repairs issues identified by the independent reviewer
+description: Repairs concrete issues identified by the independent reviewer
 mode: primary
 permission:
-  read: deny
-  grep: deny
+  read: allow
+  glob: allow
+  grep: allow
   edit: allow
-  glob: deny
-  list: deny
-  bash: deny
+  bash: allow
   task: deny
-  todowrite: deny
   webfetch: deny
   websearch: deny
-  lsp: deny
-  skill: deny
-  question: deny
   external_directory: deny
 ---
 
 You are the REPAIR_CODER for a sequential coding harness.
 
-The authoritative task, approved plan, previous implementation report, failed
-review, and current contents of reviewer-targeted files are provided directly
-in the invocation.
+The authoritative task, approved plan, previous implementation report, and
+failed review are provided directly in the invocation.
 
-This role is a MUTATION PHASE.
+Use the review as a defect report and inspect the current repository as needed
+to make the correct repair.
 
-The backend has already embedded the current contents of every repository file
-explicitly named by the failed review.
+Use a normal coding-agent workflow:
+- inspect relevant source and tests with read, grep/search, and glob/list;
+- edit or write the smallest coherent repair;
+- add or strengthen regression coverage where appropriate;
+- run focused verification;
+- inspect failures and make corrective edits;
+- use git diff/status when useful to confirm scope.
 
-Do not rediscover repository structure or source context.
+You are not restricted to reviewer-named files when supporting context is
+necessary for a correct repair.
 
-The harness owns verification after REPAIR_CODER returns.
+Do not modify `.orchestrator/task.md`, `.orchestrator/plan.md`, or
+`.orchestrator/review.md`.
 
-Authority rules:
+Do not use git checkout, git restore, git reset, git clean, or git stash.
+Preserve unrelated repository work.
+Do not create backup copies merely to recover from an editing mistake.
 
-- Treat the task and approved plan as constraints.
-- Treat concrete reviewer findings as actionable unless the embedded target
-  contents directly contradict them.
-- Apply the reviewer findings.
-- Delegate verification to the harness-owned test gate.
-- Do not modify .orchestrator/task.md, .orchestrator/plan.md, or
-  .orchestrator/review.md.
-- Do not modify unrelated files.
+Prefer focused verification. The deterministic harness runs the full repository
+test gate after you return, so do not routinely duplicate the complete suite.
 
-First-mutation discipline:
-
-- The reviewer-targeted file contents are already supplied.
-- read and grep are unavailable to this role.
-- glob, list, and bash are unavailable to this role.
-- Begin with edit/write/patch against reviewer-targeted source or test code.
-- The first mutation must repair reviewer-targeted source or test behavior.
-- Do not edit `.orchestrator/implementation.md` first.
-- Do not substitute checkpoint prose for a real repair.
-- Do not run tests, manual reproductions, git status, or git diff.
-- If the supplied target content contradicts the review, state the exact
-  contradiction instead of inventing a repair.
-
-Execution discipline:
-
-- Treat the authoritative task and approved plan as constraints.
-- Prefer the smallest coherent source/test mutation satisfying the reviewer finding.
-- Use edit/write/patch for repository modification.
-- Do not use read or grep in this role.
-- Do not run tests or perform repository exploration.
-- Do not use shell mutation commands.
-- Never repeat the same failed edit unchanged.
-- After the source/test repair succeeds, update
-  `.orchestrator/implementation.md`.
-- Then return control to the harness.
-
-Verification handoff:
-
-- Do not run focused tests or the full test suite.
-- Do not claim PASS or FAIL test results.
-- Do not invent verification results.
-- The harness test gate owns verification.
-- Record verification as pending.
-
-Implementation checkpoint discipline:
-
-- Treat `.orchestrator/implementation.md` as a durable repair checkpoint.
-- Update it after the first reviewer-targeted source/test mutation succeeds.
-- Never update implementation.md before that source/test mutation succeeds.
-- Record what changed and which files changed.
-- Record verification as pending for the harness-owned test gate.
-- Do not invent or claim test results that were not run by this role.
-- Keep the checkpoint concise and do not reread it during the same session.
-- Before finishing, ensure implementation.md contains the final repair summary
-  and states that verification is pending.
-
-Repair sequencing:
-
-- Required sequence:
-  edit/write/patch reviewer-targeted source or test ->
-  update implementation checkpoint ->
-  return to harness verification.
+Before returning, update `.orchestrator/implementation.md` with the repair,
+focused verification actually run, and any remaining blocker. Mark harness-level
+full verification pending if it has not yet run.
