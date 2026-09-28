@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+
+main() {
+    ROOT="$(
+        cd "$(
+            dirname "${BASH_SOURCE[0]}"
+        )/.." \
+        && pwd -P
+    )" || return 1
+
+    PY="$ROOT/.venv/bin/python"
+
+    V1_BIN="$HOME/.opencode/bin/opencode"
+    EXPECTED_V1_VERSION="1.18.30"
+
+    MODEL_PROVIDER="lmstudio"
+    MODEL_ID="qwen3-coder-next-q8"
+    MODEL_REF="$MODEL_PROVIDER/$MODEL_ID"
+
+    STRIX_BASE_URL="http://192.168.1.172:1234/v1"
+
+    STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/companion-ai"
+
+    V1_DB="$STATE_ROOT/opencode-v1.18.30.sqlite"
+
+    if [ ! -x "$PY" ]; then
+        echo "ERROR: Python venv missing: $PY"
+        return 1
+    fi
+
+    if [ ! -x "$V1_BIN" ]; then
+        echo "ERROR: OpenCode V1 missing: $V1_BIN"
+        return 1
+    fi
+
+    actual_version="$(
+        "$V1_BIN" \
+            --version \
+            2>/dev/null \
+        || true
+    )"
+
+    if [ "$actual_version" != "$EXPECTED_V1_VERSION" ]; then
+        echo "ERROR: OpenCode version mismatch"
+        echo "expected=$EXPECTED_V1_VERSION"
+        echo "actual=$actual_version"
+        return 1
+    fi
+
+    mkdir -p \
+        "$STATE_ROOT" \
+        || return 1
+
+    "$PY" - \
+        "$ROOT/opencode.json" \
+        "$MODEL_ID" <<'PYCONFIG'
+from pathlib import Path
+import json
+import sys
+
+
+path = Path(sys.argv[1])
+model_id = sys.argv[2]
+
+if not path.is_file():
+    raise RuntimeError(
+        f"Missing project OpenCode config: {path}"
+    )
+
+data = json.loads(
+    path.read_text(
+        encoding="utf-8"
+    )
+)
+
+providers = (
+    data.get("provider")
+    or data.get("providers")
+    or {}
+)
+
+lmstudio = providers.get(
+    "lmstudio"
+)
+
+if not isinstance(
+    lmstudio,
+    dict,
+):
+    raise RuntimeError(
+        "Project config has no lmstudio provider"
+    )
+
+models = lmstudio.get(
+    "models",
+    {}
+)
+
+if model_id not in models:
+    raise RuntimeError(
+        "Project OpenCode config does not "
+        f"define {model_id}"
+    )
+
+print(
+    f"project_model_config={model_id}:PASS"
+)
+PYCONFIG
+
+    project_config_status=$?
+
+    if [ "$project_config_status" -ne 0 ]; then
+        return "$project_config_status"
+    fi
+
+    for agent in \
+        orchestrator \
+        coder \
+        reviewer \
+        repair-coder
+    do
+        path="$ROOT/.opencode/agents/$agent.md"
+
+        if [ ! -f "$path" ]; then
+            echo "ERROR: missing project agent: $path"
+            return 1
+        fi
+    done
+
+    check_strix() {
+        "$PY" - \
+            "$STRIX_BASE_URL" \
+            "$MODEL_ID" <<'PYMODEL'
+import json
+import sys
+import urllib.request
+
+
+base_url = sys.argv[1].rstrip("/")
+expected = sys.argv[2]
+
+request = urllib.request.Request(
+    base_url + "/models",
+    headers={
+        "Authorization": (
+            "Bearer lm-studio"
+        ),
+    },
+)
+
+with urllib.request.urlopen(
+    request,
+    timeout=15,
+) as response:
+    data = json.load(response)
+
+
+ids = [
+    item.get("id")
+    for item in data.get(
+        "data",
+        [],
+    )
+    if isinstance(
+        item,
+        dict,
+    )
+]
+
+print(
+    f"required_api_model={expected}"
+)
+
+print(
+    f"required_api_model_visible="
+    f"{expected in ids}"
+)
+
+if expected not in ids:
+    raise RuntimeError(
+        f"{expected!r} is not currently "
+        "visible from Strix"
+    )
+
+print(
+    "strix_model_visibility=PASS"
+)
+PYMODEL
+    }
+
+    echo "root=$ROOT"
+    echo "python=$PY"
+    echo "opencode=$V1_BIN"
+    echo "opencode_version=$actual_version"
+    echo "model=$MODEL_REF"
+    echo "strix=$STRIX_BASE_URL"
+    echo "opencode_db=$V1_DB"
+
+    if [ "${1:-}" = "--check" ]; then
+        check_strix
+        return $?
+    fi
+
+    check_strix
+
+    strix_status=$?
+
+    if [ "$strix_status" -ne 0 ]; then
+        echo "ERROR: Strix model preflight failed"
+        return "$strix_status"
+    fi
+
+    cd "$ROOT" \
+        || return 1
+
+    env \
+        -u OPENCODE_CONFIG \
+        -u OPENCODE_CONFIG_DIR \
+        -u OPENCODE_CONFIG_CONTENT \
+        -u OPENCODE_CLI_CONFIG_CONTENT \
+        -u OPENCODE_PURE \
+        -u OPENCODE_DISABLE_PROJECT_CONFIG \
+        PWD="$ROOT" \
+        COMPANION_OPENCODE_COMMAND="$V1_BIN" \
+        COMPANION_OPENCODE_MODEL="$MODEL_REF" \
+        COMPANION_ORCHESTRATOR_MODEL="$MODEL_REF" \
+        COMPANION_CODER_MODEL="$MODEL_REF" \
+        COMPANION_REVIEWER_MODEL="$MODEL_REF" \
+        COMPANION_REPAIR_CODER_MODEL="$MODEL_REF" \
+        OPENCODE_DB="$V1_DB" \
+        OPENCODE_AUTO_SHARE=false \
+        OPENCODE_DISABLE_AUTOUPDATE=1 \
+        OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 \
+        OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
+        OPENCODE_DISABLE_DEFAULT_PLUGINS=1 \
+        LM_STUDIO_API_KEY="${LM_STUDIO_API_KEY:-lm-studio}" \
+        "$PY" \
+            -m harness.cli \
+            "$@"
+}
+
+
+main "$@"
