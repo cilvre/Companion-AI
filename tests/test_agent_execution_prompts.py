@@ -47,9 +47,11 @@ def test_opencode_coder_agent_exposes_normal_tools():
         "glob: allow",
         "grep: allow",
         "edit: allow",
-        "bash: allow",
     ):
         assert rule in text
+
+    assert "  bash:\n" in text
+    assert '    "*": allow\n' in text
 
 
 def test_opencode_repair_agent_exposes_normal_tools():
@@ -65,9 +67,11 @@ def test_opencode_repair_agent_exposes_normal_tools():
         "glob: allow",
         "grep: allow",
         "edit: allow",
-        "bash: allow",
     ):
         assert rule in text
+
+    assert "  bash:\n" in text
+    assert '    "*": allow\n' in text
 
 
 def test_legacy_mutation_phase_rules_are_absent_from_prompts():

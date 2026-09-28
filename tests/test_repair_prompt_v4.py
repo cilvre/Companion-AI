@@ -76,6 +76,8 @@ def test_repair_agent_permissions_allow_inspection_and_verification():
         "glob: allow",
         "grep: allow",
         "edit: allow",
-        "bash: allow",
     ):
         assert permission in text
+
+    assert "  bash:\n" in text
+    assert '    "*": allow\n' in text

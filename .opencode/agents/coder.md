@@ -6,7 +6,14 @@ permission:
   glob: allow
   grep: allow
   edit: allow
-  bash: allow
+  bash:
+    "*": allow
+    "*git checkout *": deny
+    "*git restore *": deny
+    "*git reset *": deny
+    "*git clean *": deny
+    "*git stash *": deny
+    "*git switch *": deny
   task: deny
   webfetch: deny
   websearch: deny
