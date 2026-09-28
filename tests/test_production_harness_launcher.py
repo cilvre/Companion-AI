@@ -183,3 +183,64 @@ def test_launcher_check_mode_does_not_invoke_harness():
     )
 
     assert check_position < harness_position
+
+
+def test_production_launcher_does_not_depend_on_project_opencode_json():
+    text = launcher_text()
+
+    assert '$ROOT/opencode.json' not in text
+
+    assert (
+        'PROD_OPENCODE_CONFIG='
+        '"$RUNTIME_ROOT/opencode-production.json"'
+        in text
+    )
+
+    assert (
+        'OPENCODE_CONFIG_CONTENT='
+        '"$PROD_OPENCODE_CONFIG_CONTENT"'
+        in text
+    )
+
+
+def test_production_launcher_embeds_strix_qwen_provider_config():
+    text = launcher_text()
+
+    assert (
+        '"Qwen3 Coder Next 80B Q8"'
+        in text
+    )
+
+    assert (
+        '"@ai-sdk/openai-compatible"'
+        in text
+    )
+
+    assert (
+        '"context": 32768'
+        in text
+    )
+
+    assert (
+        '"output": 8192'
+        in text
+    )
+
+    assert (
+        '"share": "disabled"'
+        in text
+    )
+
+
+def test_production_launcher_keeps_project_agent_loading_enabled():
+    text = launcher_text()
+
+    assert (
+        "-u OPENCODE_DISABLE_PROJECT_CONFIG"
+        in text
+    )
+
+    assert (
+        "OPENCODE_DISABLE_PROJECT_CONFIG="
+        not in text
+    )

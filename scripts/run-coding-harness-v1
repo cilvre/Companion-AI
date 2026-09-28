@@ -27,6 +27,7 @@ main() {
     PROD_XDG_STATE_HOME="$RUNTIME_ROOT/xdg-state"
 
     V1_DB="$RUNTIME_ROOT/opencode.sqlite"
+    PROD_OPENCODE_CONFIG="$RUNTIME_ROOT/opencode-production.json"
 
     if [ ! -x "$PY" ]; then
         echo "ERROR: Python venv missing: $PY"
@@ -61,66 +62,86 @@ main() {
         || return 1
 
     "$PY" - \
-        "$ROOT/opencode.json" \
-        "$MODEL_ID" <<'PYCONFIG'
+        "$PROD_OPENCODE_CONFIG" \
+        "$STRIX_BASE_URL" \
+        "$MODEL_ID" \
+        "$MODEL_REF" <<'PYCONFIG'
 from pathlib import Path
 import json
 import sys
 
 
 path = Path(sys.argv[1])
-model_id = sys.argv[2]
+base_url = sys.argv[2]
+model_id = sys.argv[3]
+model_ref = sys.argv[4]
 
-if not path.is_file():
-    raise RuntimeError(
-        f"Missing project OpenCode config: {path}"
-    )
 
-data = json.loads(
-    path.read_text(
-        encoding="utf-8"
+data = {
+    "$schema": (
+        "https://opencode.ai/config.json"
+    ),
+    "model": model_ref,
+    "provider": {
+        "lmstudio": {
+            "name": "LM Studio Strix",
+            "npm": (
+                "@ai-sdk/openai-compatible"
+            ),
+            "options": {
+                "apiKey": "lm-studio",
+                "baseURL": base_url,
+                "chunkTimeout": False,
+            },
+            "models": {
+                model_id: {
+                    "name": (
+                        "Qwen3 Coder Next 80B Q8"
+                    ),
+                    "limit": {
+                        "context": 32768,
+                        "output": 8192,
+                    },
+                },
+            },
+        },
+    },
+    "share": "disabled",
+}
+
+
+path.write_text(
+    json.dumps(
+        data,
+        indent=2,
     )
+    + "\n",
+    encoding="utf-8",
 )
 
-providers = (
-    data.get("provider")
-    or data.get("providers")
-    or {}
-)
-
-lmstudio = providers.get(
-    "lmstudio"
-)
-
-if not isinstance(
-    lmstudio,
-    dict,
-):
-    raise RuntimeError(
-        "Project config has no lmstudio provider"
-    )
-
-models = lmstudio.get(
-    "models",
-    {}
-)
-
-if model_id not in models:
-    raise RuntimeError(
-        "Project OpenCode config does not "
-        f"define {model_id}"
-    )
 
 print(
-    f"project_model_config={model_id}:PASS"
+    f"production_opencode_config={path}"
+)
+
+print(
+    f"production_model={model_ref}"
+)
+
+print(
+    f"production_base_url={base_url}"
 )
 PYCONFIG
 
-    project_config_status=$?
+    production_config_status=$?
 
-    if [ "$project_config_status" -ne 0 ]; then
-        return "$project_config_status"
+    if [ "$production_config_status" -ne 0 ]; then
+        return "$production_config_status"
     fi
+
+    PROD_OPENCODE_CONFIG_CONTENT="$(
+        cat "$PROD_OPENCODE_CONFIG"
+    )" || return 1
 
     for agent in \
         orchestrator \
@@ -209,6 +230,7 @@ PYMODEL
     echo "xdg_cache_home=$PROD_XDG_CACHE_HOME"
     echo "xdg_state_home=$PROD_XDG_STATE_HOME"
     echo "opencode_db=$V1_DB"
+    echo "production_opencode_config=$PROD_OPENCODE_CONFIG"
 
     if [ "${1:-}" = "--check" ]; then
         check_strix
@@ -246,6 +268,7 @@ PYMODEL
         COMPANION_REVIEWER_MODEL="$MODEL_REF" \
         COMPANION_REPAIR_CODER_MODEL="$MODEL_REF" \
         OPENCODE_DB="$V1_DB" \
+        OPENCODE_CONFIG_CONTENT="$PROD_OPENCODE_CONFIG_CONTENT" \
         OPENCODE_AUTO_SHARE=false \
         OPENCODE_DISABLE_AUTOUPDATE=1 \
         OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 \
