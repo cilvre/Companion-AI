@@ -810,17 +810,23 @@ class Harness:
                     "Test gate failed before review"
                 )
 
-            protected = [
+            reviewer_protected = [
                 self.config.task_path,
                 self.config.plan_path,
                 self.config.implementation_path,
+            ]
+
+            repair_protected = [
+                self.config.task_path,
+                self.config.plan_path,
+                self.config.review_path,
             ]
 
             while True:
                 self.run_role(
                     "REVIEWER",
                     REVIEWER_PROMPT,
-                    protected,
+                    reviewer_protected,
                     )
 
                 verdict = self.parse_verdict()
@@ -848,7 +854,7 @@ class Harness:
                 self.run_role(
                     "REPAIR_CODER",
                     self._build_repair_prompt(),
-                    protected,
+                    repair_protected,
                     )
 
                 require_nonempty(
