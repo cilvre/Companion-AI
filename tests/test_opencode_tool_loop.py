@@ -4,6 +4,7 @@ import pytest
 
 from harness.backends.opencode import (
     EMPTY_TOOL_CALL_LOOP_LIMIT,
+    REPEATED_MUTATION_LOOP_LIMIT,
     OpenCodeEventParser,
     OpenCodeToolLoop,
 )
@@ -127,3 +128,154 @@ def test_normal_stop_is_unaffected():
 
     for _ in range(EMPTY_TOOL_CALL_LOOP_LIMIT - 1):
         step(parser)
+
+def mutation(
+    parser,
+    root,
+    content,
+    call_id,
+    path="app/example.py",
+):
+    target = root / path
+
+    target.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    target.write_text(
+        content,
+        encoding="utf-8",
+    )
+
+    return parser.parse(
+        event(
+            "tool_use",
+            {
+                "tool": "write",
+                "callID": call_id,
+                "state": {
+                    "status": "completed",
+                    "input": {
+                        "filePath": str(target),
+                        "content": content,
+                    },
+                },
+            },
+        )
+    )
+
+
+def test_repeated_identical_completed_mutations_abort(
+    tmp_path,
+):
+    parser = OpenCodeEventParser(
+        role="ORCHESTRATOR",
+        root=tmp_path,
+    )
+
+    for index in range(
+        REPEATED_MUTATION_LOOP_LIMIT - 1
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "same plan\n",
+            f"write-{index}",
+            ".orchestrator/plan.md",
+        )
+
+    with pytest.raises(
+        OpenCodeToolLoop,
+        match=(
+            "consecutive completed mutations "
+            "produced identical file content"
+        ),
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "same plan\n",
+            "write-loop-limit",
+            ".orchestrator/plan.md",
+        )
+
+
+def test_changed_mutation_content_resets_streak(
+    tmp_path,
+):
+    parser = OpenCodeEventParser(
+        role="ORCHESTRATOR",
+        root=tmp_path,
+    )
+
+    for index in range(
+        REPEATED_MUTATION_LOOP_LIMIT - 1
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "first plan\n",
+            f"first-{index}",
+            ".orchestrator/plan.md",
+        )
+
+    mutation(
+        parser,
+        tmp_path,
+        "second plan\n",
+        "changed-content",
+        ".orchestrator/plan.md",
+    )
+
+    for index in range(
+        REPEATED_MUTATION_LOOP_LIMIT - 2
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "second plan\n",
+            f"second-{index}",
+            ".orchestrator/plan.md",
+        )
+
+
+def test_different_mutation_target_resets_streak(
+    tmp_path,
+):
+    parser = OpenCodeEventParser(
+        role="CODER",
+        root=tmp_path,
+        enable_progress_guard=False,
+        enable_checkpoint_guard=False,
+    )
+
+    for index in range(
+        REPEATED_MUTATION_LOOP_LIMIT - 1
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "alpha\n",
+            f"alpha-{index}",
+            "app/alpha.py",
+        )
+
+    mutation(
+        parser,
+        tmp_path,
+        "beta\n",
+        "beta-0",
+        "app/beta.py",
+    )
+
+    for index in range(
+        REPEATED_MUTATION_LOOP_LIMIT - 2
+    ):
+        mutation(
+            parser,
+            tmp_path,
+            "alpha\n",
+            f"alpha-after-{index}",
+            "app/alpha.py",
+        )

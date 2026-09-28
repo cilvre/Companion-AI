@@ -766,10 +766,11 @@ class ImplementationCheckpointGuard:
 
 
 EMPTY_TOOL_CALL_LOOP_LIMIT = 8
+REPEATED_MUTATION_LOOP_LIMIT = 4
 
 
 class OpenCodeToolLoop(RuntimeError):
-    """Raised when OpenCode repeatedly requests tools without invoking one."""
+    """Raised when OpenCode enters a deterministic non-progressing tool loop."""
 
 
 class OpenCodeEventParser:
@@ -795,6 +796,15 @@ class OpenCodeEventParser:
         self._completed_calls: set[str] = set()
         self._step_saw_tool_use = False
         self._empty_tool_call_streak = 0
+
+        self._root = (
+            root.resolve()
+            if root is not None
+            else None
+        )
+        self._last_mutation_path: str | None = None
+        self._last_mutation_digest: str | None = None
+        self._repeated_mutation_streak = 0
 
         self._progress_guard = (
             CoderProgressGuard(
@@ -836,6 +846,108 @@ class OpenCodeEventParser:
     @property
     def final_text(self) -> str:
         return "".join(self.final_text_parts)
+
+    @staticmethod
+    def _digest_file(
+        path: Path,
+    ) -> str | None:
+        try:
+            return hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+        except OSError:
+            return None
+
+    def _reset_repeated_mutation_streak(
+        self,
+    ) -> None:
+        self._last_mutation_path = None
+        self._last_mutation_digest = None
+        self._repeated_mutation_streak = 0
+
+    def _observe_completed_mutation(
+        self,
+        tool: str,
+        state: dict,
+    ) -> None:
+        if (
+            tool
+            not in {
+                "edit",
+                "write",
+                "patch",
+            }
+            or self._root is None
+        ):
+            return
+
+        inputs = state.get("input") or {}
+
+        if not isinstance(inputs, dict):
+            self._reset_repeated_mutation_streak()
+            return
+
+        raw_path = (
+            inputs.get("filePath")
+            or inputs.get("filepath")
+            or inputs.get("path")
+        )
+
+        if not raw_path:
+            self._reset_repeated_mutation_streak()
+            return
+
+        target = Path(
+            str(raw_path)
+        )
+
+        if not target.is_absolute():
+            target = (
+                self._root
+                / target
+            )
+
+        target = target.resolve()
+
+        digest = self._digest_file(
+            target
+        )
+
+        if digest is None:
+            self._reset_repeated_mutation_streak()
+            return
+
+        try:
+            display_path = (
+                target
+                .relative_to(self._root)
+                .as_posix()
+            )
+        except ValueError:
+            display_path = str(target)
+
+        if (
+            display_path
+            == self._last_mutation_path
+            and digest
+            == self._last_mutation_digest
+        ):
+            self._repeated_mutation_streak += 1
+        else:
+            self._last_mutation_path = display_path
+            self._last_mutation_digest = digest
+            self._repeated_mutation_streak = 1
+
+        if (
+            self._repeated_mutation_streak
+            >= REPEATED_MUTATION_LOOP_LIMIT
+        ):
+            raise OpenCodeToolLoop(
+                f"{self._repeated_mutation_streak} "
+                "consecutive completed mutations "
+                "produced identical file content: "
+                f"{display_path}"
+            )
 
     @staticmethod
     def _short(value: object, limit: int = 240) -> str:
@@ -963,6 +1075,11 @@ class OpenCodeEventParser:
                         self._completed_calls.add(
                             completed_id
                         )
+
+                    self._observe_completed_mutation(
+                        tool,
+                        state,
+                    )
 
                     warning = None
                     if self._checkpoint_guard:
