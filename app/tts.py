@@ -1,4 +1,6 @@
 import os
+import re
+
 import requests
 
 from app.config import (
@@ -6,6 +8,50 @@ from app.config import (
     TTS_URL,
     VOICE,
 )
+
+
+def _alltalk_output_file_name(
+    companion_id,
+):
+    """
+    Build an AllTalk-safe output stem.
+
+    Companion IDs may contain characters such as hyphens that
+    are valid for Companion AI but rejected by AllTalk's
+    output_file_name field.
+    """
+    safe_id = re.sub(
+        r"[^A-Za-z0-9_]+",
+        "_",
+        companion_id,
+    ).strip("_")
+
+    if not safe_id:
+        safe_id = "companion"
+
+    return f"{safe_id}_conversation"
+
+
+def _raise_for_tts_error(
+    response,
+):
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        detail = response.text.strip()
+
+        message = (
+            f"AllTalk TTS request failed: {exc}"
+        )
+
+        if detail:
+            message += (
+                f" Response: {detail[:1000]}"
+            )
+
+        raise RuntimeError(
+            message
+        ) from exc
 
 
 def generate_voice(text):
@@ -19,12 +65,18 @@ def generate_voice(text):
             "text_filtering": "standard",
             "character_voice_gen": VOICE,
             "language": "en",
-            "output_file_name": f"{COMPANION_ID}_conversation",
+            "output_file_name": (
+                _alltalk_output_file_name(
+                    COMPANION_ID
+                )
+            ),
         },
         timeout=180,
     )
 
-    response.raise_for_status()
+    _raise_for_tts_error(
+        response
+    )
 
     result = response.json()
 
