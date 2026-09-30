@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 import time
@@ -395,10 +396,11 @@ class TestHarnessAgentExecution(unittest.TestCase):
 
             result = run_agent(
                 root=root,
-                command=(
-                    "python -c "
-                    "'import time; time.sleep(2)'"
-                ),
+                command=[
+                    sys.executable,
+                    "-c",
+                    "import time; time.sleep(2)",
+                ],
                 stage_timeout_seconds=5,
                 stall_timeout_seconds=1,
                 poll_seconds=0.1,
@@ -418,10 +420,11 @@ class TestHarnessAgentExecution(unittest.TestCase):
 
             result = run_agent(
                 root=root,
-                command=(
-                    "python -c "
-                    "'print(\"hello\", flush=True)'"
-                ),
+                command=[
+                    sys.executable,
+                    "-c",
+                    'print("hello", flush=True)',
+                ],
                 stage_timeout_seconds=5,
                 stall_timeout_seconds=1,
                 poll_seconds=0.1,
@@ -513,15 +516,23 @@ class TestHarnessAgentExecution(unittest.TestCase):
             root = Path(directory)
             marker = root / "child_survived_interrupt"
 
-            command = (
-                "python -c "
-                "'import subprocess,time; "
-                f"subprocess.Popen([\"python\",\"-c\","
-                f"\"import time; time.sleep(2); "
-                f"open(r\\\"{marker}\\\", \\\"w\\\").close()\"]); "
-                "print(\"ready\", flush=True); "
-                "time.sleep(30)'"
+            child_code = (
+                "import time; time.sleep(2); "
+                f"open({str(marker)!r}, 'w').close()"
             )
+
+            command = [
+                sys.executable,
+                "-c",
+                (
+                    "import subprocess,sys,time; "
+                    "subprocess.Popen("
+                    "[sys.executable, '-c', "
+                    f"{child_code!r}]); "
+                    "print('ready', flush=True); "
+                    "time.sleep(30)"
+                ),
+            ]
 
             def interrupt(_line):
                 raise KeyboardInterrupt
@@ -548,14 +559,22 @@ class TestHarnessAgentExecution(unittest.TestCase):
             root = Path(directory)
             marker = root / "child_survived"
 
-            command = (
-                "python -c "
-                "'import subprocess,time; "
-                f"subprocess.Popen([\"python\",\"-c\","
-                f"\"import time; time.sleep(2); "
-                f"open(r\\\"{marker}\\\", \\\"w\\\").close()\"]); "
-                "time.sleep(30)'"
+            child_code = (
+                "import time; time.sleep(2); "
+                f"open({str(marker)!r}, 'w').close()"
             )
+
+            command = [
+                sys.executable,
+                "-c",
+                (
+                    "import subprocess,sys,time; "
+                    "subprocess.Popen("
+                    "[sys.executable, '-c', "
+                    f"{child_code!r}]); "
+                    "time.sleep(30)"
+                ),
+            ]
 
             result = run_agent(
                 root=root,
