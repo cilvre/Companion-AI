@@ -14,6 +14,9 @@ from app.runtime_storage import (
 
 DEFAULT_VISIBLE_MESSAGE_LIMIT = 50
 
+class RuntimeConversationError(RuntimeError):
+    """Durable conversation state cannot be transitioned safely."""
+
 
 def _new_id():
     return str(
@@ -279,7 +282,11 @@ class RuntimeConversationStore:
                 """
                 SELECT exchange_id
                 FROM conversation_exchanges
-                WHERE state = 'complete'
+                WHERE state IN (
+                    'complete',
+                    'failed',
+                    'interrupted'
+                )
                 ORDER BY sequence ASC
                 LIMIT 1
                 """
@@ -292,12 +299,586 @@ class RuntimeConversationStore:
                 """
                 DELETE FROM conversation_exchanges
                 WHERE exchange_id = ?
-                  AND state = 'complete'
+                  AND state IN (
+                      'complete',
+                      'failed',
+                      'interrupted'
+                  )
                 """,
                 (
                     oldest[0],
                 ),
             )
+
+    def _load_exchange_row(
+        self,
+        conn,
+        exchange_id,
+    ):
+        return conn.execute(
+            """
+            SELECT
+                exchange_id,
+                source,
+                kind,
+                state,
+                created_at,
+                completed_at,
+                updated_at
+            FROM conversation_exchanges
+            WHERE exchange_id = ?
+            """,
+            (
+                exchange_id,
+            ),
+        ).fetchone()
+
+    def _load_message_rows(
+        self,
+        conn,
+        exchange_id,
+    ):
+        return conn.execute(
+            """
+            SELECT
+                message_id,
+                exchange_id,
+                role,
+                text,
+                ordinal,
+                created_at
+            FROM conversation_messages
+            WHERE exchange_id = ?
+            ORDER BY ordinal ASC
+            """,
+            (
+                exchange_id,
+            ),
+        ).fetchall()
+
+    def _record_from_rows(
+        self,
+        exchange_row,
+        message_rows,
+    ):
+        messages = tuple(
+            ConversationMessageRecord(
+                message_id=row[0],
+                exchange_id=row[1],
+                role=row[2],
+                text=row[3],
+                ordinal=row[4],
+                created_at=_datetime_from_text(
+                    row[5],
+                    label="message created_at",
+                ),
+            )
+            for row in message_rows
+        )
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_row[0],
+            source=exchange_row[1],
+            kind=exchange_row[2],
+            state=exchange_row[3],
+            created_at=_datetime_from_text(
+                exchange_row[4],
+                label="exchange created_at",
+            ),
+            completed_at=(
+                None
+                if exchange_row[5] is None
+                else _datetime_from_text(
+                    exchange_row[5],
+                    label="exchange completed_at",
+                )
+            ),
+            updated_at=_datetime_from_text(
+                exchange_row[6],
+                label="exchange updated_at",
+            ),
+            messages=messages,
+        )
+
+    def load_exchange(
+        self,
+        exchange_id,
+    ):
+        exchange_id = _clean_nonempty_text(
+            exchange_id,
+            label="exchange_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            exchange_row = self._load_exchange_row(
+                conn,
+                exchange_id,
+            )
+
+            if exchange_row is None:
+                return None
+
+            message_rows = self._load_message_rows(
+                conn,
+                exchange_id,
+            )
+
+        finally:
+            conn.close()
+
+        return self._record_from_rows(
+            exchange_row,
+            message_rows,
+        )
+
+    def begin_exchange(
+        self,
+        user_text,
+        *,
+        source="text",
+        kind="conversation",
+        created_at=None,
+    ):
+        user_text = _validate_message_text(
+            user_text,
+            label="user_text",
+        )
+
+        source = _clean_nonempty_text(
+            source,
+            label="source",
+        )
+
+        kind = _clean_nonempty_text(
+            kind,
+            label="kind",
+        )
+
+        if created_at is None:
+            created_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            created_at = _clean_datetime(
+                created_at,
+                label="created_at",
+            )
+
+        timestamp = _datetime_to_text(
+            created_at
+        )
+
+        exchange_id = _new_id()
+        message_id = _new_id()
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            active = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                ORDER BY sequence ASC
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if active is not None:
+                raise RuntimeConversationError(
+                    "An exchange is already in progress."
+                )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_exchanges
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, NULL, ?)
+                """,
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    "in_progress",
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_messages
+                (
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    message_id,
+                    exchange_id,
+                    "user",
+                    user_text,
+                    0,
+                    timestamp,
+                ),
+            )
+
+            self._prune_completed_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_id,
+            source=source,
+            kind=kind,
+            state="in_progress",
+            created_at=created_at,
+            completed_at=None,
+            updated_at=created_at,
+            messages=(
+                ConversationMessageRecord(
+                    message_id=message_id,
+                    exchange_id=exchange_id,
+                    role="user",
+                    text=user_text,
+                    ordinal=0,
+                    created_at=created_at,
+                ),
+            ),
+        )
+
+    def complete_exchange(
+        self,
+        exchange_id,
+        companion_text,
+        *,
+        completed_at=None,
+    ):
+        exchange_id = _clean_nonempty_text(
+            exchange_id,
+            label="exchange_id",
+        )
+
+        companion_text = _validate_message_text(
+            companion_text,
+            label="companion_text",
+        )
+
+        if completed_at is None:
+            completed_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            completed_at = _clean_datetime(
+                completed_at,
+                label="completed_at",
+            )
+
+        timestamp = _datetime_to_text(
+            completed_at
+        )
+
+        companion_message_id = _new_id()
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            exchange_row = self._load_exchange_row(
+                conn,
+                exchange_id,
+            )
+
+            if exchange_row is None:
+                raise RuntimeConversationError(
+                    "Exchange does not exist."
+                )
+
+            if exchange_row[3] != "in_progress":
+                raise RuntimeConversationError(
+                    "Exchange is not in progress."
+                )
+
+            created_at = _datetime_from_text(
+                exchange_row[4],
+                label="exchange created_at",
+            )
+
+            if completed_at < created_at:
+                raise ValueError(
+                    "completed_at cannot precede "
+                    "exchange creation"
+                )
+
+            message_rows = self._load_message_rows(
+                conn,
+                exchange_id,
+            )
+
+            if (
+                len(message_rows) != 1
+                or message_rows[0][2] != "user"
+                or message_rows[0][4] != 0
+            ):
+                raise RuntimeConversationError(
+                    "In-progress exchange does not "
+                    "contain exactly one ordinal-0 "
+                    "user message."
+                )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_messages
+                (
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    companion_message_id,
+                    exchange_id,
+                    "companion",
+                    companion_text,
+                    1,
+                    timestamp,
+                ),
+            )
+
+            updated = conn.execute(
+                """
+                UPDATE conversation_exchanges
+                SET
+                    state = 'complete',
+                    completed_at = ?,
+                    updated_at = ?
+                WHERE exchange_id = ?
+                  AND state = 'in_progress'
+                """,
+                (
+                    timestamp,
+                    timestamp,
+                    exchange_id,
+                ),
+            )
+
+            if updated.rowcount != 1:
+                raise RuntimeConversationError(
+                    "Exchange completion transition failed."
+                )
+
+            self._prune_completed_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        record = self.load_exchange(
+            exchange_id
+        )
+
+        if record is None:
+            raise RuntimeConversationError(
+                "Completed exchange was not retained."
+            )
+
+        return record
+
+    def _finish_without_companion(
+        self,
+        exchange_id,
+        *,
+        state,
+        updated_at=None,
+    ):
+        if state not in {
+            "failed",
+            "interrupted",
+        }:
+            raise ValueError(
+                "terminal state must be failed "
+                "or interrupted"
+            )
+
+        exchange_id = _clean_nonempty_text(
+            exchange_id,
+            label="exchange_id",
+        )
+
+        if updated_at is None:
+            updated_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            updated_at = _clean_datetime(
+                updated_at,
+                label="updated_at",
+            )
+
+        timestamp = _datetime_to_text(
+            updated_at
+        )
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            exchange_row = self._load_exchange_row(
+                conn,
+                exchange_id,
+            )
+
+            if exchange_row is None:
+                raise RuntimeConversationError(
+                    "Exchange does not exist."
+                )
+
+            if exchange_row[3] != "in_progress":
+                raise RuntimeConversationError(
+                    "Exchange is not in progress."
+                )
+
+            created_at = _datetime_from_text(
+                exchange_row[4],
+                label="exchange created_at",
+            )
+
+            if updated_at < created_at:
+                raise ValueError(
+                    "updated_at cannot precede "
+                    "exchange creation"
+                )
+
+            message_rows = self._load_message_rows(
+                conn,
+                exchange_id,
+            )
+
+            if (
+                len(message_rows) != 1
+                or message_rows[0][2] != "user"
+                or message_rows[0][4] != 0
+            ):
+                raise RuntimeConversationError(
+                    "In-progress exchange does not "
+                    "contain exactly one ordinal-0 "
+                    "user message."
+                )
+
+            updated = conn.execute(
+                """
+                UPDATE conversation_exchanges
+                SET
+                    state = ?,
+                    completed_at = NULL,
+                    updated_at = ?
+                WHERE exchange_id = ?
+                  AND state = 'in_progress'
+                """,
+                (
+                    state,
+                    timestamp,
+                    exchange_id,
+                ),
+            )
+
+            if updated.rowcount != 1:
+                raise RuntimeConversationError(
+                    "Exchange terminal transition failed."
+                )
+
+            self._prune_completed_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        record = self.load_exchange(
+            exchange_id
+        )
+
+        if record is None:
+            raise RuntimeConversationError(
+                "Finalized exchange was not retained."
+            )
+
+        return record
+
+    def fail_exchange(
+        self,
+        exchange_id,
+        *,
+        failed_at=None,
+    ):
+        return self._finish_without_companion(
+            exchange_id,
+            state="failed",
+            updated_at=failed_at,
+        )
+
+    def interrupt_exchange(
+        self,
+        exchange_id,
+        *,
+        interrupted_at=None,
+    ):
+        return self._finish_without_companion(
+            exchange_id,
+            state="interrupted",
+            updated_at=interrupted_at,
+        )
 
     def save_completed_exchange(
         self,
@@ -389,6 +970,22 @@ class RuntimeConversationStore:
             conn.execute(
                 "BEGIN IMMEDIATE"
             )
+
+            active = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                ORDER BY sequence ASC
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if active is not None:
+                raise RuntimeConversationError(
+                    "Cannot save a completed exchange "
+                    "while an exchange is in progress."
+                )
 
             conn.execute(
                 """

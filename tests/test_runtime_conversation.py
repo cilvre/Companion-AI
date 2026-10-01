@@ -606,3 +606,543 @@ def test_completed_normal_conversation_requires_companion_message(
         )
 
     assert store.load_exchanges() == ()
+
+
+def test_begin_exchange_persists_user_before_response(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    begun = store.begin_exchange(
+        "Hello?",
+        created_at=created_at,
+    )
+
+    assert begun.state == "in_progress"
+    assert begun.completed_at is None
+    assert len(begun.messages) == 1
+    assert begun.messages[0].role == "user"
+    assert begun.messages[0].text == "Hello?"
+
+    restored = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert restored == begun
+
+
+def test_only_one_exchange_may_be_in_progress(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    first = store.begin_exchange(
+        "First"
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="already in progress",
+    ):
+        store.begin_exchange(
+            "Second"
+        )
+
+    assert [
+        exchange.exchange_id
+        for exchange in store.load_exchanges()
+    ] == [
+        first.exchange_id,
+    ]
+
+
+def test_complete_exchange_appends_companion_message(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    completed_at = (
+        created_at
+        + timedelta(
+            seconds=4,
+        )
+    )
+
+    begun = store.begin_exchange(
+        "Hello",
+        created_at=created_at,
+    )
+
+    completed = store.complete_exchange(
+        begun.exchange_id,
+        "Hi.",
+        completed_at=completed_at,
+    )
+
+    assert completed.state == "complete"
+    assert completed.created_at == created_at
+    assert completed.completed_at == completed_at
+    assert completed.updated_at == completed_at
+
+    assert [
+        (
+            message.role,
+            message.text,
+            message.ordinal,
+        )
+        for message in completed.messages
+    ] == [
+        (
+            "user",
+            "Hello",
+            0,
+        ),
+        (
+            "companion",
+            "Hi.",
+            1,
+        ),
+    ]
+
+    assert (
+        completed.messages[0].created_at
+        == created_at
+    )
+
+    assert (
+        completed.messages[1].created_at
+        == completed_at
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "method_name",
+        "expected_state",
+    ),
+    [
+        (
+            "fail_exchange",
+            "failed",
+        ),
+        (
+            "interrupt_exchange",
+            "interrupted",
+        ),
+    ],
+)
+def test_terminal_user_only_exchange_is_retained(
+    tmp_path,
+    method_name,
+    expected_state,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Keep this visible."
+    )
+
+    method = getattr(
+        store,
+        method_name,
+    )
+
+    finalized = method(
+        begun.exchange_id
+    )
+
+    assert finalized.state == expected_state
+    assert finalized.completed_at is None
+
+    assert [
+        (
+            message.role,
+            message.text,
+        )
+        for message in finalized.messages
+    ] == [
+        (
+            "user",
+            "Keep this visible.",
+        ),
+    ]
+
+
+def test_terminal_user_only_exchange_is_not_temporal_contact(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    successful_at = datetime(
+        2026,
+        9,
+        30,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    store.save_completed_exchange(
+        "Earlier",
+        "Successful reply",
+        completed_at=successful_at,
+    )
+
+    later = store.begin_exchange(
+        "This one fails",
+        created_at=(
+            successful_at
+            + timedelta(
+                hours=4,
+            )
+        ),
+    )
+
+    store.fail_exchange(
+        later.exchange_id,
+        failed_at=(
+            successful_at
+            + timedelta(
+                hours=4,
+                seconds=5,
+            )
+        ),
+    )
+
+    assert (
+        store.latest_completed_conversation_at()
+        == successful_at
+    )
+
+
+def test_terminal_exchanges_are_pruned_as_whole_units(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db",
+        visible_message_limit=3,
+    )
+
+    first = store.begin_exchange(
+        "Failed first"
+    )
+
+    store.fail_exchange(
+        first.exchange_id
+    )
+
+    second = store.save_completed_exchange(
+        "Second",
+        "B",
+    )
+
+    assert len(
+        store.load_visible_messages()
+    ) == 3
+
+    third = store.begin_exchange(
+        "Third"
+    )
+
+    exchanges = store.load_exchanges()
+
+    assert first.exchange_id not in {
+        exchange.exchange_id
+        for exchange in exchanges
+    }
+
+    assert [
+        message.text
+        for message in (
+            store.load_visible_messages()
+        )
+    ] == [
+        "Second",
+        "B",
+        "Third",
+    ]
+
+    assert (
+        store.load_exchange(
+            third.exchange_id
+        ).state
+        == "in_progress"
+    )
+
+
+def test_in_progress_exchange_is_never_pruned(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db",
+        visible_message_limit=2,
+    )
+
+    completed = store.save_completed_exchange(
+        "Old",
+        "Reply",
+    )
+
+    active = store.begin_exchange(
+        "Current"
+    )
+
+    exchanges = store.load_exchanges()
+
+    assert completed.exchange_id not in {
+        exchange.exchange_id
+        for exchange in exchanges
+    }
+
+    assert [
+        exchange.exchange_id
+        for exchange in exchanges
+    ] == [
+        active.exchange_id,
+    ]
+
+    assert active.state == "in_progress"
+
+
+def test_complete_exchange_cannot_run_twice(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Hello"
+    )
+
+    store.complete_exchange(
+        begun.exchange_id,
+        "Hi",
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="not in progress",
+    ):
+        store.complete_exchange(
+            begun.exchange_id,
+            "Second reply",
+        )
+
+    loaded = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert [
+        message.text
+        for message in loaded.messages
+    ] == [
+        "Hello",
+        "Hi",
+    ]
+
+
+def test_terminal_transition_cannot_follow_completion(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Hello"
+    )
+
+    store.complete_exchange(
+        begun.exchange_id,
+        "Hi",
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="not in progress",
+    ):
+        store.interrupt_exchange(
+            begun.exchange_id
+        )
+
+
+def test_completion_before_creation_is_rejected_without_mutation(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    begun = store.begin_exchange(
+        "Hello",
+        created_at=created_at,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot precede",
+    ):
+        store.complete_exchange(
+            begun.exchange_id,
+            "Hi",
+            completed_at=(
+                created_at
+                - timedelta(
+                    seconds=1,
+                )
+            ),
+        )
+
+    restored = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert restored.state == "in_progress"
+    assert restored.completed_at is None
+    assert len(restored.messages) == 1
+
+
+def test_terminal_time_before_creation_is_rejected_without_mutation(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    begun = store.begin_exchange(
+        "Hello",
+        created_at=created_at,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot precede",
+    ):
+        store.fail_exchange(
+            begun.exchange_id,
+            failed_at=(
+                created_at
+                - timedelta(
+                    seconds=1,
+                )
+            ),
+        )
+
+    assert (
+        store.load_exchange(
+            begun.exchange_id
+        ).state
+        == "in_progress"
+    )
+
+
+def test_unknown_exchange_transition_fails_closed(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="does not exist",
+    ):
+        store.complete_exchange(
+            "missing-exchange",
+            "Hi",
+        )
+
+
+def test_direct_completed_save_rejects_active_exchange(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db",
+        visible_message_limit=2,
+    )
+
+    active = store.begin_exchange(
+        "Current user message"
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="while an exchange is in progress",
+    ):
+        store.save_completed_exchange(
+            "Another user message",
+            "Another reply",
+        )
+
+    exchanges = store.load_exchanges()
+
+    assert [
+        exchange.exchange_id
+        for exchange in exchanges
+    ] == [
+        active.exchange_id,
+    ]
+
+    restored = exchanges[0]
+
+    assert restored.state == "in_progress"
+
+    assert [
+        (
+            message.role,
+            message.text,
+        )
+        for message in restored.messages
+    ] == [
+        (
+            "user",
+            "Current user message",
+        ),
+    ]
