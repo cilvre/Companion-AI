@@ -578,8 +578,9 @@ class RuntimeConversationStore:
     def complete_exchange(
         self,
         exchange_id,
-        companion_text,
+        companion_text=None,
         *,
+        kind=None,
         completed_at=None,
     ):
         exchange_id = _clean_nonempty_text(
@@ -587,10 +588,18 @@ class RuntimeConversationStore:
             label="exchange_id",
         )
 
-        companion_text = _validate_message_text(
-            companion_text,
-            label="companion_text",
+        companion_text = (
+            _validate_optional_message_text(
+                companion_text,
+                label="companion_text",
+            )
         )
+
+        if kind is not None:
+            kind = _clean_nonempty_text(
+                kind,
+                label="kind",
+            )
 
         if completed_at is None:
             completed_at = datetime.now(
@@ -606,7 +615,11 @@ class RuntimeConversationStore:
             completed_at
         )
 
-        companion_message_id = _new_id()
+        companion_message_id = (
+            _new_id()
+            if companion_text is not None
+            else None
+        )
 
         conn = self._connect()
 
@@ -628,6 +641,21 @@ class RuntimeConversationStore:
             if exchange_row[3] != "in_progress":
                 raise RuntimeConversationError(
                     "Exchange is not in progress."
+                )
+
+            effective_kind = (
+                exchange_row[2]
+                if kind is None
+                else kind
+            )
+
+            if (
+                effective_kind == "conversation"
+                and companion_text is None
+            ):
+                raise ValueError(
+                    "completed conversation requires "
+                    "companion_text"
                 )
 
             created_at = _datetime_from_text(
@@ -657,33 +685,35 @@ class RuntimeConversationStore:
                     "user message."
                 )
 
-            conn.execute(
-                """
-                INSERT INTO conversation_messages
-                (
-                    message_id,
-                    exchange_id,
-                    role,
-                    text,
-                    ordinal,
-                    created_at
+            if companion_text is not None:
+                conn.execute(
+                    """
+                    INSERT INTO conversation_messages
+                    (
+                        message_id,
+                        exchange_id,
+                        role,
+                        text,
+                        ordinal,
+                        created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        companion_message_id,
+                        exchange_id,
+                        "companion",
+                        companion_text,
+                        1,
+                        timestamp,
+                    ),
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    companion_message_id,
-                    exchange_id,
-                    "companion",
-                    companion_text,
-                    1,
-                    timestamp,
-                ),
-            )
 
             updated = conn.execute(
                 """
                 UPDATE conversation_exchanges
                 SET
+                    kind = ?,
                     state = 'complete',
                     completed_at = ?,
                     updated_at = ?
@@ -691,6 +721,7 @@ class RuntimeConversationStore:
                   AND state = 'in_progress'
                 """,
                 (
+                    effective_kind,
                     timestamp,
                     timestamp,
                     exchange_id,

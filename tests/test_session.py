@@ -581,23 +581,25 @@ def test_restored_transcript_keeps_local_cursor_separate_from_durable_ids(
         persisted.exchange_id,
     ]
 
-    # New-turn persistence is intentionally the next integration
-    # slice. Presentation cursor identity must already remain
-    # independent of durable runtime identity.
+    live = store.load_exchanges()[-1]
+
+    assert live.state == "complete"
+    assert live.kind == "conversation"
+
     assert [
         entry.message_id
         for entry in entries[2:]
     ] == [
-        None,
-        None,
+        live.messages[0].message_id,
+        live.messages[1].message_id,
     ]
 
     assert [
         entry.exchange_id
         for entry in entries[2:]
     ] == [
-        None,
-        None,
+        live.exchange_id,
+        live.exchange_id,
     ]
 
 
@@ -653,3 +655,458 @@ def test_active_session_targets_active_companion_runtime_db():
     assert session.ACTIVE_SESSION.runtime_db == (
         session.ACTIVE_COMPANION.runtime_db_path
     )
+
+
+def test_persistent_submit_persists_user_before_processing(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    observed = []
+
+    def fake_process(
+        user_text,
+        source="text",
+    ):
+        exchanges = store.load_exchanges()
+
+        assert len(exchanges) == 1
+
+        active = exchanges[0]
+
+        observed.append(active)
+
+        assert active.state == "in_progress"
+        assert active.kind == "turn"
+        assert active.source == "voice"
+
+        assert [
+            (
+                message.role,
+                message.text,
+            )
+            for message in active.messages
+        ] == [
+            (
+                "user",
+                "Hello before processing",
+            ),
+        ]
+
+        return make_turn(
+            "Hello before processing",
+            "Durable reply",
+            source="voice",
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    turn = companion_session.submit(
+        "  Hello before processing  ",
+        source=" voice ",
+    )
+
+    assert turn.response_text == (
+        "Durable reply"
+    )
+
+    assert len(observed) == 1
+
+    exchanges = store.load_exchanges()
+
+    assert len(exchanges) == 1
+
+    completed = exchanges[0]
+
+    assert completed.state == "complete"
+    assert completed.kind == "conversation"
+    assert completed.source == "voice"
+
+    entries = companion_session.transcript()
+
+    assert [
+        entry.id
+        for entry in entries
+    ] == [
+        1,
+        2,
+    ]
+
+    assert [
+        entry.message_id
+        for entry in entries
+    ] == [
+        completed.messages[0].message_id,
+        completed.messages[1].message_id,
+    ]
+
+    assert [
+        entry.exchange_id
+        for entry in entries
+    ] == [
+        completed.exchange_id,
+        completed.exchange_id,
+    ]
+
+
+def test_persistent_no_response_is_completed_user_only_turn(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text": make_turn(
+            user_text.strip(),
+            None,
+            source=source.strip() or "text",
+            kind="no_response",
+        ),
+    )
+
+    turn = companion_session.submit(
+        "Are you there?"
+    )
+
+    assert turn.kind == "no_response"
+
+    exchanges = store.load_exchanges()
+
+    assert len(exchanges) == 1
+
+    completed = exchanges[0]
+
+    assert completed.state == "complete"
+    assert completed.kind == "no_response"
+    assert completed.completed_at is not None
+    assert len(completed.messages) == 1
+
+    entries = companion_session.transcript()
+
+    assert len(entries) == 1
+    assert entries[0].kind == "no_response"
+    assert entries[0].message_id == (
+        completed.messages[0].message_id
+    )
+    assert entries[0].exchange_id == (
+        completed.exchange_id
+    )
+
+
+def test_persistent_command_records_final_command_kind(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text": make_turn(
+            user_text,
+            "One sentence mode enabled.",
+            source=source,
+            kind="conversation_command",
+        ),
+    )
+
+    companion_session.submit(
+        "one sentence mode"
+    )
+
+    completed = store.load_exchanges()[0]
+
+    assert completed.state == "complete"
+    assert completed.kind == (
+        "conversation_command"
+    )
+
+    entries = companion_session.transcript()
+
+    assert [
+        entry.kind
+        for entry in entries
+    ] == [
+        "conversation_command",
+        "conversation_command",
+    ]
+
+    assert all(
+        entry.exchange_id
+        == completed.exchange_id
+        for entry in entries
+    )
+
+
+def test_persistent_processing_exception_marks_exchange_failed(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    def fail_processing(
+        user_text,
+        source="text",
+    ):
+        raise RuntimeError(
+            "simulated turn failure"
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fail_processing,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="simulated turn failure",
+    ):
+        companion_session.submit(
+            "Please survive this failure."
+        )
+
+    failed = store.load_exchanges()[0]
+
+    assert failed.state == "failed"
+    assert failed.kind == "turn"
+    assert failed.completed_at is None
+
+    entries = companion_session.transcript()
+
+    assert len(entries) == 1
+    assert entries[0].role == "user"
+    assert entries[0].text == (
+        "Please survive this failure."
+    )
+    assert entries[0].message_id == (
+        failed.messages[0].message_id
+    )
+    assert entries[0].exchange_id == (
+        failed.exchange_id
+    )
+
+
+def test_persistent_keyboard_interrupt_marks_exchange_interrupted(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    def interrupt_processing(
+        user_text,
+        source="text",
+    ):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        interrupt_processing,
+    )
+
+    with pytest.raises(
+        KeyboardInterrupt
+    ):
+        companion_session.submit(
+            "Interrupted request"
+        )
+
+    interrupted = store.load_exchanges()[0]
+
+    assert interrupted.state == "interrupted"
+    assert interrupted.kind == "turn"
+    assert interrupted.completed_at is None
+
+    entries = companion_session.transcript()
+
+    assert len(entries) == 1
+    assert entries[0].exchange_id == (
+        interrupted.exchange_id
+    )
+
+
+def test_persistent_empty_input_creates_no_exchange(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text": make_turn(
+            "",
+            None,
+            source=source,
+            kind="empty",
+        ),
+    )
+
+    turn = companion_session.submit(
+        "   "
+    )
+
+    assert turn.kind == "empty"
+    assert store.load_exchanges() == ()
+    assert companion_session.transcript() == ()
+
+
+def test_persistent_submit_keeps_session_aligned_with_durable_retention(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    for index in range(25):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    before = companion_session.transcript()
+
+    assert len(before) == 50
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text": make_turn(
+            user_text,
+            "Newest reply",
+            source=source,
+        ),
+    )
+
+    companion_session.submit(
+        "Newest question"
+    )
+
+    entries = companion_session.transcript()
+    exchanges = store.load_exchanges()
+
+    durable_message_ids = [
+        message.message_id
+        for exchange in exchanges
+        for message in exchange.messages
+    ]
+
+    assert len(entries) == 50
+    assert len(durable_message_ids) == 50
+
+    assert [
+        entry.message_id
+        for entry in entries
+    ] == durable_message_ids
+
+    # The first complete logical exchange was pruned.
+    # Surviving presentation cursors keep their existing
+    # monotonic identity rather than being renumbered.
+    assert entries[0].id == 3
+
+    assert [
+        entry.id
+        for entry in entries[-2:]
+    ] == [
+        51,
+        52,
+    ]
+
+    assert [
+        entry.text
+        for entry in entries[-2:]
+    ] == [
+        "Newest question",
+        "Newest reply",
+    ]

@@ -122,6 +122,74 @@ class CompanionSession:
 
         return entry
 
+    def _append_turn(
+        self,
+        turn: CompanionTurn,
+    ):
+        if turn.user_text:
+            self._append_entry(
+                role="user",
+                text=turn.user_text,
+                turn_source=turn.source,
+                kind=turn.kind,
+            )
+
+        if turn.response_text:
+            self._append_entry(
+                role="companion",
+                text=turn.response_text,
+                turn_source=turn.source,
+                kind=turn.kind,
+            )
+
+    def _append_exchange_record(
+        self,
+        exchange,
+    ):
+        if self._runtime_store is not None:
+            retained_message_ids = {
+                message.message_id
+                for retained_exchange
+                in self._runtime_store.load_exchanges()
+                for message
+                in retained_exchange.messages
+            }
+
+            self._transcript = [
+                entry
+                for entry in self._transcript
+                if (
+                    entry.message_id
+                    in retained_message_ids
+                )
+            ]
+
+        existing_message_ids = {
+            entry.message_id
+            for entry in self._transcript
+            if entry.message_id is not None
+        }
+
+        for message in exchange.messages:
+            if (
+                message.message_id
+                in existing_message_ids
+            ):
+                continue
+
+            self._append_entry(
+                role=message.role,
+                text=message.text,
+                turn_source=exchange.source,
+                kind=exchange.kind,
+                message_id=message.message_id,
+                exchange_id=exchange.exchange_id,
+            )
+
+            existing_message_ids.add(
+                message.message_id
+            )
+
     def submit(
         self,
         user_text: str,
@@ -131,26 +199,96 @@ class CompanionSession:
         with self._lock:
             self._ensure_runtime_opened()
 
-            turn = process_companion_turn(
-                user_text,
-                source=source,
+            if self._runtime_store is None:
+                turn = process_companion_turn(
+                    user_text,
+                    source=source,
+                )
+
+                self._append_turn(turn)
+
+                return turn
+
+            # Match the interaction boundary closely enough to avoid
+            # creating durable records for invalid or empty input.
+            # All non-empty user input is persisted before commands,
+            # memory work, or model generation begin.
+            if (
+                not isinstance(user_text, str)
+                or not isinstance(source, str)
+            ):
+                return process_companion_turn(
+                    user_text,
+                    source=source,
+                )
+
+            normalized_text = user_text.strip()
+            normalized_source = (
+                source.strip()
+                or "text"
             )
 
-            if turn.user_text:
-                self._append_entry(
-                    role="user",
-                    text=turn.user_text,
-                    turn_source=turn.source,
-                    kind=turn.kind,
+            if not normalized_text:
+                return process_companion_turn(
+                    user_text,
+                    source=source,
                 )
 
-            if turn.response_text:
-                self._append_entry(
-                    role="companion",
-                    text=turn.response_text,
-                    turn_source=turn.source,
+            begun = (
+                self._runtime_store
+                .begin_exchange(
+                    normalized_text,
+                    source=normalized_source,
+                    kind="turn",
+                )
+            )
+
+            try:
+                turn = process_companion_turn(
+                    user_text,
+                    source=source,
+                )
+
+            except KeyboardInterrupt:
+                interrupted = (
+                    self._runtime_store
+                    .interrupt_exchange(
+                        begun.exchange_id
+                    )
+                )
+
+                self._append_exchange_record(
+                    interrupted
+                )
+
+                raise
+
+            except Exception:
+                failed = (
+                    self._runtime_store
+                    .fail_exchange(
+                        begun.exchange_id
+                    )
+                )
+
+                self._append_exchange_record(
+                    failed
+                )
+
+                raise
+
+            completed = (
+                self._runtime_store
+                .complete_exchange(
+                    begun.exchange_id,
+                    turn.response_text,
                     kind=turn.kind,
                 )
+            )
+
+            self._append_exchange_record(
+                completed
+            )
 
             return turn
 

@@ -1495,3 +1495,115 @@ def test_startup_reconciliation_is_idempotent(
     )
 
     assert restored == first
+
+
+def test_complete_exchange_can_finalize_user_only_no_response(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Are you there?",
+        kind="turn",
+    )
+
+    completed = store.complete_exchange(
+        begun.exchange_id,
+        None,
+        kind="no_response",
+    )
+
+    assert completed.state == "complete"
+    assert completed.kind == "no_response"
+    assert completed.completed_at is not None
+    assert completed.updated_at == (
+        completed.completed_at
+    )
+
+    assert [
+        (
+            message.role,
+            message.text,
+            message.ordinal,
+        )
+        for message in completed.messages
+    ] == [
+        (
+            "user",
+            "Are you there?",
+            0,
+        ),
+    ]
+
+    assert (
+        store.latest_completed_conversation_at()
+        is None
+    )
+
+
+def test_complete_exchange_can_finalize_command_kind(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "one sentence mode",
+        kind="turn",
+    )
+
+    completed = store.complete_exchange(
+        begun.exchange_id,
+        "One sentence mode enabled.",
+        kind="conversation_command",
+    )
+
+    assert completed.state == "complete"
+    assert completed.kind == (
+        "conversation_command"
+    )
+
+    assert [
+        message.role
+        for message in completed.messages
+    ] == [
+        "user",
+        "companion",
+    ]
+
+
+def test_complete_exchange_final_conversation_still_requires_reply(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Hello?",
+        kind="turn",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "completed conversation requires "
+            "companion_text"
+        ),
+    ):
+        store.complete_exchange(
+            begun.exchange_id,
+            None,
+            kind="conversation",
+        )
+
+    restored = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert restored.state == "in_progress"
+    assert restored.kind == "turn"
+    assert restored.completed_at is None
