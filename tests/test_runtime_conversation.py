@@ -1146,3 +1146,352 @@ def test_direct_completed_save_rejects_active_exchange(
             "Current user message",
         ),
     ]
+
+
+def test_startup_reconciliation_interrupts_persisted_active_turn(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    first_process = RuntimeConversationStore(
+        db
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    begun = first_process.begin_exchange(
+        "This survives the crash.",
+        created_at=created_at,
+    )
+
+    restarted_process = RuntimeConversationStore(
+        db
+    )
+
+    reconciled_at = (
+        created_at
+        + timedelta(
+            minutes=3,
+        )
+    )
+
+    recovered = (
+        restarted_process.reconcile_startup(
+            reconciled_at=reconciled_at,
+        )
+    )
+
+    assert recovered.exchange_id == (
+        begun.exchange_id
+    )
+
+    assert recovered.state == "interrupted"
+    assert recovered.completed_at is None
+    assert recovered.updated_at == reconciled_at
+
+    assert [
+        (
+            message.role,
+            message.text,
+            message.ordinal,
+        )
+        for message in recovered.messages
+    ] == [
+        (
+            "user",
+            "This survives the crash.",
+            0,
+        ),
+    ]
+
+    assert (
+        restarted_process.load_exchange(
+            begun.exchange_id
+        )
+        == recovered
+    )
+
+
+def test_startup_reconciliation_is_noop_without_active_turn(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    completed = store.save_completed_exchange(
+        "Hello",
+        "Hi",
+    )
+
+    assert store.reconcile_startup() is None
+
+    assert store.load_exchanges() == (
+        completed,
+    )
+
+
+def test_startup_reconciliation_fails_closed_on_malformed_active_turn(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    begun = store.begin_exchange(
+        "Do not lose this."
+    )
+
+    conn = sqlite3.connect(
+        db
+    )
+
+    try:
+        conn.execute(
+            """
+            DELETE FROM conversation_messages
+            WHERE exchange_id = ?
+            """,
+            (
+                begun.exchange_id,
+            ),
+        )
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="exactly one ordinal-0 user message",
+    ):
+        store.reconcile_startup()
+
+    restored = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert restored.state == "in_progress"
+    assert restored.messages == ()
+
+
+def test_startup_reconciliation_fails_closed_on_multiple_active_turns(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    first = store.begin_exchange(
+        "First active turn"
+    )
+
+    conn = sqlite3.connect(
+        db
+    )
+
+    try:
+        conn.execute(
+            "PRAGMA foreign_keys = ON"
+        )
+
+        conn.execute(
+            """
+            INSERT INTO conversation_exchanges
+            (
+                exchange_id,
+                source,
+                kind,
+                state,
+                created_at,
+                completed_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, NULL, ?)
+            """,
+            (
+                "second-active-exchange",
+                "text",
+                "conversation",
+                "in_progress",
+                "2026-10-01T12:01:00Z",
+                "2026-10-01T12:01:00Z",
+            ),
+        )
+
+        conn.execute(
+            """
+            INSERT INTO conversation_messages
+            (
+                message_id,
+                exchange_id,
+                role,
+                text,
+                ordinal,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "second-active-message",
+                "second-active-exchange",
+                "user",
+                "Second active turn",
+                0,
+                "2026-10-01T12:01:00Z",
+            ),
+        )
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="Multiple exchanges are in progress",
+    ):
+        store.reconcile_startup()
+
+    states = {
+        exchange.exchange_id: exchange.state
+        for exchange in store.load_exchanges()
+    }
+
+    assert states == {
+        first.exchange_id: "in_progress",
+        "second-active-exchange": "in_progress",
+    }
+
+
+def test_startup_reconciliation_clamps_clock_rollback(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    created_at = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    begun = store.begin_exchange(
+        "Clock changed.",
+        created_at=created_at,
+    )
+
+    recovered = store.reconcile_startup(
+        reconciled_at=(
+            created_at
+            - timedelta(
+                hours=1,
+            )
+        ),
+    )
+
+    assert recovered.exchange_id == (
+        begun.exchange_id
+    )
+
+    assert recovered.state == "interrupted"
+
+    assert recovered.updated_at == created_at
+
+
+def test_reconciled_interruption_is_not_temporal_contact(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    successful_at = datetime(
+        2026,
+        9,
+        30,
+        18,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    store.save_completed_exchange(
+        "Earlier success",
+        "Reply",
+        completed_at=successful_at,
+    )
+
+    active = store.begin_exchange(
+        "Interrupted later turn",
+        created_at=(
+            successful_at
+            + timedelta(
+                hours=5,
+            )
+        ),
+    )
+
+    recovered = store.reconcile_startup(
+        reconciled_at=(
+            successful_at
+            + timedelta(
+                hours=6,
+            )
+        ),
+    )
+
+    assert recovered.exchange_id == (
+        active.exchange_id
+    )
+
+    assert recovered.state == "interrupted"
+
+    assert (
+        store.latest_completed_conversation_at()
+        == successful_at
+    )
+
+
+def test_startup_reconciliation_is_idempotent(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    begun = store.begin_exchange(
+        "Recover me once."
+    )
+
+    first = store.reconcile_startup()
+
+    assert first.exchange_id == begun.exchange_id
+    assert first.state == "interrupted"
+
+    assert store.reconcile_startup() is None
+
+    restored = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert restored == first

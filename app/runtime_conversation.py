@@ -257,7 +257,7 @@ class RuntimeConversationStore:
 
         return conn
 
-    def _prune_completed_exchanges(
+    def _prune_terminal_exchanges(
         self,
         conn,
     ):
@@ -542,7 +542,7 @@ class RuntimeConversationStore:
                 ),
             )
 
-            self._prune_completed_exchanges(
+            self._prune_terminal_exchanges(
                 conn
             )
 
@@ -702,7 +702,7 @@ class RuntimeConversationStore:
                     "Exchange completion transition failed."
                 )
 
-            self._prune_completed_exchanges(
+            self._prune_terminal_exchanges(
                 conn
             )
 
@@ -832,7 +832,7 @@ class RuntimeConversationStore:
                     "Exchange terminal transition failed."
                 )
 
-            self._prune_completed_exchanges(
+            self._prune_terminal_exchanges(
                 conn
             )
 
@@ -879,6 +879,150 @@ class RuntimeConversationStore:
             state="interrupted",
             updated_at=interrupted_at,
         )
+
+    def reconcile_startup(
+        self,
+        *,
+        reconciled_at=None,
+    ):
+        """
+        Reconcile one durable turn left in progress by a prior process.
+
+        A healthy startup has either zero or one in-progress exchange.
+        A valid stranded exchange is retained as an interrupted
+        user-only logical exchange. Malformed or contradictory durable
+        state is rejected without mutation.
+        """
+
+        if reconciled_at is None:
+            reconciled_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            reconciled_at = _clean_datetime(
+                reconciled_at,
+                label="reconciled_at",
+            )
+
+        conn = self._connect()
+
+        recovered_exchange_id = None
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            active_rows = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                ORDER BY sequence ASC
+                """
+            ).fetchall()
+
+            if not active_rows:
+                conn.commit()
+                return None
+
+            if len(active_rows) != 1:
+                raise RuntimeConversationError(
+                    "Multiple exchanges are in progress; "
+                    "startup reconciliation cannot choose "
+                    "one safely."
+                )
+
+            recovered_exchange_id = (
+                active_rows[0][0]
+            )
+
+            exchange_row = self._load_exchange_row(
+                conn,
+                recovered_exchange_id,
+            )
+
+            if exchange_row is None:
+                raise RuntimeConversationError(
+                    "In-progress exchange disappeared "
+                    "during startup reconciliation."
+                )
+
+            message_rows = self._load_message_rows(
+                conn,
+                recovered_exchange_id,
+            )
+
+            if (
+                len(message_rows) != 1
+                or message_rows[0][2] != "user"
+                or message_rows[0][4] != 0
+            ):
+                raise RuntimeConversationError(
+                    "In-progress exchange does not "
+                    "contain exactly one ordinal-0 "
+                    "user message."
+                )
+
+            created_at = _datetime_from_text(
+                exchange_row[4],
+                label="exchange created_at",
+            )
+
+            effective_reconciled_at = max(
+                reconciled_at,
+                created_at,
+            )
+
+            timestamp = _datetime_to_text(
+                effective_reconciled_at
+            )
+
+            updated = conn.execute(
+                """
+                UPDATE conversation_exchanges
+                SET
+                    state = 'interrupted',
+                    completed_at = NULL,
+                    updated_at = ?
+                WHERE exchange_id = ?
+                  AND state = 'in_progress'
+                """,
+                (
+                    timestamp,
+                    recovered_exchange_id,
+                ),
+            )
+
+            if updated.rowcount != 1:
+                raise RuntimeConversationError(
+                    "Startup reconciliation transition "
+                    "failed."
+                )
+
+            self._prune_terminal_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        record = self.load_exchange(
+            recovered_exchange_id
+        )
+
+        if record is None:
+            raise RuntimeConversationError(
+                "Reconciled exchange was not retained."
+            )
+
+        return record
 
     def save_completed_exchange(
         self,
@@ -1041,7 +1185,7 @@ class RuntimeConversationStore:
                     ),
                 )
 
-            self._prune_completed_exchanges(
+            self._prune_terminal_exchanges(
                 conn
             )
 
