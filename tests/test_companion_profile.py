@@ -121,6 +121,13 @@ def test_arbitrary_companion_loads(
         / "memory.db"
     )
 
+    assert profile.runtime_db_path == (
+        data_home
+        / "companions"
+        / "rowan"
+        / "runtime.db"
+    )
+
 
 def test_avatar_states_are_not_closed_enum(
     tmp_path,

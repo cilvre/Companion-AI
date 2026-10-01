@@ -33,6 +33,10 @@ class CompanionProfile:
     def memory_db_path(self) -> Path:
         return self.data_dir / "memory.db"
 
+    @property
+    def runtime_db_path(self) -> Path:
+        return self.data_dir / "runtime.db"
+
     def avatar_for(
         self,
         state: str | None = None,
