@@ -1,0 +1,663 @@
+from dataclasses import dataclass
+from datetime import (
+    datetime,
+    timezone,
+)
+from pathlib import Path
+import sqlite3
+from uuid import uuid4
+
+from app.runtime_storage import (
+    init_runtime_storage,
+)
+
+
+DEFAULT_VISIBLE_MESSAGE_LIMIT = 50
+
+
+def _new_id():
+    return str(
+        uuid4()
+    )
+
+
+def _clean_nonempty_text(
+    value,
+    *,
+    label,
+):
+    if not isinstance(
+        value,
+        str,
+    ):
+        raise TypeError(
+            f"{label} must be a string"
+        )
+
+    cleaned = value.strip()
+
+    if not cleaned:
+        raise ValueError(
+            f"{label} is required"
+        )
+
+    return cleaned
+
+
+def _validate_message_text(
+    value,
+    *,
+    label,
+):
+    if not isinstance(
+        value,
+        str,
+    ):
+        raise TypeError(
+            f"{label} must be a string"
+        )
+
+    if not value.strip():
+        raise ValueError(
+            f"{label} is required"
+        )
+
+    return value
+
+
+def _validate_optional_message_text(
+    value,
+    *,
+    label,
+):
+    if value is None:
+        return None
+
+    return _validate_message_text(
+        value,
+        label=label,
+    )
+
+
+def _clean_datetime(
+    value,
+    *,
+    label,
+):
+    if not isinstance(
+        value,
+        datetime,
+    ):
+        raise TypeError(
+            f"{label} must be a datetime"
+        )
+
+    if (
+        value.tzinfo is None
+        or value.utcoffset() is None
+    ):
+        raise ValueError(
+            f"{label} must be timezone-aware"
+        )
+
+    return value.astimezone(
+        timezone.utc
+    )
+
+
+def _datetime_to_text(
+    value,
+):
+    return (
+        value
+        .astimezone(
+            timezone.utc
+        )
+        .isoformat()
+        .replace(
+            "+00:00",
+            "Z",
+        )
+    )
+
+
+def _datetime_from_text(
+    value,
+    *,
+    label,
+):
+    if not isinstance(
+        value,
+        str,
+    ):
+        raise TypeError(
+            f"{label} must be a string"
+        )
+
+    source = value.strip()
+
+    if source.endswith(
+        "Z"
+    ):
+        source = (
+            source[:-1]
+            + "+00:00"
+        )
+
+    try:
+        parsed = datetime.fromisoformat(
+            source
+        )
+    except ValueError as exc:
+        raise ValueError(
+            f"{label} must be an ISO 8601 datetime"
+        ) from exc
+
+    return _clean_datetime(
+        parsed,
+        label=label,
+    )
+
+
+@dataclass(frozen=True)
+class ConversationMessageRecord:
+    message_id: str
+    exchange_id: str
+    role: str
+    text: str
+    ordinal: int
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class ConversationExchangeRecord:
+    exchange_id: str
+    source: str
+    kind: str
+    state: str
+    created_at: datetime
+    completed_at: datetime | None
+    updated_at: datetime
+    messages: tuple[
+        ConversationMessageRecord,
+        ...,
+    ]
+
+
+class RuntimeConversationStore:
+    """
+    Durable visible-conversation repository for one companion.
+
+    Storage ordering is owned by SQLite sequence columns. UUIDs are
+    durable identities and must not be interpreted as chronology.
+    """
+
+    def __init__(
+        self,
+        runtime_db,
+        *,
+        visible_message_limit=(
+            DEFAULT_VISIBLE_MESSAGE_LIMIT
+        ),
+    ):
+        if (
+            isinstance(
+                visible_message_limit,
+                bool,
+            )
+            or not isinstance(
+                visible_message_limit,
+                int,
+            )
+            or visible_message_limit < 2
+        ):
+            raise ValueError(
+                "visible_message_limit must be "
+                "an integer of at least 2"
+            )
+
+        self._runtime_db = (
+            Path(runtime_db)
+            .expanduser()
+        )
+
+        self._visible_message_limit = (
+            visible_message_limit
+        )
+
+        init_runtime_storage(
+            self._runtime_db
+        )
+
+    @property
+    def runtime_db(
+        self,
+    ):
+        return self._runtime_db
+
+    @property
+    def visible_message_limit(
+        self,
+    ):
+        return self._visible_message_limit
+
+    def _connect(
+        self,
+    ):
+        conn = sqlite3.connect(
+            self._runtime_db
+        )
+
+        conn.execute(
+            "PRAGMA foreign_keys = ON"
+        )
+
+        return conn
+
+    def _prune_completed_exchanges(
+        self,
+        conn,
+    ):
+        while True:
+            visible_count = (
+                conn.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM conversation_messages
+                    """
+                )
+                .fetchone()[0]
+            )
+
+            if (
+                visible_count
+                <= self._visible_message_limit
+            ):
+                return
+
+            oldest = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'complete'
+                ORDER BY sequence ASC
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if oldest is None:
+                return
+
+            conn.execute(
+                """
+                DELETE FROM conversation_exchanges
+                WHERE exchange_id = ?
+                  AND state = 'complete'
+                """,
+                (
+                    oldest[0],
+                ),
+            )
+
+    def save_completed_exchange(
+        self,
+        user_text,
+        companion_text=None,
+        *,
+        source="text",
+        kind="conversation",
+        completed_at=None,
+    ):
+        """
+        Persist one completed visible exchange atomically.
+
+        companion_text may be None so a completed failed/no-response
+        turn can retain its visible user message without manufacturing
+        an assistant half-turn.
+        """
+
+        user_text = _validate_message_text(
+            user_text,
+            label="user_text",
+        )
+
+        companion_text = (
+            _validate_optional_message_text(
+                companion_text,
+                label="companion_text",
+            )
+        )
+
+        source = _clean_nonempty_text(
+            source,
+            label="source",
+        )
+
+        kind = _clean_nonempty_text(
+            kind,
+            label="kind",
+        )
+
+        if (
+            kind == "conversation"
+            and companion_text is None
+        ):
+            raise ValueError(
+                "completed conversation requires "
+                "companion_text"
+            )
+
+        if completed_at is None:
+            completed_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            completed_at = _clean_datetime(
+                completed_at,
+                label="completed_at",
+            )
+
+        created_at = completed_at
+        timestamp = _datetime_to_text(
+            completed_at
+        )
+
+        exchange_id = _new_id()
+
+        messages = [
+            (
+                _new_id(),
+                "user",
+                user_text,
+                0,
+            )
+        ]
+
+        if companion_text is not None:
+            messages.append(
+                (
+                    _new_id(),
+                    "companion",
+                    companion_text,
+                    1,
+                )
+            )
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_exchanges
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    "complete",
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            for (
+                message_id,
+                role,
+                text,
+                ordinal,
+            ) in messages:
+                conn.execute(
+                    """
+                    INSERT INTO conversation_messages
+                    (
+                        message_id,
+                        exchange_id,
+                        role,
+                        text,
+                        ordinal,
+                        created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        message_id,
+                        exchange_id,
+                        role,
+                        text,
+                        ordinal,
+                        timestamp,
+                    ),
+                )
+
+            self._prune_completed_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_id,
+            source=source,
+            kind=kind,
+            state="complete",
+            created_at=created_at,
+            completed_at=completed_at,
+            updated_at=completed_at,
+            messages=tuple(
+                ConversationMessageRecord(
+                    message_id=message_id,
+                    exchange_id=exchange_id,
+                    role=role,
+                    text=text,
+                    ordinal=ordinal,
+                    created_at=created_at,
+                )
+                for (
+                    message_id,
+                    role,
+                    text,
+                    ordinal,
+                ) in messages
+            ),
+        )
+
+    def load_exchanges(
+        self,
+    ):
+        conn = self._connect()
+
+        try:
+            exchange_rows = conn.execute(
+                """
+                SELECT
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                FROM conversation_exchanges
+                ORDER BY sequence ASC
+                """
+            ).fetchall()
+
+            message_rows = conn.execute(
+                """
+                SELECT
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                FROM conversation_messages
+                ORDER BY
+                    sequence ASC
+                """
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        messages_by_exchange = {}
+
+        for row in message_rows:
+            message = (
+                ConversationMessageRecord(
+                    message_id=row[0],
+                    exchange_id=row[1],
+                    role=row[2],
+                    text=row[3],
+                    ordinal=row[4],
+                    created_at=(
+                        _datetime_from_text(
+                            row[5],
+                            label=(
+                                "message created_at"
+                            ),
+                        )
+                    ),
+                )
+            )
+
+            messages_by_exchange.setdefault(
+                message.exchange_id,
+                [],
+            ).append(
+                message
+            )
+
+        exchanges = []
+
+        for row in exchange_rows:
+            exchange_id = row[0]
+
+            messages = tuple(
+                sorted(
+                    messages_by_exchange.get(
+                        exchange_id,
+                        (),
+                    ),
+                    key=lambda message: (
+                        message.ordinal,
+                    ),
+                )
+            )
+
+            exchanges.append(
+                ConversationExchangeRecord(
+                    exchange_id=exchange_id,
+                    source=row[1],
+                    kind=row[2],
+                    state=row[3],
+                    created_at=(
+                        _datetime_from_text(
+                            row[4],
+                            label=(
+                                "exchange created_at"
+                            ),
+                        )
+                    ),
+                    completed_at=(
+                        None
+                        if row[5] is None
+                        else _datetime_from_text(
+                            row[5],
+                            label=(
+                                "exchange completed_at"
+                            ),
+                        )
+                    ),
+                    updated_at=(
+                        _datetime_from_text(
+                            row[6],
+                            label=(
+                                "exchange updated_at"
+                            ),
+                        )
+                    ),
+                    messages=messages,
+                )
+            )
+
+        return tuple(
+            exchanges
+        )
+
+    def load_visible_messages(
+        self,
+    ):
+        return tuple(
+            message
+            for exchange in self.load_exchanges()
+            for message in exchange.messages
+        )
+
+    def latest_completed_conversation_at(
+        self,
+    ):
+        conn = self._connect()
+
+        try:
+            rows = conn.execute(
+                """
+                SELECT
+                    sequence,
+                    completed_at
+                FROM conversation_exchanges
+                WHERE state = 'complete'
+                  AND kind = 'conversation'
+                  AND completed_at IS NOT NULL
+                """
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        if not rows:
+            return None
+
+        completed = [
+            (
+                _datetime_from_text(
+                    completed_at,
+                    label=(
+                        "completed conversation time"
+                    ),
+                ),
+                sequence,
+            )
+            for sequence, completed_at
+            in rows
+        ]
+
+        return max(
+            completed,
+            key=lambda item: (
+                item[0],
+                item[1],
+            ),
+        )[0]
