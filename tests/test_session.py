@@ -339,3 +339,317 @@ def test_entries_after_requires_integer():
         match="entry_id must be an integer",
     ):
         companion_session.entries_after("1")
+
+
+def test_persistent_session_restores_visible_transcript(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    first = store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        source="voice",
+        kind="conversation",
+    )
+
+    second = store.save_completed_exchange(
+        "Unanswered question",
+        None,
+        source="text",
+        kind="no_response",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    entries = companion_session.transcript()
+
+    assert [
+        entry.id
+        for entry in entries
+    ] == [
+        1,
+        2,
+        3,
+    ]
+
+    assert [
+        (
+            entry.role,
+            entry.text,
+            entry.turn_source,
+            entry.kind,
+        )
+        for entry in entries
+    ] == [
+        (
+            "user",
+            "Earlier question",
+            "voice",
+            "conversation",
+        ),
+        (
+            "companion",
+            "Earlier reply",
+            "voice",
+            "conversation",
+        ),
+        (
+            "user",
+            "Unanswered question",
+            "text",
+            "no_response",
+        ),
+    ]
+
+    assert [
+        entry.message_id
+        for entry in entries
+    ] == [
+        first.messages[0].message_id,
+        first.messages[1].message_id,
+        second.messages[0].message_id,
+    ]
+
+    assert [
+        entry.exchange_id
+        for entry in entries
+    ] == [
+        first.exchange_id,
+        first.exchange_id,
+        second.exchange_id,
+    ]
+
+
+def test_persistent_session_reconciles_abandoned_turn_before_restore(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    begun = store.begin_exchange(
+        "This turn was interrupted."
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    entries = companion_session.transcript()
+
+    assert len(entries) == 1
+
+    entry = entries[0]
+
+    assert entry.id == 1
+    assert entry.role == "user"
+    assert entry.text == (
+        "This turn was interrupted."
+    )
+
+    assert entry.message_id == (
+        begun.messages[0].message_id
+    )
+
+    assert entry.exchange_id == (
+        begun.exchange_id
+    )
+
+    recovered = store.load_exchange(
+        begun.exchange_id
+    )
+
+    assert recovered.state == "interrupted"
+    assert recovered.completed_at is None
+
+
+def test_persistent_session_open_is_idempotent(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Hello",
+        "Hi",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    first = companion_session.transcript()
+    second = companion_session.transcript()
+
+    assert second == first
+
+    assert [
+        entry.id
+        for entry in second
+    ] == [
+        1,
+        2,
+    ]
+
+
+def test_restored_transcript_keeps_local_cursor_separate_from_durable_ids(
+    monkeypatch,
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    persisted = store.save_completed_exchange(
+        "Persisted question",
+        "Persisted reply",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text": make_turn(
+            user_text,
+            "Fresh reply",
+            source=source,
+        ),
+    )
+
+    companion_session.submit(
+        "Fresh question"
+    )
+
+    entries = companion_session.transcript()
+
+    assert [
+        entry.id
+        for entry in entries
+    ] == [
+        1,
+        2,
+        3,
+        4,
+    ]
+
+    assert [
+        entry.message_id
+        for entry in entries[:2]
+    ] == [
+        persisted.messages[0].message_id,
+        persisted.messages[1].message_id,
+    ]
+
+    assert [
+        entry.exchange_id
+        for entry in entries[:2]
+    ] == [
+        persisted.exchange_id,
+        persisted.exchange_id,
+    ]
+
+    # New-turn persistence is intentionally the next integration
+    # slice. Presentation cursor identity must already remain
+    # independent of durable runtime identity.
+    assert [
+        entry.message_id
+        for entry in entries[2:]
+    ] == [
+        None,
+        None,
+    ]
+
+    assert [
+        entry.exchange_id
+        for entry in entries[2:]
+    ] == [
+        None,
+        None,
+    ]
+
+
+def test_entries_after_works_across_restored_transcript(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "One",
+        "A",
+    )
+
+    store.save_completed_exchange(
+        "Two",
+        "B",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    entries = companion_session.entries_after(
+        2
+    )
+
+    assert [
+        entry.id
+        for entry in entries
+    ] == [
+        3,
+        4,
+    ]
+
+    assert [
+        entry.text
+        for entry in entries
+    ] == [
+        "Two",
+        "B",
+    ]
+
+
+def test_active_session_targets_active_companion_runtime_db():
+    assert session.ACTIVE_SESSION.runtime_db == (
+        session.ACTIVE_COMPANION.runtime_db_path
+    )
