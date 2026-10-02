@@ -1,3 +1,9 @@
+from datetime import (
+    datetime,
+    timedelta,
+    timezone,
+)
+
 import app.context_assembly as context_assembly
 import app.conversation as conversation
 import app.interaction as interaction
@@ -372,3 +378,168 @@ def test_persistent_clarification_forwards_guidance_and_store(
             "turn_guidance"
         ]
     )
+
+
+
+def test_live_durable_context_serializes_restored_temporal_cue(
+    monkeypatch,
+    tmp_path,
+):
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    monkeypatch.setattr(
+        context_assembly,
+        "build_system_prompt",
+        lambda: "SYSTEM",
+    )
+
+    monkeypatch.setattr(
+        conversation,
+        "lmstudio_api_host_from_url",
+        lambda _url: "127.0.0.1:1234",
+    )
+
+    class FakeAdapter:
+        def __init__(
+            self,
+            *,
+            api_host,
+            model_key,
+        ):
+            assert api_host == "127.0.0.1:1234"
+            assert model_key == conversation.LM_MODEL
+
+        def __enter__(
+            self,
+        ):
+            return self
+
+        def __exit__(
+            self,
+            _exc_type,
+            _exc_value,
+            _traceback,
+        ):
+            return None
+
+        def get_context_length(
+            self,
+        ):
+            return 4000
+
+        def count_context_tokens(
+            self,
+            messages,
+        ):
+            return sum(
+                len(
+                    message.content
+                )
+                for message in messages
+            )
+
+    monkeypatch.setattr(
+        conversation,
+        "LMStudioContextAdapter",
+        FakeAdapter,
+    )
+
+    captured = []
+
+    monkeypatch.setattr(
+        conversation,
+        "generate_response",
+        lambda messages: (
+            captured.append(
+                tuple(
+                    dict(message)
+                    for message in messages
+                )
+            )
+            or (
+                "Welcome back.",
+                None,
+            )
+        ),
+    )
+
+    answer = conversation.ask_companion(
+        "I'm back.",
+        runtime_store=store,
+        include_temporal_context=True,
+        current_at=current,
+    )
+
+    assert answer == "Welcome back."
+
+    assert len(
+        captured
+    ) == 1
+
+    provider_messages = captured[0]
+
+    assert (
+        provider_messages[0][
+            "role"
+        ]
+        == "system"
+    )
+
+    system_content = (
+        provider_messages[0][
+            "content"
+        ]
+    )
+
+    assert system_content.startswith(
+        "SYSTEM\n\nTemporal context:"
+    )
+
+    assert (
+        "about 4 hours ago"
+        in system_content
+    )
+
+    assert (
+        "do not mention the gap unless it is "
+        "naturally relevant"
+        in system_content
+    )
+
+    assert [
+        message[
+            "role"
+        ]
+        for message in provider_messages
+    ] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]

@@ -1,4 +1,8 @@
 from dataclasses import dataclass
+from datetime import (
+    datetime,
+    timezone,
+)
 from threading import RLock
 
 from app.config import ACTIVE_COMPANION
@@ -9,6 +13,12 @@ from app.interaction import (
 from app.runtime_conversation import (
     RuntimeConversationStore,
 )
+
+
+def _utc_now():
+    return datetime.now(
+        timezone.utc
+    )
 
 
 @dataclass(frozen=True)
@@ -46,6 +56,11 @@ class CompanionSession:
         self._runtime_opened = (
             runtime_db is None
         )
+
+        # Temporal continuity is a restored-session policy, not model
+        # context state. It becomes pending only when opening durable
+        # state that already contains a completed normal conversation.
+        self._restored_temporal_pending = False
 
     @property
     def runtime_db(self):
@@ -95,6 +110,12 @@ class CompanionSession:
         self._next_entry_id = (
             next_entry_id
         )
+
+        self._restored_temporal_pending = (
+            store.latest_completed_conversation_at()
+            is not None
+        )
+
         self._runtime_opened = True
 
     def _append_entry(
@@ -243,13 +264,30 @@ class CompanionSession:
                 )
             )
 
+            processing_kwargs = {
+                "source": source,
+                "runtime_store": (
+                    self._runtime_store
+                ),
+            }
+
+            temporal_pending = (
+                self._restored_temporal_pending
+            )
+
+            if temporal_pending:
+                processing_kwargs[
+                    "include_temporal_context"
+                ] = True
+
+                processing_kwargs[
+                    "current_at"
+                ] = _utc_now()
+
             try:
                 turn = process_companion_turn(
                     user_text,
-                    source=source,
-                    runtime_store=(
-                        self._runtime_store
-                    ),
+                    **processing_kwargs,
                 )
 
             except KeyboardInterrupt:
@@ -279,6 +317,16 @@ class CompanionSession:
                 )
 
                 raise
+
+            if (
+                temporal_pending
+                and turn.kind
+                in {
+                    "conversation",
+                    "no_response",
+                }
+            ):
+                self._restored_temporal_pending = False
 
             completed = (
                 self._runtime_store

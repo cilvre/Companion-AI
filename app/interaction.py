@@ -97,6 +97,8 @@ def _ask_companion_for_turn(
     *,
     turn_guidance=None,
     runtime_store=None,
+    include_temporal_context=False,
+    current_at=None,
 ):
     kwargs = {}
 
@@ -110,6 +112,15 @@ def _ask_companion_for_turn(
             "runtime_store"
         ] = runtime_store
 
+    if include_temporal_context:
+        kwargs[
+            "include_temporal_context"
+        ] = True
+
+        kwargs[
+            "current_at"
+        ] = current_at
+
     return ask_companion(
         text,
         **kwargs,
@@ -121,6 +132,8 @@ def process_companion_turn(
     *,
     source: str = "text",
     runtime_store=None,
+    include_temporal_context=False,
+    current_at=None,
 ) -> CompanionTurn:
     """
     Process one textual companion turn.
@@ -176,6 +189,10 @@ def process_companion_turn(
             _ask_companion_for_turn(
                 text,
                 runtime_store=runtime_store,
+                include_temporal_context=(
+                    include_temporal_context
+                ),
+                current_at=current_at,
             )
         )
     else:
@@ -188,6 +205,10 @@ def process_companion_turn(
                     )
                 ),
                 runtime_store=runtime_store,
+                include_temporal_context=(
+                    include_temporal_context
+                ),
+                current_at=current_at,
             )
         )
 

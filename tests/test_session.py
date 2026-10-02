@@ -542,7 +542,8 @@ def test_restored_transcript_keeps_local_cursor_separate_from_durable_ids(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text", runtime_store=None: make_turn(
+        lambda user_text, source="text", runtime_store=None,
+        include_temporal_context=False, current_at=None: make_turn(
             user_text,
             "Fresh reply",
             source=source,
@@ -1069,7 +1070,8 @@ def test_persistent_submit_keeps_session_aligned_with_durable_retention(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text", runtime_store=None: make_turn(
+        lambda user_text, source="text", runtime_store=None,
+        include_temporal_context=False, current_at=None: make_turn(
             user_text,
             "Newest reply",
             source=source,
@@ -1116,4 +1118,719 @@ def test_persistent_submit_keeps_session_aligned_with_durable_retention(
     ] == [
         "Newest question",
         "Newest reply",
+    ]
+
+
+
+def test_restored_temporal_context_is_offered_once(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        observed.append(
+            (
+                user_text,
+                include_temporal_context,
+                current_at,
+            )
+        )
+
+        return make_turn(
+            user_text,
+            "Reply",
+            source=source,
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    companion_session.submit(
+        "First restored turn"
+    )
+
+    companion_session.submit(
+        "Second restored turn"
+    )
+
+    assert observed == [
+        (
+            "First restored turn",
+            True,
+            current,
+        ),
+        (
+            "Second restored turn",
+            False,
+            None,
+        ),
+    ]
+
+
+def test_memory_command_does_not_consume_restored_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+
+    responses = iter(
+        (
+            make_turn(
+                "Forget that.",
+                "Okay. I'll forget that.",
+                kind="memory_command",
+            ),
+            make_turn(
+                "Now talk to me.",
+                "Normal reply",
+                kind="conversation",
+            ),
+            make_turn(
+                "And again.",
+                "Another reply",
+                kind="conversation",
+            ),
+        )
+    )
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        observed.append(
+            (
+                include_temporal_context,
+                current_at,
+            )
+        )
+
+        return next(
+            responses
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    companion_session.submit(
+        "Forget that."
+    )
+
+    companion_session.submit(
+        "Now talk to me."
+    )
+
+    companion_session.submit(
+        "And again."
+    )
+
+    assert observed == [
+        (
+            True,
+            current,
+        ),
+        (
+            True,
+            current,
+        ),
+        (
+            False,
+            None,
+        ),
+    ]
+
+
+def test_no_response_consumes_restored_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+
+    responses = iter(
+        (
+            make_turn(
+                "First attempt",
+                None,
+                kind="no_response",
+            ),
+            make_turn(
+                "Second attempt",
+                "Reply",
+                kind="conversation",
+            ),
+        )
+    )
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        observed.append(
+            include_temporal_context
+        )
+
+        return next(
+            responses
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    companion_session.submit(
+        "First attempt"
+    )
+
+    companion_session.submit(
+        "Second attempt"
+    )
+
+    assert observed == [
+        True,
+        False,
+    ]
+
+
+def test_processing_exception_retains_restored_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+    attempts = 0
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        nonlocal attempts
+
+        attempts += 1
+
+        observed.append(
+            include_temporal_context
+        )
+
+        if attempts == 1:
+            raise RuntimeError(
+                "simulated inference failure"
+            )
+
+        return make_turn(
+            user_text,
+            "Recovered reply",
+            source=source,
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="simulated inference failure",
+    ):
+        companion_session.submit(
+            "Failed restored turn"
+        )
+
+    companion_session.submit(
+        "Retry restored turn"
+    )
+
+    assert observed == [
+        True,
+        True,
+    ]
+
+
+
+def test_session_without_prior_conversation_does_not_offer_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    observed = []
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        observed.append(
+            (
+                include_temporal_context,
+                current_at,
+            )
+        )
+
+        return make_turn(
+            user_text,
+            "Reply",
+            source=source,
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    companion_session.submit(
+        "First conversation"
+    )
+
+    assert observed == [
+        (
+            False,
+            None,
+        )
+    ]
+
+
+def test_empty_input_does_not_consume_restored_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        observed.append(
+            (
+                user_text,
+                include_temporal_context,
+                current_at,
+            )
+        )
+
+        if not user_text.strip():
+            return make_turn(
+                "",
+                None,
+                source=source,
+                kind="empty",
+            )
+
+        return make_turn(
+            user_text,
+            "Reply",
+            source=source,
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    first = companion_session.submit(
+        "   "
+    )
+
+    second = companion_session.submit(
+        "Now I'm back."
+    )
+
+    assert first.kind == "empty"
+    assert second.kind == "conversation"
+
+    assert observed == [
+        (
+            "   ",
+            False,
+            None,
+        ),
+        (
+            "Now I'm back.",
+            True,
+            current,
+        ),
+    ]
+
+
+def test_keyboard_interrupt_retains_restored_temporal_context(
+    monkeypatch,
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    current = (
+        base
+        + timedelta(
+            hours=4,
+        )
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    store.save_completed_exchange(
+        "Earlier question",
+        "Earlier reply",
+        completed_at=base,
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "_utc_now",
+        lambda: current,
+    )
+
+    observed = []
+    attempts = 0
+
+    def fake_process(
+        user_text,
+        source="text",
+        runtime_store=None,
+        include_temporal_context=False,
+        current_at=None,
+    ):
+        nonlocal attempts
+
+        attempts += 1
+
+        observed.append(
+            (
+                include_temporal_context,
+                current_at,
+            )
+        )
+
+        if attempts == 1:
+            raise KeyboardInterrupt()
+
+        return make_turn(
+            user_text,
+            "Recovered reply",
+            source=source,
+        )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        fake_process,
+    )
+
+    with pytest.raises(
+        KeyboardInterrupt
+    ):
+        companion_session.submit(
+            "Interrupted restored turn"
+        )
+
+    companion_session.submit(
+        "Retry restored turn"
+    )
+
+    assert observed == [
+        (
+            True,
+            current,
+        ),
+        (
+            True,
+            current,
+        ),
     ]

@@ -47,6 +47,8 @@ def _generate_durable_response(
     *,
     turn_guidance,
     runtime_store,
+    include_temporal_context=False,
+    current_at=None,
 ):
     api_host = (
         lmstudio_api_host_from_url(
@@ -63,7 +65,10 @@ def _generate_durable_response(
                 store=runtime_store,
                 current_user_text=user_text,
                 turn_guidance=turn_guidance,
-                include_temporal_context=False,
+                include_temporal_context=(
+                    include_temporal_context
+                ),
+                current_at=current_at,
                 context_window_tokens=(
                     adapter.get_context_length()
                 ),
@@ -95,6 +100,8 @@ def ask_companion(
     *,
     turn_guidance=None,
     runtime_store=None,
+    include_temporal_context=False,
+    current_at=None,
 ):
 
     global conversation_history
@@ -141,6 +148,10 @@ def ask_companion(
                 user_text,
                 turn_guidance=turn_guidance,
                 runtime_store=runtime_store,
+                include_temporal_context=(
+                    include_temporal_context
+                ),
+                current_at=current_at,
             )
         )
 
