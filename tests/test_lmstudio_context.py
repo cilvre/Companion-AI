@@ -10,6 +10,7 @@ from app.context_builder import (
 from app.lmstudio_context import (
     LMStudioContextAdapter,
     LMStudioContextError,
+    lmstudio_api_host_from_url,
     serialize_lmstudio_context,
 )
 
@@ -551,3 +552,25 @@ def test_adapter_close_is_idempotent():
     adapter.close()
 
     assert client.closed is True
+
+
+def test_api_host_is_derived_from_chat_completions_url():
+    assert lmstudio_api_host_from_url(
+        "http://127.0.0.1:1234/v1/chat/completions"
+    ) == "127.0.0.1:1234"
+
+
+def test_api_host_defaults_to_http_port():
+    assert lmstudio_api_host_from_url(
+        "http://lmstudio.example/v1/chat/completions"
+    ) == "lmstudio.example:80"
+
+
+def test_api_host_rejects_non_http_transport():
+    with pytest.raises(
+        ValueError,
+        match="must use http",
+    ):
+        lmstudio_api_host_from_url(
+            "https://lmstudio.example/v1/chat/completions"
+        )

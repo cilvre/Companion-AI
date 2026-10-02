@@ -92,10 +92,35 @@ def _analyze_current_user_memory(
     return clarification_candidate
 
 
+def _ask_companion_for_turn(
+    text,
+    *,
+    turn_guidance=None,
+    runtime_store=None,
+):
+    kwargs = {}
+
+    if turn_guidance is not None:
+        kwargs[
+            "turn_guidance"
+        ] = turn_guidance
+
+    if runtime_store is not None:
+        kwargs[
+            "runtime_store"
+        ] = runtime_store
+
+    return ask_companion(
+        text,
+        **kwargs,
+    )
+
+
 def process_companion_turn(
     user_text: str,
     *,
     source: str = "text",
+    runtime_store=None,
 ) -> CompanionTurn:
     """
     Process one textual companion turn.
@@ -147,15 +172,23 @@ def process_companion_turn(
     )
 
     if clarification_candidate is None:
-        answer = ask_companion(text)
+        answer = (
+            _ask_companion_for_turn(
+                text,
+                runtime_store=runtime_store,
+            )
+        )
     else:
-        answer = ask_companion(
-            text,
-            turn_guidance=(
-                _clarification_turn_guidance(
-                    clarification_candidate
-                )
-            ),
+        answer = (
+            _ask_companion_for_turn(
+                text,
+                turn_guidance=(
+                    _clarification_turn_guidance(
+                        clarification_candidate
+                    )
+                ),
+                runtime_store=runtime_store,
+            )
         )
 
     if not answer:

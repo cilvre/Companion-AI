@@ -542,7 +542,7 @@ def test_restored_transcript_keeps_local_cursor_separate_from_durable_ids(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text": make_turn(
+        lambda user_text, source="text", runtime_store=None: make_turn(
             user_text,
             "Fresh reply",
             source=source,
@@ -680,8 +680,13 @@ def test_persistent_submit_persists_user_before_processing(
     def fake_process(
         user_text,
         source="text",
+        runtime_store=None,
     ):
-        exchanges = store.load_exchanges()
+        assert runtime_store is not None
+
+        exchanges = (
+            runtime_store.load_exchanges()
+        )
 
         assert len(exchanges) == 1
 
@@ -787,7 +792,7 @@ def test_persistent_no_response_is_completed_user_only_turn(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text": make_turn(
+        lambda user_text, source="text", runtime_store=None: make_turn(
             user_text.strip(),
             None,
             source=source.strip() or "text",
@@ -845,7 +850,7 @@ def test_persistent_command_records_final_command_kind(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text": make_turn(
+        lambda user_text, source="text", runtime_store=None: make_turn(
             user_text,
             "Legacy conversation command response.",
             source=source,
@@ -902,6 +907,7 @@ def test_persistent_processing_exception_marks_exchange_failed(
     def fail_processing(
         user_text,
         source="text",
+        runtime_store=None,
     ):
         raise RuntimeError(
             "simulated turn failure"
@@ -963,6 +969,7 @@ def test_persistent_keyboard_interrupt_marks_exchange_interrupted(
     def interrupt_processing(
         user_text,
         source="text",
+        runtime_store=None,
     ):
         raise KeyboardInterrupt()
 
@@ -1062,7 +1069,7 @@ def test_persistent_submit_keeps_session_aligned_with_durable_retention(
     monkeypatch.setattr(
         session,
         "process_companion_turn",
-        lambda user_text, source="text": make_turn(
+        lambda user_text, source="text", runtime_store=None: make_turn(
             user_text,
             "Newest reply",
             source=source,

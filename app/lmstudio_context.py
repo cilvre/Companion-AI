@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 import lmstudio as lms
 
 from app.context_builder import (
@@ -35,6 +37,57 @@ def _required_identifier(
         )
 
     return cleaned
+
+
+def lmstudio_api_host_from_url(
+    value,
+):
+    """
+    Derive the SDK host:port from an LM Studio HTTP API URL.
+
+    The REST transport and SDK must target the same server. Unsupported
+    URL forms fail closed rather than silently selecting another host.
+    """
+
+    value = _required_identifier(
+        value,
+        label="LM Studio URL",
+    )
+
+    parsed = urlsplit(
+        value
+    )
+
+    if parsed.scheme != "http":
+        raise ValueError(
+            "LM Studio URL must use http"
+        )
+
+    if parsed.hostname is None:
+        raise ValueError(
+            "LM Studio URL must contain a hostname"
+        )
+
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            "LM Studio URL must contain a valid port"
+        ) from exc
+
+    if port is None:
+        port = 80
+
+    hostname = parsed.hostname
+
+    if ":" in hostname:
+        hostname = (
+            f"[{hostname}]"
+        )
+
+    return (
+        f"{hostname}:{port}"
+    )
 
 
 def serialize_lmstudio_context(

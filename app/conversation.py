@@ -1,6 +1,20 @@
-from app.config import MAX_HISTORY_MESSAGES
-from app.prompt import build_system_prompt
+from app.config import (
+    LLM_CONTEXT_SAFETY_TOKENS,
+    LLM_MAX_RESPONSE_TOKENS,
+    LM_MODEL,
+    LM_STUDIO_URL,
+    MAX_HISTORY_MESSAGES,
+)
+from app.context_assembly import (
+    build_conversation_context,
+)
 from app.llm import generate_response
+from app.lmstudio_context import (
+    LMStudioContextAdapter,
+    lmstudio_api_host_from_url,
+    serialize_lmstudio_context,
+)
+from app.prompt import build_system_prompt
 
 # ============================================================
 # Conversation state
@@ -28,42 +42,107 @@ def trim_conversation_history(history, max_messages):
 # Companion conversation
 # ============================================================
 
+def _generate_durable_response(
+    user_text,
+    *,
+    turn_guidance,
+    runtime_store,
+):
+    api_host = (
+        lmstudio_api_host_from_url(
+            LM_STUDIO_URL
+        )
+    )
+
+    with LMStudioContextAdapter(
+        api_host=api_host,
+        model_key=LM_MODEL,
+    ) as adapter:
+        context = (
+            build_conversation_context(
+                store=runtime_store,
+                current_user_text=user_text,
+                turn_guidance=turn_guidance,
+                include_temporal_context=False,
+                context_window_tokens=(
+                    adapter.get_context_length()
+                ),
+                reserved_response_tokens=(
+                    LLM_MAX_RESPONSE_TOKENS
+                ),
+                safety_tokens=(
+                    LLM_CONTEXT_SAFETY_TOKENS
+                ),
+                count_context_tokens=(
+                    adapter.count_context_tokens
+                ),
+            )
+        )
+
+    messages = (
+        serialize_lmstudio_context(
+            context.messages
+        )
+    )
+
+    return generate_response(
+        messages
+    )
+
+
 def ask_companion(
     user_text,
     *,
     turn_guidance=None,
+    runtime_store=None,
 ):
 
     global conversation_history
 
     print("\nThinking...")
 
-    system_prompt = build_system_prompt()
+    if runtime_store is None:
+        system_prompt = build_system_prompt()
 
-    if turn_guidance:
-        system_prompt += (
-            "\n\n"
-            "TURN-SPECIFIC GUIDANCE:\n"
-            f"{turn_guidance}"
+        if turn_guidance:
+            system_prompt += (
+                "\n\n"
+                "TURN-SPECIFIC GUIDANCE:\n"
+                f"{turn_guidance}"
+            )
+
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt,
+            }
+        ]
+
+        messages.extend(
+            conversation_history
         )
 
-    messages = [
-        {
-            "role": "system",
-            "content": system_prompt,
-        }
-    ]
+        messages.append(
+            {
+                "role": "user",
+                "content": user_text,
+            }
+        )
 
-    messages.extend(conversation_history)
+        answer, reasoning = (
+            generate_response(
+                messages
+            )
+        )
 
-    messages.append(
-        {
-            "role": "user",
-            "content": user_text,
-        }
-    )
-
-    answer, reasoning = generate_response(messages)
+    else:
+        answer, reasoning = (
+            _generate_durable_response(
+                user_text,
+                turn_guidance=turn_guidance,
+                runtime_store=runtime_store,
+            )
+        )
 
     if not answer:
 
@@ -79,24 +158,31 @@ def ask_companion(
 
         return None
 
-    # Keep short-term conversation history.
-    conversation_history.append(
-        {
-            "role": "user",
-            "content": user_text,
-        }
-    )
-
-    conversation_history.append(
-        {
-            "role": "assistant",
-            "content": answer,
-        }
-    )
-
-    if len(conversation_history) > MAX_HISTORY_MESSAGES:
-        conversation_history = trim_conversation_history(
-            conversation_history, MAX_HISTORY_MESSAGES
+    # Legacy/direct callers retain their existing in-memory history.
+    # Persistent sessions use runtime.db as inference-history authority.
+    if runtime_store is None:
+        conversation_history.append(
+            {
+                "role": "user",
+                "content": user_text,
+            }
         )
+
+        conversation_history.append(
+            {
+                "role": "assistant",
+                "content": answer,
+            }
+        )
+
+        if len(
+            conversation_history
+        ) > MAX_HISTORY_MESSAGES:
+            conversation_history = (
+                trim_conversation_history(
+                    conversation_history,
+                    MAX_HISTORY_MESSAGES,
+                )
+            )
 
     return answer

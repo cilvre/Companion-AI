@@ -247,6 +247,9 @@ class CompanionSession:
                 turn = process_companion_turn(
                     user_text,
                     source=source,
+                    runtime_store=(
+                        self._runtime_store
+                    ),
                 )
 
             except KeyboardInterrupt:
