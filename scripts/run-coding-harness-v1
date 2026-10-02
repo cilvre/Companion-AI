@@ -14,7 +14,7 @@ main() {
     EXPECTED_V1_VERSION="1.18.30"
 
     MODEL_PROVIDER="lmstudio"
-    MODEL_ID="qwen3-coder-next-q8"
+    MODEL_ID="qwen/qwen3-coder-next"
     MODEL_REF="$MODEL_PROVIDER/$MODEL_ID"
 
     STRIX_BASE_URL="http://192.168.1.172:1234/v1"

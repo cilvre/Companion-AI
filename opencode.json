@@ -1,40 +1,27 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "lmstudio/google/gemma-4-31b-qat",
+  "model": "lmstudio/qwen/qwen3-coder-next",
   "provider": {
     "lmstudio": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "LM Studio",
+      "name": "LM Studio Strix",
       "options": {
-        "baseURL": "http://192.168.1.208:1234/v1",
+        "apiKey": "lm-studio",
+        "baseURL": "http://192.168.1.172:1234/v1",
         "chunkTimeout": false
       },
       "models": {
-        "google/gemma-4-31b-qat": {
-          "name": "Gemma 4 31B QAT",
+        "qwen/qwen3-coder-next": {
+          "name": "Qwen3 Coder Next",
           "limit": {
-            "context": 49152,
+            "context": 32768,
             "output": 8192
           }
         },
-        "qwen/qwen3.8-27b": {
-          "name": "Qwen3.8 27B",
+        "google/gemma-4-31b": {
+          "name": "Gemma 4 31B",
           "limit": {
-            "context": 49152,
-            "output": 16384
-          }
-        },
-        "qwen/qwen3-30b-a3b-2507": {
-          "name": "Qwen3 30B A3B Instruct 2507",
-          "limit": {
-            "context": 49152,
-            "output": 8192
-          }
-        },
-        "mistralai/devstral-small-2-2512": {
-          "name": "Devstral Small 2 2512",
-          "limit": {
-            "context": 49152,
+            "context": 32768,
             "output": 8192
           }
         }

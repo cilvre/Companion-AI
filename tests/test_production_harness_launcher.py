@@ -48,7 +48,7 @@ def test_production_launcher_pins_initial_qwen_role_assignment():
     text = launcher_text()
 
     assert (
-        'MODEL_ID="qwen3-coder-next-q8"'
+        'MODEL_ID="qwen/qwen3-coder-next"'
         in text
     )
 
