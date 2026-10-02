@@ -11,10 +11,13 @@ from app.context_builder import (
 
 
 def count_characters(
-    message,
+    messages,
 ):
-    return len(
-        message.content
+    return sum(
+        len(
+            message.content
+        )
+        for message in messages
     )
 
 
@@ -51,7 +54,7 @@ def test_required_system_and_current_turn_are_always_present():
         context_window_tokens=100,
         reserved_response_tokens=20,
         safety_tokens=10,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert [
@@ -90,7 +93,7 @@ def test_required_context_fails_instead_of_being_truncated():
             context_window_tokens=11,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 count_characters
             ),
         )
@@ -124,7 +127,7 @@ def test_history_is_selected_newest_first_and_emitted_chronologically():
         context_window_tokens=22,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert (
@@ -199,7 +202,7 @@ def test_history_exchange_is_never_partially_included():
         context_window_tokens=12,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert (
@@ -239,7 +242,7 @@ def test_hidden_system_fragments_have_explicit_source_identity():
         context_window_tokens=18,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert [
@@ -308,7 +311,7 @@ def test_oversized_optional_fragment_is_omitted_without_dropping_history():
         context_window_tokens=10,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert (
@@ -345,7 +348,7 @@ def test_provider_serialization_strips_internal_context_metadata():
         context_window_tokens=20,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert result.to_provider_messages() == (
@@ -405,7 +408,7 @@ def test_budget_reservations_reduce_only_available_input_capacity():
         context_window_tokens=20,
         reserved_response_tokens=5,
         safety_tokens=3,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert result.input_token_budget == 12
@@ -438,7 +441,7 @@ def test_context_build_is_deterministic_for_identical_inputs():
         "context_window_tokens": 20,
         "reserved_response_tokens": 1,
         "safety_tokens": 1,
-        "count_message_tokens": (
+        "count_context_tokens": (
             count_characters
         ),
     }
@@ -452,6 +455,98 @@ def test_context_build_is_deterministic_for_identical_inputs():
     )
 
     assert second == first
+
+
+def test_counter_receives_complete_ordered_candidate_context():
+    history = (
+        exchange(
+            "recent",
+            "U",
+            "A",
+        ),
+    )
+
+    seen = []
+
+    def count_complete_context(
+        messages,
+    ):
+        seen.append(
+            tuple(
+                (
+                    message.role,
+                    message.content,
+                )
+                for message in messages
+            )
+        )
+
+        content_tokens = sum(
+            len(
+                message.content
+            )
+            for message in messages
+        )
+
+        # Simulate chat-template overhead that only exists once the
+        # conversation contains more than the mandatory two messages.
+        if len(messages) > 2:
+            return (
+                content_tokens
+                + 10
+            )
+
+        return content_tokens
+
+    result = build_context(
+        system_prompt="S",
+        current_user_text="N",
+        history_exchanges=history,
+        context_window_tokens=10,
+        reserved_response_tokens=0,
+        safety_tokens=0,
+        count_context_tokens=(
+            count_complete_context
+        ),
+    )
+
+    assert (
+        result.included_history_exchange_ids
+        == ()
+    )
+
+    assert result.used_input_tokens == 2
+
+    assert seen == [
+        (
+            (
+                "system",
+                "S",
+            ),
+            (
+                "user",
+                "N",
+            ),
+        ),
+        (
+            (
+                "system",
+                "S",
+            ),
+            (
+                "user",
+                "U",
+            ),
+            (
+                "assistant",
+                "A",
+            ),
+            (
+                "user",
+                "N",
+            ),
+        ),
+    ]
 
 
 def test_token_counter_must_return_nonnegative_integer():
@@ -476,7 +571,7 @@ def test_token_counter_must_return_nonnegative_integer():
             context_window_tokens=20,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 lambda _message: 1.5
             ),
         )
@@ -491,7 +586,7 @@ def test_token_counter_must_return_nonnegative_integer():
             context_window_tokens=20,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 lambda _message: -1
             ),
         )

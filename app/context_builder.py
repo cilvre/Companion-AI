@@ -287,12 +287,14 @@ class ContextBuildResult:
         )
 
 
-def _count_message(
+def _count_context(
     counter,
-    message,
+    messages,
 ):
     value = counter(
-        message
+        tuple(
+            messages
+        )
     )
 
     if (
@@ -300,13 +302,13 @@ def _count_message(
         or not isinstance(value, int)
     ):
         raise TypeError(
-            "count_message_tokens must return "
+            "count_context_tokens must return "
             "an integer"
         )
 
     if value < 0:
         raise ValueError(
-            "count_message_tokens must not "
+            "count_context_tokens must not "
             "return a negative value"
         )
 
@@ -328,6 +330,37 @@ def _history_messages(
     )
 
 
+def _compose_context_messages(
+    *,
+    system_message,
+    included_fragments,
+    selected_history_reverse,
+    current_user_message,
+):
+    emitted = [
+        system_message,
+    ]
+
+    emitted.extend(
+        included_fragments
+    )
+
+    for _exchange, messages in reversed(
+        selected_history_reverse
+    ):
+        emitted.extend(
+            messages
+        )
+
+    emitted.append(
+        current_user_message
+    )
+
+    return tuple(
+        emitted
+    )
+
+
 def build_context(
     *,
     system_prompt: str,
@@ -337,8 +370,8 @@ def build_context(
     context_window_tokens: int,
     reserved_response_tokens: int,
     safety_tokens: int,
-    count_message_tokens: Callable[
-        [ContextMessage],
+    count_context_tokens: Callable[
+        [tuple[ContextMessage, ...]],
         int,
     ],
 ) -> ContextBuildResult:
@@ -355,16 +388,20 @@ def build_context(
       1. hidden system fragments, in caller order
       2. most recent complete conversation exchanges
 
+    Every budget decision counts the complete ordered candidate model
+    context. This allows provider-specific prompt templates and message
+    boundary overhead to be represented exactly.
+
     History is admitted newest-first but emitted chronologically.
     If one older exchange does not fit, selection stops there rather
     than skipping around it to insert even older conversation.
     """
 
     if not callable(
-        count_message_tokens
+        count_context_tokens
     ):
         raise TypeError(
-            "count_message_tokens must be callable"
+            "count_context_tokens must be callable"
         )
 
     context_window_tokens = (
@@ -418,19 +455,14 @@ def build_context(
         source="current_user",
     )
 
-    system_tokens = _count_message(
-        count_message_tokens,
+    required_messages = (
         system_message,
-    )
-
-    current_tokens = _count_message(
-        count_message_tokens,
         current_user_message,
     )
 
-    required_tokens = (
-        system_tokens
-        + current_tokens
+    required_tokens = _count_context(
+        count_context_tokens,
+        required_messages,
     )
 
     if required_tokens > input_budget:
@@ -484,10 +516,6 @@ def build_context(
         )
 
     used_tokens = required_tokens
-    remaining_tokens = (
-        input_budget
-        - required_tokens
-    )
 
     included_fragments = []
     omitted_fragment_sources = []
@@ -499,20 +527,34 @@ def build_context(
             source=fragment.source,
         )
 
-        cost = _count_message(
-            count_message_tokens,
+        candidate_fragments = (
+            *included_fragments,
             message,
         )
 
-        if cost <= remaining_tokens:
-            included_fragments.append(
-                (
-                    message,
-                    cost,
-                )
+        candidate_messages = (
+            _compose_context_messages(
+                system_message=system_message,
+                included_fragments=(
+                    candidate_fragments
+                ),
+                selected_history_reverse=(),
+                current_user_message=(
+                    current_user_message
+                ),
             )
-            remaining_tokens -= cost
-            used_tokens += cost
+        )
+
+        candidate_tokens = _count_context(
+            count_context_tokens,
+            candidate_messages,
+        )
+
+        if candidate_tokens <= input_budget:
+            included_fragments.append(
+                message
+            )
+            used_tokens = candidate_tokens
         else:
             omitted_fragment_sources.append(
                 fragment.source
@@ -527,27 +569,45 @@ def build_context(
             exchange
         )
 
-        cost = sum(
-            _count_message(
-                count_message_tokens,
-                message,
-            )
-            for message in messages
+        candidate_history_reverse = (
+            *selected_history_reverse,
+            (
+                exchange,
+                messages,
+            ),
         )
 
-        if cost > remaining_tokens:
+        candidate_messages = (
+            _compose_context_messages(
+                system_message=system_message,
+                included_fragments=(
+                    included_fragments
+                ),
+                selected_history_reverse=(
+                    candidate_history_reverse
+                ),
+                current_user_message=(
+                    current_user_message
+                ),
+            )
+        )
+
+        candidate_tokens = _count_context(
+            count_context_tokens,
+            candidate_messages,
+        )
+
+        if candidate_tokens > input_budget:
             break
 
         selected_history_reverse.append(
             (
                 exchange,
                 messages,
-                cost,
             )
         )
 
-        remaining_tokens -= cost
-        used_tokens += cost
+        used_tokens = candidate_tokens
 
     selected_history = tuple(
         reversed(
@@ -568,36 +628,26 @@ def build_context(
         else history
     )
 
-    emitted = [
-        system_message,
-    ]
-
-    emitted.extend(
-        message
-        for message, _cost
-        in included_fragments
-    )
-
-    for _exchange, messages, _cost in (
-        selected_history
-    ):
-        emitted.extend(
-            messages
-        )
-
-    emitted.append(
-        current_user_message
+    emitted = _compose_context_messages(
+        system_message=system_message,
+        included_fragments=(
+            included_fragments
+        ),
+        selected_history_reverse=(
+            selected_history_reverse
+        ),
+        current_user_message=(
+            current_user_message
+        ),
     )
 
     return ContextBuildResult(
-        messages=tuple(
-            emitted
-        ),
+        messages=emitted,
         input_token_budget=input_budget,
         used_input_tokens=used_tokens,
         included_history_exchange_ids=tuple(
             exchange.exchange_id
-            for exchange, _messages, _cost
+            for exchange, _messages
             in selected_history
         ),
         omitted_history_exchange_ids=tuple(
@@ -606,7 +656,7 @@ def build_context(
         ),
         included_system_sources=tuple(
             message.source
-            for message, _cost
+            for message
             in included_fragments
         ),
         omitted_system_sources=tuple(

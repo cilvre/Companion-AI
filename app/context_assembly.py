@@ -65,7 +65,7 @@ def build_conversation_context(
     context_window_tokens,
     reserved_response_tokens,
     safety_tokens,
-    count_message_tokens,
+    count_context_tokens,
 ):
     """
     Compose all current runtime context into one deterministic build.
@@ -141,7 +141,7 @@ def build_conversation_context(
             reserved_response_tokens
         ),
         safety_tokens=safety_tokens,
-        count_message_tokens=(
-            count_message_tokens
+        count_context_tokens=(
+            count_context_tokens
         ),
     )

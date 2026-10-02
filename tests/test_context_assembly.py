@@ -30,10 +30,13 @@ BASE = datetime(
 
 
 def count_characters(
-    message,
+    messages,
 ):
-    return len(
-        message.content
+    return sum(
+        len(
+            message.content
+        )
+        for message in messages
     )
 
 
@@ -88,7 +91,7 @@ def test_assembly_combines_prompt_durable_history_and_current_turn(
         context_window_tokens=1000,
         reserved_response_tokens=100,
         safety_tokens=50,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert [
@@ -168,7 +171,7 @@ def test_turn_guidance_is_part_of_required_system_prompt(
         context_window_tokens=200,
         reserved_response_tokens=20,
         safety_tokens=10,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert result.messages[0].role == (
@@ -212,7 +215,7 @@ def test_required_turn_guidance_cannot_be_budget_dropped(
             context_window_tokens=12,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 count_characters
             ),
         )
@@ -241,7 +244,7 @@ def test_blank_turn_guidance_is_rejected(
             context_window_tokens=100,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 count_characters
             ),
         )
@@ -272,7 +275,7 @@ def test_non_string_turn_guidance_is_rejected(
             context_window_tokens=100,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 count_characters
             ),
         )
@@ -309,7 +312,7 @@ def test_temporal_context_is_added_when_caller_marks_turn_eligible(
         context_window_tokens=1000,
         reserved_response_tokens=100,
         safety_tokens=50,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     elapsed = [
@@ -365,7 +368,7 @@ def test_temporal_context_respects_suppression_policy(
         context_window_tokens=1000,
         reserved_response_tokens=100,
         safety_tokens=50,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert all(
@@ -403,7 +406,7 @@ def test_temporal_context_requires_explicit_current_time(
             context_window_tokens=100,
             reserved_response_tokens=0,
             safety_tokens=0,
-            count_message_tokens=(
+            count_context_tokens=(
                 count_characters
             ),
         )
@@ -442,7 +445,7 @@ def test_temporal_lookup_is_not_used_when_turn_is_not_eligible(
         context_window_tokens=100,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert [
@@ -490,7 +493,7 @@ def test_history_budgeting_remains_owned_by_context_builder(
         context_window_tokens=10,
         reserved_response_tokens=0,
         safety_tokens=0,
-        count_message_tokens=count_characters,
+        count_context_tokens=count_characters,
     )
 
     assert (
@@ -540,7 +543,7 @@ def test_assembly_is_deterministic_for_identical_explicit_inputs(
         "context_window_tokens": 1000,
         "reserved_response_tokens": 100,
         "safety_tokens": 50,
-        "count_message_tokens": (
+        "count_context_tokens": (
             count_characters
         ),
     }
