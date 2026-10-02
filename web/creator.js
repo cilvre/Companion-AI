@@ -1763,9 +1763,7 @@ async function saveReviewChanges(
 }
 
 
-async function createCompanionFromReview(
-  form,
-  creator,
+async function createCompanionFromVoiceSetup(
   button,
   status
 ) {
@@ -1786,17 +1784,10 @@ async function createCompanionFromReview(
 
   try {
     if (!creationAlreadySubmitted) {
-      // Persist exactly what is visible before crossing the
-      // irreversible companion-persistence boundary.
-      await persistReviewChanges(
-        form,
-        creator
-      );
-
       // From this point onward a lost response is ambiguous:
       // the server may already have created the companion.
       // Retries therefore go directly through the idempotent
-      // creation endpoint instead of trying to edit Review again.
+      // creation endpoint.
       button.dataset.creationSubmitted = (
         "true"
       );
@@ -1816,9 +1807,6 @@ async function createCompanionFromReview(
     const payload = await response.json();
 
     if (!response.ok) {
-      // A normal HTTP failure from the creation endpoint means
-      // persistence did not succeed. Review remains authoritative
-      // and may be saved again before another attempt.
       delete button.dataset.creationSubmitted;
 
       throw new Error(
@@ -2155,6 +2143,63 @@ function buildExistingVoicePicker() {
 }
 
 
+async function acceptReview(
+  form,
+  creator,
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+  status.textContent = (
+    "Saving persona review…"
+  );
+
+  try {
+    const updated = await persistReviewChanges(
+      form,
+      creator
+    );
+
+    if (
+      updated.draft
+      && updated.draft.saved === false
+    ) {
+      renderCreatorState(
+        updated
+      );
+
+      throw new Error(
+        "The persona review could not be saved. "
+        + "Retry before continuing to Voice Setup."
+      );
+    }
+
+    const accepted = await creatorPost(
+      "/api/creator/review/accept",
+      {}
+    );
+
+    renderCreatorState(
+      accepted
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not continue to Voice Setup."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not continue to Voice Setup."
+    );
+
+    button.disabled = false;
+  }
+}
+
+
 function renderFinalReview(
   creator
 ) {
@@ -2182,8 +2227,8 @@ function renderFinalReview(
 
   guidance.textContent = (
     "These are the generated persona sections. "
-    + "Edit anything that does not feel right, then "
-    + "choose their voice below."
+    + "Edit anything that does not feel right. "
+    + "When the persona feels right, continue to Voice Setup."
   );
 
   introduction.append(
@@ -2286,12 +2331,32 @@ function renderFinalReview(
   save.className = "primary-button";
   save.textContent = "Save review changes";
 
-  actions.appendChild(
-    save
+  const continueButton = document.createElement(
+    "button"
   );
 
-  form.appendChild(
-    actions
+  continueButton.type = "button";
+  continueButton.className = "primary-button";
+  continueButton.textContent = (
+    "Continue to Voice Setup"
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  actions.append(
+    save,
+    continueButton
+  );
+
+  form.append(
+    actions,
+    status
   );
 
   form.addEventListener(
@@ -2306,8 +2371,61 @@ function renderFinalReview(
     }
   );
 
+  continueButton.addEventListener(
+    "click",
+    () => {
+      acceptReview(
+        form,
+        creator,
+        continueButton,
+        status
+      );
+    }
+  );
+
   questionsRoot.appendChild(
     form
+  );
+}
+
+
+function renderVoiceSetup(
+  creator
+) {
+  const review = creator.review;
+
+  const introduction = document.createElement(
+    "div"
+  );
+
+  introduction.className = (
+    "creator-review-introduction"
+  );
+
+  const heading = document.createElement(
+    "h2"
+  );
+
+  heading.textContent = (
+    `Choose ${review.display_name}'s voice`
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "The persona is accepted. Choose and save "
+    + "a voice for them before finishing creation."
+  );
+
+  introduction.append(
+    heading,
+    guidance
+  );
+
+  questionsRoot.appendChild(
+    introduction
   );
 
   questionsRoot.appendChild(
@@ -2335,7 +2453,7 @@ function renderFinalReview(
   );
 
   createGuidance.textContent = (
-    "When the review and voice are ready, "
+    "After choosing and saving their voice, "
     + "create the companion."
   );
 
@@ -2360,9 +2478,7 @@ function renderFinalReview(
   createButton.addEventListener(
     "click",
     () => {
-      createCompanionFromReview(
-        form,
-        creator,
+      createCompanionFromVoiceSetup(
         createButton,
         createStatus
       );
@@ -2488,6 +2604,13 @@ function renderCreatorState(
       "Review the generated persona before continuing."
     );
   } else if (
+    creator.stage.id === "voice_setup"
+    && creator.review.status === "ready"
+  ) {
+    progressText.textContent = (
+      "Choose and save their voice before creating the companion."
+    );
+  } else if (
     creator.stage.id === "persona_synthesis"
   ) {
     progressText.textContent = (
@@ -2529,6 +2652,21 @@ function renderCreatorState(
     && creator.review.status === "ready"
   ) {
     renderFinalReview(
+      creator
+    );
+
+    scheduleSynthesisPoll(
+      creator
+    );
+
+    return;
+  }
+
+  if (
+    creator.stage.id === "voice_setup"
+    && creator.review.status === "ready"
+  ) {
+    renderVoiceSetup(
       creator
     );
 

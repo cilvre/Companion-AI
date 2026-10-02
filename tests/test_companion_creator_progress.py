@@ -43,7 +43,7 @@ def test_section_and_overall_progress_are_separate():
     assert progress.overall_percent == 15
 
     assert progress.stage_number == 2
-    assert progress.stage_count == 10
+    assert progress.stage_count == 11
 
 
 def test_completed_section_is_full_when_revisited():

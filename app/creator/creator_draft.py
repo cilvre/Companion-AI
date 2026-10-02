@@ -1747,12 +1747,13 @@ class CreatorDraft:
                 self.session.current_stage_id
                 not in {
                     "review",
+                    "voice_setup",
                     "creation",
                 }
             ):
                 raise ValueError(
                     "review synthesis is only valid "
-                    "during review or creation"
+                    "during review, voice setup, or creation"
                 )
 
             if any(
@@ -1789,12 +1790,13 @@ class CreatorDraft:
             self.session.current_stage_id
             in {
                 "review",
+                "voice_setup",
                 "creation",
             }
         ):
             raise ValueError(
-                "review or creation stage requires "
-                "review synthesis"
+                "review, voice setup, or creation stage "
+                "requires review synthesis"
             )
 
         object.__setattr__(

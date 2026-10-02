@@ -646,6 +646,7 @@ def test_creation_stage_reaches_100_only_after_completion():
             in {
                 "persona_synthesis",
                 "review",
+                "voice_setup",
             }
         ):
             session.mark_current_stage_complete()

@@ -4264,6 +4264,24 @@ def test_creator_voice_selection_autosaves_and_restores(
         display_name="Warm Voice",
     )
 
+    with pytest.raises(
+        RuntimeError,
+        match="voice setup",
+    ):
+        creator_state.update_review_voice_selection(
+            selection
+        )
+
+    creator_state.accept_review()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "voice_setup"
+    )
+
     creator_state.update_review_voice_selection(
         selection
     )
@@ -4299,7 +4317,7 @@ def test_creator_voice_selection_autosaves_and_restores(
 
     assert (
         session.current_stage.id
-        == "review"
+        == "voice_setup"
     )
 
     review = resumed.review()
@@ -4477,6 +4495,20 @@ def test_browser_creator_selects_existing_voice_by_opaque_id(
             )
         )
 
+        accepted = post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        assert accepted[
+            "creator"
+        ][
+            "stage"
+        ][
+            "id"
+        ] == "voice_setup"
+
         catalog = read_json(
             server,
             "/api/creator/voices",
@@ -4650,6 +4682,64 @@ def test_creator_javascript_offers_existing_voice_selection(
 
 
 
+def test_creator_javascript_separates_review_and_voice_setup(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    review_start = javascript.index(
+        "function renderFinalReview"
+    )
+
+    voice_start = javascript.index(
+        "function renderVoiceSetup"
+    )
+
+    continue_start = javascript.index(
+        "async function continueSection",
+        voice_start,
+    )
+
+    review_block = javascript[
+        review_start:voice_start
+    ]
+
+    voice_block = javascript[
+        voice_start:continue_start
+    ]
+
+    assert (
+        "buildExistingVoicePicker"
+        not in review_block
+    )
+
+    assert (
+        "buildExistingVoicePicker"
+        in voice_block
+    )
+
+    assert (
+        "Continue to Voice Setup"
+        in review_block
+    )
+
+    assert (
+        "/api/creator/review/accept"
+        in javascript
+    )
+
+
 def redirect_browser_creation_storage(
     monkeypatch,
     tmp_path,
@@ -4683,10 +4773,20 @@ def redirect_browser_creation_storage(
 def complete_browser_creator_with_voice(
     server,
 ):
-    creator_state, state = (
+    creator_state, _state = (
         complete_browser_creator_to_review(
             server
         )
+    )
+
+    creator_state.accept_review()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "voice_setup"
     )
 
     creator_state.update_review_voice_selection(
@@ -4699,7 +4799,7 @@ def complete_browser_creator_with_voice(
 
     return (
         creator_state,
-        state,
+        creator_state.serialized_state(),
     )
 
 
@@ -4759,6 +4859,47 @@ def test_browser_creator_create_requires_final_review(
     ).is_dir()
 
 
+def test_browser_creator_create_requires_voice_setup(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 409
+    finally:
+        error.close()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "review"
+    )
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+
 def test_browser_creator_create_requires_voice(
     chooser_server,
 ):
@@ -4769,6 +4910,16 @@ def test_browser_creator_create_requires_voice(
     )
 
     draft_id = creator_state.draft_id()
+
+    creator_state.accept_review()
+
+    assert (
+        creator_state
+        .session()
+        .current_stage
+        .id
+        == "voice_setup"
+    )
 
     with pytest.raises(
         HTTPError,
@@ -4791,7 +4942,7 @@ def test_browser_creator_create_requires_voice(
         .session()
         .current_stage
         .id
-        == "review"
+        == "voice_setup"
     )
 
     assert creator_state.review() is not None
@@ -5106,7 +5257,7 @@ def test_browser_creator_collision_preserves_review_and_draft(
         .session()
         .current_stage
         .id
-        == "review"
+        == "voice_setup"
     )
 
     assert creator_state.review() is not None
@@ -5184,7 +5335,7 @@ def test_browser_creator_persistence_failure_preserves_review_and_draft(
         .session()
         .current_stage
         .id
-        == "review"
+        == "voice_setup"
     )
 
     assert creator_state.review() is not None
@@ -5540,7 +5691,7 @@ def test_creator_javascript_returns_created_companion_to_chooser(
 
     start = javascript.index(
         "async function "
-        "createCompanionFromReview"
+        "createCompanionFromVoiceSetup"
     )
 
     end = javascript.index(

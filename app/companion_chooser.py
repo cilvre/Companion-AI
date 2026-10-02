@@ -1503,6 +1503,52 @@ class CompanionCreatorWebState:
 
             return self._review
 
+    def accept_review(
+        self,
+    ):
+        """
+        Accept the reviewed persona and enter Voice Setup.
+
+        The reviewed synthesis remains authoritative. This transition
+        performs no voice selection, voice materialization, companion
+        persistence, model work, or runtime activation.
+        """
+
+        with self._lock:
+            if self._session is None:
+                raise RuntimeError(
+                    "Companion creator has not "
+                    "been started"
+                )
+
+            if (
+                self._review is None
+                or self._session.current_stage.id
+                != "review"
+            ):
+                raise RuntimeError(
+                    "Companion review is not ready"
+                )
+
+            self._session.mark_current_stage_complete()
+            self._session.next()
+
+            if (
+                self._session.current_stage.id
+                != "voice_setup"
+            ):
+                raise RuntimeError(
+                    "Creator did not enter "
+                    "Voice Setup"
+                )
+
+            self._autosave_locked()
+
+            return (
+                self._session
+                .snapshot()
+            )
+
     def update_review_voice_selection(
         self,
         voice_selection,
@@ -1533,10 +1579,10 @@ class CompanionCreatorWebState:
             if (
                 self._review is None
                 or self._session.current_stage.id
-                != "review"
+                != "voice_setup"
             ):
                 raise RuntimeError(
-                    "Companion review is not ready"
+                    "Creator voice setup is not ready"
                 )
 
             self._review = (
@@ -1584,7 +1630,7 @@ class CompanionCreatorWebState:
                 .id
             )
 
-            if stage_id == "review":
+            if stage_id == "voice_setup":
                 self._session.mark_current_stage_complete()
                 self._session.next()
 
@@ -2078,6 +2124,21 @@ class CompanionChooserState:
             if review is None:
                 raise RuntimeError(
                     "Companion review is not ready"
+                )
+
+            session = (
+                self._creator_state
+                .session()
+            )
+
+            if (
+                session is None
+                or session.current_stage.id
+                != "voice_setup"
+            ):
+                raise RuntimeError(
+                    "Creator voice setup is not "
+                    "ready for creation"
                 )
 
             if not review.has_voice_selection:
@@ -3102,6 +3163,60 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_accept_review(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            self._send_json_error(
+                "Creator review acceptance "
+                "payload must be an object",
+                status=400,
+            )
+            return
+
+        if payload:
+            self._send_json_error(
+                "Unknown creator review acceptance field: "
+                + sorted(payload)[0],
+                status=400,
+            )
+            return
+
+        creator_state = (
+            self.chooser_state
+            .creator_state()
+        )
+
+        try:
+            creator_state.accept_review()
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    creator_state
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_review(
         self,
     ):
@@ -3795,6 +3910,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/voice"
         ):
             self._handle_creator_voice()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/review/accept"
+        ):
+            self._handle_creator_accept_review()
             return
 
         if (

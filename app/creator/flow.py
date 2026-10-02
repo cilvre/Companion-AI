@@ -142,7 +142,12 @@ DEFAULT_CREATION_STAGES = (
     CreationStage(
         "review",
         "Review the person",
-        15,
+        10,
+    ),
+    CreationStage(
+        "voice_setup",
+        "Choose their voice",
+        5,
     ),
     CreationStage(
         "creation",

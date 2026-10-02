@@ -598,6 +598,8 @@ def test_creator_draft_round_trips_edited_review():
                 stage.id
                 != "review"
                 and stage.id
+                != "voice_setup"
+                and stage.id
                 != "creation"
             )
         ),
@@ -842,7 +844,7 @@ def review_ready_draft_with_voice(
     )
 
     state = CreatorDraftSessionState(
-        current_stage_id="review",
+        current_stage_id="voice_setup",
         current_question_id=None,
         answers=tuple(
             session.answers.items()
@@ -856,7 +858,7 @@ def review_ready_draft_with_voice(
             in DEFAULT_CREATION_STAGES
             if stage.id
             not in {
-                "review",
+                "voice_setup",
                 "creation",
             }
         ),
