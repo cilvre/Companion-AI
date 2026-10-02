@@ -76,3 +76,15 @@ MAX_HISTORY_MESSAGES = 6
 # ============================================================
 
 MEMORY_DB = ACTIVE_COMPANION.memory_db_path
+
+
+# ============================================================
+# LLM context budgeting
+# ============================================================
+
+# Maximum tokens requested for a normal companion response.
+LLM_MAX_RESPONSE_TOKENS = 600
+
+# Extra room kept unused so prompt growth cannot run directly
+# into the model's context boundary.
+LLM_CONTEXT_SAFETY_TOKENS = 500

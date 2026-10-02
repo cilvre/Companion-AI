@@ -1,6 +1,10 @@
 import requests
 
-from app.config import LM_STUDIO_URL, LM_MODEL
+from app.config import (
+    LM_MODEL,
+    LM_STUDIO_URL,
+    LLM_MAX_RESPONSE_TOKENS,
+)
 
 
 def _log_generation_result(
@@ -33,6 +37,12 @@ def _log_generation_result(
         f" total_tokens={total_tokens!r}"
     )
 
+    if finish_reason == "length":
+        print(
+            "WARNING: LM Studio reported that the "
+            "companion response ended at a length limit."
+        )
+
 
 def generate_response(messages):
     response = requests.post(
@@ -41,7 +51,9 @@ def generate_response(messages):
             "model": LM_MODEL,
             "messages": messages,
             "temperature": 0.7,
-            "max_tokens": 600,
+            "max_tokens": (
+                LLM_MAX_RESPONSE_TOKENS
+            ),
             "stream": False,
             "chat_template_kwargs": {
                 "enable_thinking": False
