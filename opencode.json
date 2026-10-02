@@ -14,14 +14,14 @@
         "qwen/qwen3-coder-next": {
           "name": "Qwen3 Coder Next",
           "limit": {
-            "context": 32768,
+            "context": 65536,
             "output": 8192
           }
         },
         "google/gemma-4-31b": {
           "name": "Gemma 4 31B",
           "limit": {
-            "context": 32768,
+            "context": 65536,
             "output": 8192
           }
         }

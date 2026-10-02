@@ -217,7 +217,7 @@ def test_production_launcher_embeds_strix_qwen_provider_config():
     )
 
     assert (
-        '"context": 32768'
+        '"context": 65536'
         in text
     )
 
