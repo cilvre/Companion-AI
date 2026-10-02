@@ -4,7 +4,6 @@ PROMPT_MARKERS = (
     "{{SHARED_HISTORY}}",
     "{{SHARED_CONTEXT}}",
     "{{USER_MEMORY}}",
-    "{{MODE_INSTRUCTION}}",
 )
 
 

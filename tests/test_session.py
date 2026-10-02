@@ -237,14 +237,14 @@ def test_command_acknowledgement_is_visible(
         "process_companion_turn",
         lambda user_text, source="text": make_turn(
             user_text,
-            "One sentence mode enabled.",
+            "Legacy conversation command response.",
             source=source,
             kind="conversation_command",
         ),
     )
 
     companion_session.submit(
-        "one sentence mode",
+        "legacy conversation command",
         source="text",
     )
 
@@ -847,14 +847,14 @@ def test_persistent_command_records_final_command_kind(
         "process_companion_turn",
         lambda user_text, source="text": make_turn(
             user_text,
-            "One sentence mode enabled.",
+            "Legacy conversation command response.",
             source=source,
             kind="conversation_command",
         ),
     )
 
     companion_session.submit(
-        "one sentence mode"
+        "legacy conversation command"
     )
 
     completed = store.load_exchanges()[0]

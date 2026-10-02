@@ -364,7 +364,6 @@ def build_questionnaire_prompt_template(
                 "supporting details."
             ),
             "",
-            "{{MODE_INSTRUCTION}}",
         ]
     )
 

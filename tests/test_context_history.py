@@ -157,8 +157,8 @@ def test_context_history_filters_legitimate_nonconversation_records(
     )
 
     store.save_completed_exchange(
-        "one sentence mode",
-        "One sentence mode enabled.",
+        "legacy conversation command",
+        "Legacy conversation command response.",
         kind="conversation_command",
     )
 

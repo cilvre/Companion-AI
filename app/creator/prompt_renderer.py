@@ -250,7 +250,6 @@ def render_runtime_prompt(
                 "FACTUALITY",
                 factuality,
             ),
-            "{{MODE_INSTRUCTION}}",
         )
     )
 

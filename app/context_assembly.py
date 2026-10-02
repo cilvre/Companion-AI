@@ -56,7 +56,6 @@ def build_conversation_context(
     *,
     store,
     current_user_text,
-    one_sentence_mode=False,
     turn_guidance=None,
     include_temporal_context=False,
     current_at=None,
@@ -93,9 +92,7 @@ def build_conversation_context(
         )
     )
 
-    system_prompt = build_system_prompt(
-        one_sentence_mode
-    )
+    system_prompt = build_system_prompt()
 
     system_prompt = (
         _system_prompt_with_guidance(

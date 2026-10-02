@@ -44,38 +44,7 @@ def _load_companion_prompt_template():
     return template
 
 
-def _build_mode_instruction(
-    one_sentence_mode=False,
-):
-    if not one_sentence_mode:
-        return ""
-
-    return """
-------------------------------------------------------------
-ACTIVE CONVERSATION MODE
-------------------------------------------------------------
-
-One-sentence mode is active.
-
-IMPORTANT: Your entire response must contain exactly ONE sentence.
-
-Do not write a second sentence under any circumstances.
-
-Use commas, semicolons, parentheses, or other punctuation instead of
-starting another sentence.
-
-The response must end after that single sentence.
-
-Keep the response natural, conversational, and complete.
-
-One-sentence mode affects response length only; all other personality,
-factuality, memory, relationship, and behavioral rules remain active.
-""".strip()
-
-
-def build_system_prompt(
-    one_sentence_mode=False,
-):
+def build_system_prompt():
     template = _load_companion_prompt_template()
 
     values = {
@@ -93,11 +62,6 @@ def build_system_prompt(
 
         "{{USER_MEMORY}}":
             format_user_memories(),
-
-        "{{MODE_INSTRUCTION}}":
-            _build_mode_instruction(
-                one_sentence_mode
-            ),
     }
 
     prompt = template

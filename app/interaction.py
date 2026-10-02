@@ -1,9 +1,6 @@
 from dataclasses import dataclass
 
-from app.conversation import (
-    ask_companion,
-    process_conversation_command,
-)
+from app.conversation import ask_companion
 from app.memory import (
     analyze_user_memories,
     extract_memories,
@@ -141,36 +138,6 @@ def process_companion_turn(
             response_text="Okay. I'll forget that.",
             source=source,
             kind="memory_command",
-        )
-
-    conversation_command = (
-        process_conversation_command(
-            text
-        )
-    )
-
-    if (
-        conversation_command
-        == "one_sentence_mode_enabled"
-    ):
-        return CompanionTurn(
-            user_text=text,
-            response_text=(
-                "One sentence mode enabled."
-            ),
-            source=source,
-            kind="conversation_command",
-        )
-
-    if (
-        conversation_command
-        == "one_sentence_mode_disabled"
-    ):
-        return CompanionTurn(
-            user_text=text,
-            response_text="Normal mode enabled.",
-            source=source,
-            kind="conversation_command",
         )
 
     clarification_candidate = (

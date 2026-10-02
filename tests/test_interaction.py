@@ -5,20 +5,14 @@ import app.interaction as interaction
 
 
 @pytest.fixture(autouse=True)
-def reset_conversation_state():
+def reset_interaction_state():
     conversation.conversation_history = []
-    conversation.conversation_state[
-        "one_sentence_mode"
-    ] = False
     interaction.USER_MEMORY_CLARIFICATIONS.clear()
 
     yield
 
     conversation.conversation_history = []
     interaction.USER_MEMORY_CLARIFICATIONS.clear()
-    conversation.conversation_state[
-        "one_sentence_mode"
-    ] = False
 
 
 def disable_commands(monkeypatch):
@@ -60,7 +54,7 @@ def test_voice_and_text_share_conversation_history(
     monkeypatch.setattr(
         conversation,
         "build_system_prompt",
-        lambda one_sentence_mode=False: "SYSTEM",
+        lambda: "SYSTEM",
     )
 
     responses = iter(
@@ -264,37 +258,6 @@ def test_memory_command_bypasses_llm_and_extraction(
     assert turn.kind == "memory_command"
     assert turn.response_text == (
         "Okay. I'll forget that."
-    )
-
-
-def test_conversation_mode_command_bypasses_llm(
-    monkeypatch,
-):
-    disable_commands(monkeypatch)
-
-    def unexpected(*args, **kwargs):
-        pytest.fail(
-            "LLM must not run for a mode command"
-        )
-
-    monkeypatch.setattr(
-        interaction,
-        "ask_companion",
-        unexpected,
-    )
-
-    turn = interaction.process_companion_turn(
-        "one sentence mode",
-        source="voice",
-    )
-
-    assert turn.kind == "conversation_command"
-    assert turn.response_text == (
-        "One sentence mode enabled."
-    )
-
-    assert conversation.is_conversation_mode_enabled(
-        "one_sentence_mode"
     )
 
 

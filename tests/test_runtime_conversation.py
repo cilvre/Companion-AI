@@ -416,8 +416,8 @@ def test_latest_completed_conversation_ignores_other_kinds(
     )
 
     store.save_completed_exchange(
-        "one sentence mode",
-        "One sentence mode enabled.",
+        "legacy conversation command",
+        "Legacy conversation command response.",
         kind="conversation_command",
         completed_at=later_command,
     )
@@ -483,8 +483,8 @@ def test_latest_completed_conversation_is_none_when_absent(
     )
 
     store.save_completed_exchange(
-        "normal mode",
-        "Normal mode enabled.",
+        "legacy conversation command two",
+        "Second legacy conversation command response.",
         kind="conversation_command",
     )
 
@@ -1551,13 +1551,13 @@ def test_complete_exchange_can_finalize_command_kind(
     )
 
     begun = store.begin_exchange(
-        "one sentence mode",
+        "legacy conversation command",
         kind="turn",
     )
 
     completed = store.complete_exchange(
         begun.exchange_id,
-        "One sentence mode enabled.",
+        "Legacy conversation command response.",
         kind="conversation_command",
     )
 

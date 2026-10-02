@@ -8,29 +8,6 @@ from app.llm import generate_response
 
 conversation_history = []
 
-conversation_state = {
-    "one_sentence_mode": False,
-}
-
-
-def set_conversation_mode(mode, enabled):
-    conversation_state[mode] = enabled
-
-
-def is_conversation_mode_enabled(mode):
-    return conversation_state.get(mode, False)
-
-
-def process_conversation_command(user_text):
-    command = user_text.strip().lower().rstrip(".!?")
-
-    if command == "one sentence mode":
-        set_conversation_mode("one_sentence_mode", True)
-        return "one_sentence_mode_enabled"
-
-    if command == "normal mode":
-        set_conversation_mode("one_sentence_mode", False)
-        return "one_sentence_mode_disabled"
 
 def trim_conversation_history(history, max_messages):
     """
@@ -61,13 +38,7 @@ def ask_companion(
 
     print("\nThinking...")
 
-    one_sentence_mode = is_conversation_mode_enabled("one_sentence_mode")
-#
-#    print(f"DEBUG: one_sentence_mode = {one_sentence_mode}")
-#
-    system_prompt = build_system_prompt(
-        one_sentence_mode
-    )
+    system_prompt = build_system_prompt()
 
     if turn_guidance:
         system_prompt += (

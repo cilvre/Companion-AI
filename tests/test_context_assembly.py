@@ -50,15 +50,7 @@ def stub_prompt(
     *,
     text="SYSTEM",
 ):
-    calls = []
-
-    def fake_build_system_prompt(
-        one_sentence_mode=False,
-    ):
-        calls.append(
-            one_sentence_mode
-        )
-
+    def fake_build_system_prompt():
         return text
 
     monkeypatch.setattr(
@@ -67,14 +59,12 @@ def stub_prompt(
         fake_build_system_prompt,
     )
 
-    return calls
-
 
 def test_assembly_combines_prompt_durable_history_and_current_turn(
     tmp_path,
     monkeypatch,
 ):
-    calls = stub_prompt(
+    stub_prompt(
         monkeypatch
     )
 
@@ -100,10 +90,6 @@ def test_assembly_combines_prompt_durable_history_and_current_turn(
         safety_tokens=50,
         count_message_tokens=count_characters,
     )
-
-    assert calls == [
-        False,
-    ]
 
     assert [
         (
@@ -157,33 +143,6 @@ def test_assembly_combines_prompt_durable_history_and_current_turn(
             None,
             None,
         ),
-    ]
-
-
-def test_one_sentence_mode_is_forwarded_to_prompt_builder(
-    tmp_path,
-    monkeypatch,
-):
-    calls = stub_prompt(
-        monkeypatch
-    )
-
-    store = make_store(
-        tmp_path
-    )
-
-    build_conversation_context(
-        store=store,
-        current_user_text="Hello",
-        one_sentence_mode=True,
-        context_window_tokens=100,
-        reserved_response_tokens=10,
-        safety_tokens=10,
-        count_message_tokens=count_characters,
-    )
-
-    assert calls == [
-        True,
     ]
 
 
