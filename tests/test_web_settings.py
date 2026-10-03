@@ -135,6 +135,7 @@ def test_get_settings_returns_safe_defaults(
         "default_companion_id": None,
         "creator_model": None,
         "chat_model": None,
+        "speech_provider": None,
     }
 
 
@@ -274,6 +275,7 @@ def test_state_includes_application_settings(
         "default_companion_id": None,
         "creator_model": None,
         "chat_model": None,
+        "speech_provider": None,
     }
 
 
@@ -506,3 +508,88 @@ def test_model_catalog_endpoint_fails_closed_when_unconfigured(
 
     assert status == 503
     assert "error" in payload
+
+
+def test_speech_provider_can_be_saved_through_settings_api(
+    settings_server,
+):
+    server, store = settings_server
+
+    selection = {
+        "provider_id": "qwen",
+        "endpoint_url": (
+            "http://127.0.0.1:9000"
+        ),
+        "config": {
+            "runtime": {
+                "model": "runtime-a",
+            },
+            "provisioning": {
+                "model": "provisioning-a",
+            },
+        },
+    }
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "speech_provider": (
+                selection
+            ),
+        },
+    )
+
+    assert status == 200
+
+    assert (
+        payload["settings"][
+            "speech_provider"
+        ]
+        == selection
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.speech_provider.provider_id
+        == "qwen"
+    )
+
+    assert (
+        reloaded.speech_provider.config[
+            "runtime"
+        ]["model"]
+        == "runtime-a"
+    )
+
+
+def test_speech_provider_api_rejects_generic_model_identity(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "speech_provider": {
+                "provider_id": "qwen",
+                "model_key": (
+                    "generic-model-field"
+                ),
+            },
+        },
+    )
+
+    assert status == 400
+    assert "error" in payload
+
+    assert (
+        store.state().speech_provider
+        is None
+    )

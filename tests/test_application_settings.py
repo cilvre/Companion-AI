@@ -28,6 +28,7 @@ def test_missing_file_uses_safe_defaults(
     )
 
     assert state.default_companion_id is None
+    assert state.speech_provider is None
 
     assert not path.exists()
 
@@ -246,6 +247,7 @@ def test_persisted_shape_is_plain_json(
         "microphone_device_id": None,
         "microphone_mode": "manual",
         "output_device_id": "speaker-1",
+        "speech_provider": None,
         "startup_companion_mode": "choose",
     }
 
@@ -542,4 +544,130 @@ def test_model_selection_input_cannot_mutate_store(
             "contextLength"
         ]
         == 8192
+    )
+
+
+def test_speech_provider_can_be_saved_and_reloaded(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.update(
+        speech_provider={
+            "provider_id": "qwen",
+            "endpoint_url": (
+                "http://127.0.0.1:9000"
+            ),
+            "config": {
+                "runtime": {
+                    "model": (
+                        "qwen3-tts-runtime"
+                    ),
+                },
+                "voice_design": {
+                    "model": (
+                        "qwen3-tts-voice-design"
+                    ),
+                },
+            },
+        }
+    )
+
+    assert (
+        state.speech_provider.provider_id
+        == "qwen"
+    )
+
+    assert (
+        state.speech_provider.endpoint_url
+        == "http://127.0.0.1:9000"
+    )
+
+    assert (
+        state.speech_provider.config[
+            "runtime"
+        ]["model"]
+        == "qwen3-tts-runtime"
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.speech_provider
+        == state.speech_provider
+    )
+
+
+def test_partial_setting_update_preserves_speech_provider(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    store.update(
+        speech_provider={
+            "provider_id": "qwen",
+            "config": {
+                "runtime": {
+                    "model": "runtime-a",
+                }
+            },
+        }
+    )
+
+    state = store.update(
+        microphone_mode="push_to_talk"
+    )
+
+    assert (
+        state.speech_provider.provider_id
+        == "qwen"
+    )
+
+    assert (
+        state.speech_provider.config[
+            "runtime"
+        ]["model"]
+        == "runtime-a"
+    )
+
+
+def test_speech_provider_input_cannot_mutate_store(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    supplied = {
+        "provider_id": "qwen",
+        "config": {
+            "runtime": {
+                "model": "runtime-a",
+            }
+        },
+    }
+
+    store.update(
+        speech_provider=supplied
+    )
+
+    supplied["config"][
+        "runtime"
+    ]["model"] = "mutated"
+
+    authoritative = store.state()
+
+    assert (
+        authoritative
+        .speech_provider
+        .config[
+            "runtime"
+        ]["model"]
+        == "runtime-a"
     )

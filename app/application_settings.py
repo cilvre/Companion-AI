@@ -9,6 +9,9 @@ from threading import RLock
 from app.model_selection import (
     ModelSelection,
 )
+from app.speech_provider_selection import (
+    SpeechProviderSelection,
+)
 from app.paths import application_settings_path
 
 
@@ -35,6 +38,7 @@ SETTING_FIELDS = frozenset(
         "default_companion_id",
         "creator_model",
         "chat_model",
+        "speech_provider",
     }
 )
 
@@ -48,6 +52,10 @@ class ApplicationSettings:
     default_companion_id: str | None = None
     creator_model: ModelSelection | None = None
     chat_model: ModelSelection | None = None
+    speech_provider: (
+        SpeechProviderSelection
+        | None
+    ) = None
 
 
 def _validate_optional_string(
@@ -176,6 +184,15 @@ def _settings_from_mapping(
         )
     )
 
+    speech_provider = (
+        SpeechProviderSelection.from_value(
+            values.get(
+                "speech_provider"
+            ),
+            field_name="speech_provider",
+        )
+    )
+
     if (
         startup_mode == "default"
         and default_companion_id is None
@@ -206,6 +223,7 @@ def _settings_from_mapping(
         ),
         creator_model=creator_model,
         chat_model=chat_model,
+        speech_provider=speech_provider,
     )
 
 
