@@ -323,6 +323,14 @@ def test_web_chooser_receives_creator_synthesis_backend(
         lambda: synthesis_backend,
     )
 
+    resource_lifecycle = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_creator_resource_lifecycle",
+        lambda: resource_lifecycle,
+    )
+
     captured = {}
 
     class FakeChooserState:
@@ -385,6 +393,10 @@ def test_web_chooser_receives_creator_synthesis_backend(
     assert captured[
         "synthesis_backend"
     ] is synthesis_backend
+
+    assert captured[
+        "creator_resource_lifecycle"
+    ] is resource_lifecycle
 
     model_info = captured[
         "model_info"
@@ -1052,3 +1064,101 @@ def test_multiple_loaded_creator_instances_fail_without_posting():
         )
 
     assert post_calls == []
+
+
+
+def test_creator_resource_lifecycle_is_external_without_saved_selection(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+            ),
+        ),
+    )
+
+    lifecycle = (
+        run_web
+        ._create_creator_resource_lifecycle()
+    )
+
+    assert lifecycle is None
+
+
+def test_creator_resource_lifecycle_uses_saved_lmstudio_selection(
+    monkeypatch,
+):
+    from app.model_selection import (
+        ModelSelection,
+    )
+
+    selection = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:5678"
+        ),
+        model_key="saved-creator-model",
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+            update=lambda **kwargs: None,
+        ),
+    )
+
+    lifecycle = (
+        run_web
+        ._create_creator_resource_lifecycle()
+    )
+
+    assert isinstance(
+        lifecycle,
+        run_web.LMStudioCreatorResourceLifecycle,
+    )
+
+    assert (
+        lifecycle
+        .selection
+        .model_key
+        == "saved-creator-model"
+    )
+
+
+def test_creator_lifecycle_recorder_updates_only_creator_model(
+    monkeypatch,
+):
+    captured = []
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            update=lambda **kwargs: (
+                captured.append(
+                    kwargs
+                )
+            ),
+        ),
+    )
+
+    selection = _saved_model()
+
+    run_web._record_creator_model_selection(
+        selection
+    )
+
+    assert captured == [
+        {
+            "creator_model": (
+                selection
+            ),
+        }
+    ]

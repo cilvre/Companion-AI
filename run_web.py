@@ -14,6 +14,9 @@ from app.application_settings import (
 from app.lmstudio_context import (
     lmstudio_api_host_from_url,
 )
+from app.lmstudio_creator_lifecycle import (
+    LMStudioCreatorResourceLifecycle,
+)
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
 )
@@ -281,6 +284,58 @@ def _create_creator_synthesis_backend():
     )
 
 
+def _record_creator_model_selection(
+    selection,
+):
+    """
+    Persist provider-resolved reload metadata after Companion AI loads the
+    selected Creator Model.
+    """
+
+    APPLICATION_SETTINGS.update(
+        creator_model=selection
+    )
+
+
+def _create_creator_resource_lifecycle():
+    """
+    Create managed LM Studio resources only for an explicit durable selection.
+
+    Legacy environment/default Creator backends remain external and unmanaged.
+    Release is retained until a separate resource-planning layer supplies an
+    explicit headroom decision.
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "creator_model",
+        None,
+    )
+
+    if selection is None:
+        return None
+
+    if (
+        selection.provider_id
+        != "lmstudio"
+    ):
+        raise ValueError(
+            "Unsupported Creator Model provider: "
+            f"{selection.provider_id}"
+        )
+
+    return LMStudioCreatorResourceLifecycle(
+        selection,
+        selection_recorder=(
+            _record_creator_model_selection
+        ),
+    )
+
+
 def _create_creator_voice_catalog():
     """
     Build pre-runtime installed-voice discovery without importing app.config.
@@ -373,6 +428,10 @@ def _choose_companion(
         _create_creator_voice_catalog()
     )
 
+    creator_resource_lifecycle = (
+        _create_creator_resource_lifecycle()
+    )
+
     server = create_companion_chooser_server(
         companions,
         synthesis_backend=(
@@ -380,6 +439,9 @@ def _choose_companion(
         ),
         model_info=model_info,
         voice_catalog=voice_catalog,
+        creator_resource_lifecycle=(
+            creator_resource_lifecycle
+        ),
         host=host,
         port=port,
     )
