@@ -1,0 +1,734 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from services.qwen_tts_service import (
+    QwenRuntimeModelMismatch,
+    QwenRuntimeService,
+    QwenServiceRequestError,
+    QwenVoiceAssetError,
+    QwenVoiceAssetNotFound,
+    QwenVoiceAssetStore,
+    create_app,
+    parse_runtime_request,
+)
+
+
+MODEL_ID = (
+    "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+)
+
+
+def write_voice(
+    root,
+    *,
+    voice_id="rowan-canonical",
+    transcript=(
+        "This is the exact reference transcript."
+    ),
+    language="English",
+):
+    voice_dir = (
+        Path(root)
+        / voice_id
+    )
+
+    voice_dir.mkdir(
+        parents=True
+    )
+
+    (
+        voice_dir
+        / "reference.wav"
+    ).write_bytes(
+        b"RIFF"
+        b"\x00\x00\x00\x00"
+        b"WAVE"
+        b"fake"
+    )
+
+    (
+        voice_dir
+        / "reference.txt"
+    ).write_text(
+        transcript,
+        encoding="utf-8",
+    )
+
+    (
+        voice_dir
+        / "metadata.json"
+    ).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "provider_id": "qwen",
+                "voice_id": voice_id,
+                "language": language,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    return voice_dir
+
+
+def request_payload(
+    *,
+    voice_id="rowan-canonical",
+    model=MODEL_ID,
+    attention="sdpa",
+    generation=None,
+):
+    if generation is None:
+        generation = {}
+
+    return {
+        "text": "Hello from Rowan.",
+        "companion_id": "rowan",
+        "voice_id": voice_id,
+        "runtime": {
+            "model": model,
+            "attention": attention,
+            "generation": generation,
+        },
+    }
+
+
+class FakeQwenModel:
+    def __init__(
+        self,
+    ):
+        self.prompt_calls = []
+        self.generate_calls = []
+
+    def create_voice_clone_prompt(
+        self,
+        *,
+        ref_audio,
+        ref_text,
+        x_vector_only_mode,
+    ):
+        self.prompt_calls.append(
+            {
+                "ref_audio": ref_audio,
+                "ref_text": ref_text,
+                "x_vector_only_mode": (
+                    x_vector_only_mode
+                ),
+            }
+        )
+
+        return [
+            object(),
+        ]
+
+    def generate_voice_clone(
+        self,
+        **kwargs,
+    ):
+        self.generate_calls.append(
+            kwargs
+        )
+
+        return (
+            [
+                [
+                    0.0,
+                    0.25,
+                    -0.25,
+                ],
+            ],
+            24000,
+        )
+
+
+def service(
+    tmp_path,
+    *,
+    model=None,
+):
+    if model is None:
+        model = FakeQwenModel()
+
+    encoded = []
+
+    def encode(
+        wav,
+        sample_rate,
+    ):
+        encoded.append(
+            (
+                wav,
+                sample_rate,
+            )
+        )
+
+        return (
+            b"RIFF"
+            b"\x00\x00\x00\x00"
+            b"WAVE"
+            b"encoded"
+        )
+
+    value = QwenRuntimeService(
+        model=model,
+        model_id=MODEL_ID,
+        attention="sdpa",
+        voice_store=(
+            QwenVoiceAssetStore(
+                tmp_path
+                / "voices"
+            )
+        ),
+        wav_encoder=encode,
+    )
+
+    return (
+        value,
+        model,
+        encoded,
+    )
+
+
+def test_runtime_request_keeps_only_runtime_contract():
+    parsed = parse_runtime_request(
+        request_payload(
+            generation={
+                "temperature": 0.8,
+            }
+        )
+    )
+
+    assert parsed == {
+        "text": "Hello from Rowan.",
+        "companion_id": "rowan",
+        "voice_id": "rowan-canonical",
+        "runtime": {
+            "model": MODEL_ID,
+            "attention": "sdpa",
+            "generation": {
+                "temperature": 0.8,
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "text",
+        "companion_id",
+        "voice_id",
+        "runtime",
+    ],
+)
+def test_runtime_request_requires_all_top_level_fields(
+    field,
+):
+    payload = request_payload()
+
+    del payload[
+        field
+    ]
+
+    with pytest.raises(
+        QwenServiceRequestError,
+        match="missing",
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+def test_runtime_request_rejects_unknown_top_level_field():
+    payload = request_payload()
+
+    payload[
+        "voice_design"
+    ] = {
+        "prompt": "not runtime"
+    }
+
+    with pytest.raises(
+        QwenServiceRequestError,
+        match="Unsupported synthesis request field",
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+def test_runtime_request_rejects_unknown_runtime_field():
+    payload = request_payload()
+
+    payload[
+        "runtime"
+    ][
+        "provisioning"
+    ] = {
+        "model": "wrong-boundary"
+    }
+
+    with pytest.raises(
+        QwenServiceRequestError,
+        match="Unsupported runtime field",
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "voice_clone_prompt",
+        "ref_audio",
+        "ref_text",
+        "language",
+        "text",
+        "non_streaming_mode",
+    ],
+)
+def test_generation_cannot_override_service_owned_inputs(
+    field,
+):
+    payload = request_payload(
+        generation={
+            field: "not-allowed",
+        }
+    )
+
+    with pytest.raises(
+        QwenServiceRequestError,
+        match="service-owned",
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+@pytest.mark.parametrize(
+    "voice_id",
+    [
+        "../rowan",
+        "voices/rowan",
+        r"voices\rowan",
+        ".",
+        "..",
+        " rowan voice ",
+    ],
+)
+def test_voice_id_rejects_path_or_unsafe_values(
+    voice_id,
+):
+    payload = request_payload(
+        voice_id=voice_id
+    )
+
+    with pytest.raises(
+        QwenServiceRequestError,
+        match="voice_id",
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+def test_voice_store_loads_durable_reference_asset(
+    tmp_path,
+):
+    root = (
+        tmp_path
+        / "voices"
+    )
+
+    write_voice(
+        root,
+        voice_id="rowan-canonical",
+        transcript=(
+            "Exact Rowan reference."
+        ),
+        language="English",
+    )
+
+    store = QwenVoiceAssetStore(
+        root
+    )
+
+    asset = store.load(
+        "rowan-canonical"
+    )
+
+    assert asset.voice_id == (
+        "rowan-canonical"
+    )
+
+    assert asset.reference_audio == (
+        root
+        / "rowan-canonical"
+        / "reference.wav"
+    )
+
+    assert asset.reference_text == (
+        "Exact Rowan reference."
+    )
+
+    assert asset.language == "English"
+
+
+def test_voice_store_requires_complete_asset(
+    tmp_path,
+):
+    root = (
+        tmp_path
+        / "voices"
+    )
+
+    voice_dir = (
+        root
+        / "rowan-canonical"
+    )
+
+    voice_dir.mkdir(
+        parents=True
+    )
+
+    (
+        voice_dir
+        / "metadata.json"
+    ).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "provider_id": "qwen",
+                "voice_id": (
+                    "rowan-canonical"
+                ),
+                "language": "English",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        QwenVoiceAssetNotFound,
+        match="reference.wav",
+    ):
+        QwenVoiceAssetStore(
+            root
+        ).load(
+            "rowan-canonical"
+        )
+
+
+def test_voice_store_rejects_wrong_provider(
+    tmp_path,
+):
+    root = (
+        tmp_path
+        / "voices"
+    )
+
+    voice_dir = write_voice(
+        root
+    )
+
+    (
+        voice_dir
+        / "metadata.json"
+    ).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "provider_id": "alltalk",
+                "voice_id": (
+                    "rowan-canonical"
+                ),
+                "language": "English",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        QwenVoiceAssetError,
+        match="provider_id",
+    ):
+        QwenVoiceAssetStore(
+            root
+        ).load(
+            "rowan-canonical"
+        )
+
+
+def test_voice_store_rejects_metadata_identity_mismatch(
+    tmp_path,
+):
+    root = (
+        tmp_path
+        / "voices"
+    )
+
+    voice_dir = write_voice(
+        root
+    )
+
+    (
+        voice_dir
+        / "metadata.json"
+    ).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "provider_id": "qwen",
+                "voice_id": "someone-else",
+                "language": "English",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        QwenVoiceAssetError,
+        match="does not match",
+    ):
+        QwenVoiceAssetStore(
+            root
+        ).load(
+            "rowan-canonical"
+        )
+
+
+def test_runtime_builds_full_icl_prompt_once_and_caches_it(
+    tmp_path,
+):
+    value, model, encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    write_voice(
+        value.voice_store.root
+    )
+
+    first = value.synthesize(
+        request_payload()
+    )
+
+    second = value.synthesize(
+        request_payload()
+    )
+
+    assert first.startswith(
+        b"RIFF"
+    )
+
+    assert second.startswith(
+        b"RIFF"
+    )
+
+    assert len(
+        model.prompt_calls
+    ) == 1
+
+    prompt_call = (
+        model.prompt_calls[0]
+    )
+
+    assert prompt_call[
+        "ref_audio"
+    ].endswith(
+        "rowan-canonical/reference.wav"
+    )
+
+    assert prompt_call[
+        "ref_text"
+    ] == (
+        "This is the exact reference transcript."
+    )
+
+    assert (
+        prompt_call[
+            "x_vector_only_mode"
+        ]
+        is False
+    )
+
+    assert len(
+        model.generate_calls
+    ) == 2
+
+    for call in (
+        model.generate_calls
+    ):
+        assert call[
+            "text"
+        ] == "Hello from Rowan."
+
+        assert call[
+            "language"
+        ] == "English"
+
+        assert (
+            call[
+                "non_streaming_mode"
+            ]
+            is True
+        )
+
+        assert len(
+            call[
+                "voice_clone_prompt"
+            ]
+        ) == 1
+
+    assert encoded == [
+        (
+            [
+                0.0,
+                0.25,
+                -0.25,
+            ],
+            24000,
+        ),
+        (
+            [
+                0.0,
+                0.25,
+                -0.25,
+            ],
+            24000,
+        ),
+    ]
+
+    assert (
+        value.cached_voice_count
+        == 1
+    )
+
+
+def test_runtime_passes_generation_settings_to_qwen(
+    tmp_path,
+):
+    value, model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    write_voice(
+        value.voice_store.root
+    )
+
+    value.synthesize(
+        request_payload(
+            generation={
+                "temperature": 0.75,
+                "top_p": 0.9,
+            }
+        )
+    )
+
+    call = model.generate_calls[0]
+
+    assert call[
+        "temperature"
+    ] == 0.75
+
+    assert call[
+        "top_p"
+    ] == 0.9
+
+
+def test_runtime_rejects_model_mismatch(
+    tmp_path,
+):
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    with pytest.raises(
+        QwenRuntimeModelMismatch,
+        match="does not match resident model",
+    ):
+        value.synthesize(
+            request_payload(
+                model="wrong-model"
+            )
+        )
+
+
+def test_runtime_rejects_attention_mismatch(
+    tmp_path,
+):
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    with pytest.raises(
+        QwenRuntimeModelMismatch,
+        match="attention",
+    ):
+        value.synthesize(
+            request_payload(
+                attention=(
+                    "flash_attention_2"
+                )
+            )
+        )
+
+
+def test_runtime_health_exposes_resident_identity(
+    tmp_path,
+):
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    assert value.health_payload() == {
+        "ready": True,
+        "provider_id": "qwen",
+        "model": MODEL_ID,
+        "attention": "sdpa",
+        "cached_voices": 0,
+    }
+
+
+def test_fastapi_app_owns_expected_routes(
+    tmp_path,
+):
+    pytest.importorskip(
+        "fastapi"
+    )
+
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    app = create_app(
+        value
+    )
+
+    routes = {
+        route.path
+        for route
+        in app.routes
+    }
+
+    assert "/health" in routes
+
+    assert (
+        "/api/synthesize"
+        in routes
+    )
