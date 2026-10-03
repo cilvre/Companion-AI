@@ -1297,3 +1297,111 @@ def test_saved_model_provider_requires_endpoint(
             run_web
             ._create_runtime_model_catalog()
         )
+
+
+def test_local_hardware_snapshot_is_best_effort(
+    monkeypatch,
+):
+    from app.compute_resources import (
+        ComputeResourceSnapshot,
+        SystemMemorySnapshot,
+    )
+
+    class FakeMemoryMonitor:
+        def snapshot(
+            self,
+        ):
+            return SystemMemorySnapshot(
+                total_ram_bytes=32000,
+                available_ram_bytes=24000,
+            )
+
+    class FakeGpuMonitor:
+        def snapshot(
+            self,
+        ):
+            return ComputeResourceSnapshot(
+                resource_id="nvidia:test",
+                display_name="Test GPU",
+                total_vram_bytes=8000,
+                used_vram_bytes=3000,
+                free_vram_bytes=5000,
+            )
+
+    monkeypatch.setattr(
+        run_web,
+        "ProcMeminfoSystemMemoryMonitor",
+        FakeMemoryMonitor,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "NvidiaSmiResourceMonitor",
+        FakeGpuMonitor,
+    )
+
+    snapshot = (
+        run_web
+        ._create_local_hardware_snapshot()
+    )
+
+    assert (
+        snapshot.system_memory
+        .total_ram_bytes
+        == 32000
+    )
+
+    assert len(
+        snapshot.accelerators
+    ) == 1
+
+    assert (
+        snapshot.accelerators[0]
+        .resource_id
+        == "nvidia:test"
+    )
+
+
+def test_local_hardware_snapshot_tolerates_missing_telemetry(
+    monkeypatch,
+):
+    from app.compute_resources import (
+        ComputeResourceUnavailable,
+        SystemMemoryUnavailable,
+    )
+
+    class MissingMemoryMonitor:
+        def snapshot(
+            self,
+        ):
+            raise SystemMemoryUnavailable(
+                "missing"
+            )
+
+    class MissingGpuMonitor:
+        def snapshot(
+            self,
+        ):
+            raise ComputeResourceUnavailable(
+                "missing"
+            )
+
+    monkeypatch.setattr(
+        run_web,
+        "ProcMeminfoSystemMemoryMonitor",
+        MissingMemoryMonitor,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "NvidiaSmiResourceMonitor",
+        MissingGpuMonitor,
+    )
+
+    snapshot = (
+        run_web
+        ._create_local_hardware_snapshot()
+    )
+
+    assert snapshot.system_memory is None
+    assert snapshot.accelerators == ()

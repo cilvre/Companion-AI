@@ -7407,3 +7407,257 @@ def test_chooser_exposes_speech_provider_discovery_without_memory_routes(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_system_setup_exposes_deployment_and_hardware_controls(
+    tmp_path,
+):
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with urlopen(
+            server_url(
+                server,
+                "/settings",
+            ),
+            timeout=2,
+        ) as response:
+            html = (
+                response
+                .read()
+                .decode("utf-8")
+            )
+
+        assert 'id="model-deployment"' in html
+        assert 'id="speech-deployment"' in html
+        assert "This machine" in html
+        assert "Another machine" in html
+        assert "Local hardware" in html
+        assert 'id="refresh-hardware"' in html
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_chooser_preflight_hardware_api_uses_injected_local_snapshot(
+    tmp_path,
+):
+    from app.compute_resources import (
+        ComputeResourceSnapshot,
+        SystemMemorySnapshot,
+    )
+    from app.resource_fitment import (
+        LocalHardwareSnapshot,
+    )
+
+    calls = []
+
+    def hardware_snapshot():
+        calls.append(
+            True
+        )
+
+        return LocalHardwareSnapshot(
+            system_memory=(
+                SystemMemorySnapshot(
+                    total_ram_bytes=(
+                        32
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                    available_ram_bytes=(
+                        24
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                )
+            ),
+            accelerators=(
+                ComputeResourceSnapshot(
+                    resource_id=(
+                        "nvidia:GPU-test"
+                    ),
+                    display_name=(
+                        "Example GPU"
+                    ),
+                    total_vram_bytes=(
+                        8
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                    used_vram_bytes=(
+                        3
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                    free_vram_bytes=(
+                        5
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                ),
+            ),
+        )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            hardware_snapshot_factory=(
+                hardware_snapshot
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/system/hardware",
+        )
+
+        assert calls == [
+            True
+        ]
+
+        assert payload == {
+            "hardware": {
+                "system_memory": {
+                    "total_ram_bytes": (
+                        32
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                    "available_ram_bytes": (
+                        24
+                        * 1024
+                        * 1024
+                        * 1024
+                    ),
+                },
+                "accelerators": [
+                    {
+                        "resource_id": (
+                            "nvidia:GPU-test"
+                        ),
+                        "display_name": (
+                            "Example GPU"
+                        ),
+                        "total_vram_bytes": (
+                            8
+                            * 1024
+                            * 1024
+                            * 1024
+                        ),
+                        "used_vram_bytes": (
+                            3
+                            * 1024
+                            * 1024
+                            * 1024
+                        ),
+                        "free_vram_bytes": (
+                            5
+                            * 1024
+                            * 1024
+                            * 1024
+                        ),
+                    },
+                ],
+            },
+        }
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_chooser_preflight_hardware_api_fails_closed_without_factory(
+    tmp_path,
+):
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            urlopen(
+                server_url(
+                    server,
+                    "/api/system/hardware",
+                ),
+                timeout=2,
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+
+            body = json.loads(
+                error.read()
+                .decode("utf-8")
+            )
+
+            assert (
+                "telemetry"
+                in body["error"].lower()
+            )
+
+        finally:
+            error.close()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )

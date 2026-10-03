@@ -14,6 +14,12 @@ from app.alltalk_voice_catalog import (
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.compute_resources import (
+    ComputeResourceUnavailable,
+    NvidiaSmiResourceMonitor,
+    ProcMeminfoSystemMemoryMonitor,
+    SystemMemoryUnavailable,
+)
 from app.lmstudio_context import (
     lmstudio_api_host_from_url,
 )
@@ -25,6 +31,9 @@ from app.lmstudio_model_catalog import (
 )
 from app.model_catalog import (
     ModelCatalogUnavailable,
+)
+from app.resource_fitment import (
+    LocalHardwareSnapshot,
 )
 from app.companion import discover_companions
 from app.companion_chooser import (
@@ -407,6 +416,43 @@ def _create_runtime_model_catalog():
     )
 
 
+def _create_local_hardware_snapshot():
+    """
+    Best-effort telemetry for the Companion AI host.
+
+    Missing telemetry is represented by absent snapshot fields rather than by
+    guessing. This function never scans model-server state or processes.
+    """
+
+    system_memory = None
+    accelerators = ()
+
+    try:
+        system_memory = (
+            ProcMeminfoSystemMemoryMonitor()
+            .snapshot()
+        )
+    except SystemMemoryUnavailable:
+        pass
+
+    try:
+        accelerator = (
+            NvidiaSmiResourceMonitor()
+            .snapshot()
+        )
+    except ComputeResourceUnavailable:
+        pass
+    else:
+        accelerators = (
+            accelerator,
+        )
+
+    return LocalHardwareSnapshot(
+        system_memory=system_memory,
+        accelerators=accelerators,
+    )
+
+
 def _create_runtime_speech_provider_catalog():
     """
     Build read-only discovery for speech-provider implementations.
@@ -491,6 +537,9 @@ def _choose_companion(
         ),
         speech_provider_catalog=(
             _create_runtime_speech_provider_catalog()
+        ),
+        hardware_snapshot_factory=(
+            _create_local_hardware_snapshot
         ),
         synthesis_backend=(
             synthesis_backend

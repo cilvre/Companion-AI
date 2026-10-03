@@ -79,6 +79,32 @@
         </div>
 
         <div class="settings-field">
+          <label for="model-deployment">
+            Runs on
+          </label>
+
+          <select
+            id="model-deployment"
+            name="model_deployment"
+          >
+            <option value="">
+              Choose deployment
+            </option>
+            <option value="local">
+              This machine
+            </option>
+            <option value="remote">
+              Another machine
+            </option>
+          </select>
+
+          <p class="settings-help">
+            Used only for hardware fitment. Companion AI does
+            not infer this from the server URL.
+          </p>
+        </div>
+
+        <div class="settings-field">
           <label for="model-endpoint">
             Server URL
           </label>
@@ -272,6 +298,32 @@
         </div>
 
         <div class="settings-field">
+          <label for="speech-deployment">
+            Runs on
+          </label>
+
+          <select
+            id="speech-deployment"
+            name="speech_deployment"
+          >
+            <option value="">
+              Choose deployment
+            </option>
+            <option value="local">
+              This machine
+            </option>
+            <option value="remote">
+              Another machine
+            </option>
+          </select>
+
+          <p class="settings-help">
+            Local speech workloads can be compared with this
+            machine's hardware. Remote hardware is not guessed.
+          </p>
+        </div>
+
+        <div class="settings-field">
           <label for="speech-endpoint">
             Server URL
           </label>
@@ -330,6 +382,73 @@
         ></div>
       </section>
     </form>
+
+    <section
+      id="local-hardware-card"
+      class="settings-card"
+    >
+      <div class="settings-card-heading">
+        <div>
+          <h2>Local hardware</h2>
+          <p>
+            Current capacity and headroom reported by the
+            machine running Companion AI. This does not inspect
+            which processes are using the resources.
+          </p>
+        </div>
+
+        <span
+          class="settings-section-icon"
+          aria-hidden="true"
+        >
+          ⌁
+        </span>
+      </div>
+
+      <div class="settings-field">
+        <strong>System memory</strong>
+        <p
+          id="system-memory-summary"
+          class="settings-help"
+        >
+          Not checked yet.
+        </p>
+      </div>
+
+      <div class="settings-field">
+        <strong>Accelerators</strong>
+        <div
+          id="accelerator-summary"
+          class="settings-help"
+        >
+          Not checked yet.
+        </div>
+      </div>
+
+      <div class="settings-actions">
+        <button
+          id="refresh-hardware"
+          class="secondary-button"
+          type="button"
+        >
+          Refresh hardware
+        </button>
+
+        <span
+          id="hardware-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <div
+        id="hardware-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+    </section>
   </main>
 
   <script src="/settings.js"></script>

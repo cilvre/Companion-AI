@@ -9,6 +9,10 @@ const modelProvider = document.querySelector(
   "#model-provider"
 );
 
+const modelDeployment = document.querySelector(
+  "#model-deployment"
+);
+
 const modelEndpoint = document.querySelector(
   "#model-endpoint"
 );
@@ -59,6 +63,10 @@ const speechProvider = document.querySelector(
   "#speech-provider"
 );
 
+const speechDeployment = document.querySelector(
+  "#speech-deployment"
+);
+
 const speechEndpoint = document.querySelector(
   "#speech-endpoint"
 );
@@ -73,6 +81,27 @@ const speechProviderStatus = document.querySelector(
 
 const speechProviderError = document.querySelector(
   "#speech-provider-error"
+);
+
+
+const systemMemorySummary = document.querySelector(
+  "#system-memory-summary"
+);
+
+const acceleratorSummary = document.querySelector(
+  "#accelerator-summary"
+);
+
+const refreshHardwareButton = document.querySelector(
+  "#refresh-hardware"
+);
+
+const hardwareStatus = document.querySelector(
+  "#hardware-status"
+);
+
+const hardwareError = document.querySelector(
+  "#hardware-error"
 );
 
 
@@ -167,6 +196,116 @@ function parseJSONObject(
   }
 
   return value;
+}
+
+
+function formatBytes(value) {
+  if (
+    typeof value !== "number"
+    || !Number.isFinite(value)
+    || value < 0
+  ) {
+    return "Unknown";
+  }
+
+  const gib = (
+    value
+    / (1024 * 1024 * 1024)
+  );
+
+  return `${gib.toFixed(1)} GiB`;
+}
+
+
+function renderHardwareSnapshot(hardware) {
+  const systemMemory = (
+    hardware
+    && hardware.system_memory
+      ? hardware.system_memory
+      : null
+  );
+
+  if (!systemMemory) {
+    systemMemorySummary.textContent = (
+      "System memory telemetry unavailable."
+    );
+  } else {
+    systemMemorySummary.textContent = (
+      `${formatBytes(systemMemory.available_ram_bytes)} `
+      + "available of "
+      + `${formatBytes(systemMemory.total_ram_bytes)}`
+    );
+  }
+
+  acceleratorSummary.replaceChildren();
+
+  const accelerators = (
+    hardware
+    && Array.isArray(hardware.accelerators)
+      ? hardware.accelerators
+      : []
+  );
+
+  if (!accelerators.length) {
+    const message = document.createElement(
+      "p"
+    );
+
+    message.textContent = (
+      "No accelerator telemetry is available."
+    );
+
+    acceleratorSummary.appendChild(
+      message
+    );
+
+    return;
+  }
+
+  accelerators.forEach(
+    (accelerator) => {
+      const item = document.createElement(
+        "p"
+      );
+
+      item.textContent = (
+        `${accelerator.display_name}: `
+        + `${formatBytes(accelerator.free_vram_bytes)} `
+        + "free of "
+        + `${formatBytes(accelerator.total_vram_bytes)}`
+      );
+
+      acceleratorSummary.appendChild(
+        item
+      );
+    }
+  );
+}
+
+
+async function refreshHardware() {
+  clearError(
+    hardwareError
+  );
+
+  hardwareStatus.textContent = "";
+
+  const payload = await fetchJSON(
+    "/api/system/hardware"
+  );
+
+  if (
+    !payload.hardware
+    || typeof payload.hardware !== "object"
+  ) {
+    throw new Error(
+      "Invalid hardware telemetry response."
+    );
+  }
+
+  renderHardwareSnapshot(
+    payload.hardware
+  );
 }
 
 
@@ -465,6 +604,7 @@ function populateSpeechProviders() {
 function renderSpeechProviderSelection() {
   if (!savedSpeechProvider) {
     speechProvider.value = "";
+    speechDeployment.value = "";
     speechEndpoint.value = "";
     speechProviderConfig.value = "{}";
     return;
@@ -472,6 +612,11 @@ function renderSpeechProviderSelection() {
 
   speechProvider.value = (
     savedSpeechProvider.provider_id
+  );
+
+  speechDeployment.value = (
+    savedSpeechProvider.deployment
+    || ""
   );
 
   speechEndpoint.value = (
@@ -489,6 +634,7 @@ function applySpeechProviderDefault() {
   const providerId = speechProvider.value;
 
   if (!providerId) {
+    speechDeployment.value = "";
     speechEndpoint.value = "";
     speechProviderConfig.value = "{}";
     return;
@@ -513,10 +659,18 @@ function applySpeechProviderDefault() {
     !descriptor
     || !descriptor.default_selection
   ) {
+    speechDeployment.value = "";
     speechEndpoint.value = "";
     speechProviderConfig.value = "{}";
     return;
   }
+
+  speechDeployment.value = (
+    descriptor
+    .default_selection
+    .deployment
+    || ""
+  );
 
   speechEndpoint.value = (
     descriptor
@@ -581,6 +735,12 @@ async function loadSystemSetup() {
       : "lmstudio"
   );
 
+  modelDeployment.value = (
+    savedModelProvider
+      ? savedModelProvider.deployment || ""
+      : ""
+  );
+
   modelEndpoint.value = (
     savedModelProvider
       ? savedModelProvider.endpoint_url || ""
@@ -613,6 +773,26 @@ async function loadSystemSetup() {
 
   populateSpeechProviders();
   renderSpeechProviderSelection();
+
+  try {
+    await refreshHardware();
+    hardwareStatus.textContent = (
+      "Hardware refreshed."
+    );
+  } catch (error) {
+    renderHardwareSnapshot(
+      {
+        system_memory: null,
+        accelerators: [],
+      }
+    );
+
+    showError(
+      hardwareError,
+      error.message
+      || "Local hardware could not be checked."
+    );
+  }
 
   try {
     await refreshModels();
@@ -694,6 +874,10 @@ modelProviderForm.addEventListener(
           body: JSON.stringify({
             model_provider: {
               provider_id: modelProvider.value,
+              deployment: (
+                modelDeployment.value
+                || null
+              ),
               endpoint_url: endpoint,
               config,
             },
@@ -918,6 +1102,10 @@ speechProviderForm.addEventListener(
 
         selection = {
           provider_id: speechProvider.value,
+          deployment: (
+            speechDeployment.value
+            || null
+          ),
           endpoint_url: endpoint || null,
           config,
         };
@@ -957,6 +1145,37 @@ speechProviderForm.addEventListener(
 
     } finally {
       button.disabled = false;
+    }
+  }
+);
+
+
+refreshHardwareButton.addEventListener(
+  "click",
+  async () => {
+    clearError(
+      hardwareError
+    );
+
+    hardwareStatus.textContent = "";
+    refreshHardwareButton.disabled = true;
+
+    try {
+      await refreshHardware();
+
+      hardwareStatus.textContent = (
+        "Hardware refreshed."
+      );
+
+    } catch (error) {
+      showError(
+        hardwareError,
+        error.message
+        || "Local hardware could not be checked."
+      );
+
+    } finally {
+      refreshHardwareButton.disabled = false;
     }
   }
 );

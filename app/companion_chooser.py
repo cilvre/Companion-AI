@@ -8,6 +8,9 @@ from app.settings_scope import (
     blocked_preflight_application_settings,
     preflight_application_settings_payload,
 )
+from app.resource_fitment import (
+    LocalHardwareSnapshot,
+)
 from app.speech_provider_catalog import (
     SpeechProviderCatalogUnavailable,
 )
@@ -3918,6 +3921,83 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _serve_preflight_hardware(
+        self,
+    ):
+        """
+        Return facts about the Companion AI host only.
+
+        The injected factory may perform platform-specific telemetry, but this
+        endpoint never discovers model processes, assigns workloads, launches
+        services, or infers whether an endpoint is local.
+        """
+
+        factory = getattr(
+            self.server,
+            "hardware_snapshot_factory",
+            None,
+        )
+
+        if factory is None:
+            self._send_json_error(
+                "Local hardware telemetry "
+                "is not configured",
+                status=503,
+            )
+            return
+
+        try:
+            snapshot = factory()
+        except (
+            OSError,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        if not isinstance(
+            snapshot,
+            LocalHardwareSnapshot,
+        ):
+            self._send_json_error(
+                "Local hardware telemetry "
+                "returned an invalid snapshot",
+                status=503,
+            )
+            return
+
+        system_memory = (
+            asdict(
+                snapshot.system_memory
+            )
+            if (
+                snapshot.system_memory
+                is not None
+            )
+            else None
+        )
+
+        self._send_json(
+            {
+                "hardware": {
+                    "system_memory": (
+                        system_memory
+                    ),
+                    "accelerators": [
+                        asdict(resource)
+                        for resource
+                        in snapshot.accelerators
+                    ],
+                },
+            }
+        )
+
+
     def _serve_preflight_speech_providers(
         self,
     ):
@@ -4053,6 +4133,13 @@ class CompanionChooserRequestHandler(
                 self
                 ._serve_preflight_speech_providers()
             )
+            return
+
+        if (
+            preflight_path
+            == "/api/system/hardware"
+        ):
+            self._serve_preflight_hardware()
             return
 
         parsed = urlparse(
@@ -4648,6 +4735,7 @@ def create_companion_chooser_server(
     application_settings=None,
     model_catalog_factory=None,
     speech_provider_catalog=None,
+    hardware_snapshot_factory=None,
 ):
     if draft_store is None:
         draft_store = CreatorDraftStore()
@@ -4682,6 +4770,22 @@ def create_companion_chooser_server(
 
     server.speech_provider_catalog = (
         speech_provider_catalog
+    )
+
+    if (
+        hardware_snapshot_factory
+        is not None
+        and not callable(
+            hardware_snapshot_factory
+        )
+    ):
+        raise TypeError(
+            "hardware_snapshot_factory "
+            "must be callable or None"
+        )
+
+    server.hardware_snapshot_factory = (
+        hardware_snapshot_factory
     )
 
     return server
