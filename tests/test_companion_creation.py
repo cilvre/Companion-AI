@@ -771,3 +771,54 @@ def test_create_companion_does_not_change_active_runtime(
         ]
         == "existing-companion"
     )
+
+
+
+def test_create_companion_without_voice_omits_voice_manifest(
+    tmp_path,
+):
+    import tomllib
+
+    from app.companion_creation import (
+        CompanionSeed,
+        create_companion,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    profile = create_companion(
+        CompanionSeed(
+            id="rowan-no-voice",
+            display_name="Rowan",
+            prompt_template=(
+                complete_prompt_template()
+            ),
+            voice_provider=None,
+            voice_name=None,
+        ),
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    assert profile.voice_provider is None
+    assert profile.voice_name is None
+
+    with (
+        profile.definition_dir
+        / "companion.toml"
+    ).open(
+        "rb"
+    ) as handle:
+        manifest = tomllib.load(
+            handle
+        )
+
+    assert "voice" not in manifest

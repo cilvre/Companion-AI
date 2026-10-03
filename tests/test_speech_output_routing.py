@@ -95,3 +95,50 @@ def test_speech_output_uses_system_default_when_unset(
             "output_device_id": None,
         }
     ]
+
+
+def test_speech_output_skips_tts_when_active_companion_has_no_voice(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        speech_output,
+        "ACTIVE_COMPANION",
+        SimpleNamespace(
+            voice_name=None
+        ),
+    )
+
+    generated = []
+
+    monkeypatch.setattr(
+        speech_output,
+        "generate_voice",
+        lambda text: generated.append(
+            text
+        ),
+    )
+
+    played = []
+
+    monkeypatch.setattr(
+        speech_output,
+        "play_audio",
+        lambda *args, **kwargs: (
+            played.append(
+                (
+                    args,
+                    kwargs,
+                )
+            )
+        ),
+    )
+
+    result = (
+        speech_output.speak_companion(
+            "Hello without a voice."
+        )
+    )
+
+    assert result is None
+    assert generated == []
+    assert played == []

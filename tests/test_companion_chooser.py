@@ -4942,7 +4942,7 @@ def test_browser_creator_create_requires_voice_setup(
     )
 
 
-def test_browser_creator_create_requires_voice(
+def test_browser_creator_create_requires_voice_setup_decision(
     chooser_server,
 ):
     creator_state, _state = (
@@ -6278,7 +6278,7 @@ def test_creator_resources_are_external_by_default(
     }
 
 
-def test_managed_creator_resources_release_at_voice_setup(
+def test_managed_creator_resources_wait_for_explicit_handoff_in_voice_setup(
     tmp_path,
 ):
     lifecycle = (
@@ -6334,6 +6334,7 @@ def test_managed_creator_resources_release_at_voice_setup(
             )
         )
 
+        assert lifecycle.release_policy_calls == 0
         assert lifecycle.release_calls == 0
 
         creator_state.accept_review()
@@ -6346,6 +6347,13 @@ def test_managed_creator_resources_release_at_voice_setup(
             == "voice_setup"
         )
 
+        # Entering Voice Setup is not a voice workload.
+        assert lifecycle.release_policy_calls == 0
+        assert lifecycle.release_calls == 0
+
+        creator_state.release_creator_resources()
+
+        assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 1
 
         resources = (
@@ -6361,6 +6369,8 @@ def test_managed_creator_resources_release_at_voice_setup(
             "release_error": None,
         }
 
+        # Merely selecting an installed voice also does not trigger
+        # another resource handoff.
         creator_state.update_review_voice_selection(
             ExistingVoiceSelection(
                 provider_id="speech-provider",
@@ -6369,6 +6379,7 @@ def test_managed_creator_resources_release_at_voice_setup(
             )
         )
 
+        assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 1
 
     finally:
@@ -6377,7 +6388,7 @@ def test_managed_creator_resources_release_at_voice_setup(
         thread.join(timeout=2)
 
 
-def test_creator_resource_release_failure_is_non_destructive(
+def test_explicit_creator_resource_release_failure_is_non_destructive(
     tmp_path,
 ):
     lifecycle = (
@@ -6447,6 +6458,14 @@ def test_creator_resource_release_failure_is_non_destructive(
             == "voice_setup"
         )
 
+        assert lifecycle.release_policy_calls == 0
+        assert lifecycle.release_calls == 0
+
+        # Simulate a future concrete voice workload explicitly
+        # requesting handoff.
+        creator_state.release_creator_resources()
+
+        assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 1
 
         resources = (
@@ -6465,6 +6484,7 @@ def test_creator_resource_release_failure_is_non_destructive(
             ),
         }
 
+        # The accepted review remains usable even when a handoff fails.
         assert (
             creator_state.review()
             is not None
@@ -6478,6 +6498,8 @@ def test_creator_resource_release_failure_is_non_destructive(
             )
         )
 
+        # Saving the choice does not retry resource handoff.
+        assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 1
 
     finally:
@@ -6537,7 +6559,7 @@ def test_start_creator_ensures_managed_resources(
         server.server_close()
 
 
-def test_voice_setup_resume_releases_managed_resources(
+def test_voice_setup_resume_waits_for_explicit_resource_handoff(
     tmp_path,
 ):
     store = chooser.CreatorDraftStore(
@@ -6638,14 +6660,25 @@ def test_voice_setup_resume_releases_managed_resources(
             == "voice_setup"
         )
 
+        # Resuming Voice Setup should not load the Creator model only
+        # to unload it, and should not request release either.
         assert lifecycle.ensure_calls == 0
+        assert lifecycle.release_policy_calls == 0
+        assert lifecycle.release_calls == 0
+
+        creator_state = (
+            second_server
+            .chooser_state
+            .creator_state()
+        )
+
+        creator_state.release_creator_resources()
+
         assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 1
 
         resources = (
-            second_server
-            .chooser_state
-            .creator_state()
+            creator_state
             .serialized_state()[
                 "resources"
             ]
@@ -6693,7 +6726,7 @@ def test_creator_javascript_surfaces_resource_release_failure(
 
 
 
-def test_managed_creator_resources_can_be_retained_for_voice_setup(
+def test_explicit_creator_resource_handoff_can_retain_resources(
     tmp_path,
 ):
     lifecycle = (
@@ -6760,11 +6793,12 @@ def test_managed_creator_resources_can_be_retained_for_voice_setup(
             == "voice_setup"
         )
 
-        assert (
-            lifecycle.release_policy_calls
-            == 1
-        )
+        assert lifecycle.release_policy_calls == 0
+        assert lifecycle.release_calls == 0
 
+        creator_state.release_creator_resources()
+
+        assert lifecycle.release_policy_calls == 1
         assert lifecycle.release_calls == 0
 
         resources = (
@@ -6784,3 +6818,187 @@ def test_managed_creator_resources_can_be_retained_for_voice_setup(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_browser_creator_deferred_voice_creates_without_voice_configuration(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    import tomllib
+
+    from app.creator.voice_selection import (
+        DeferredVoiceSelection,
+    )
+
+    definitions_dir, data_home = (
+        redirect_browser_creation_storage(
+            monkeypatch,
+            tmp_path,
+        )
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    draft_id = creator_state.draft_id()
+
+    accepted = post_json(
+        chooser_server,
+        "/api/creator/review/accept",
+        {},
+    )
+
+    assert accepted[
+        "creator"
+    ][
+        "stage"
+    ][
+        "id"
+    ] == "voice_setup"
+
+    assert (
+        creator_state
+        .review()
+        .voice_selection
+        is None
+    )
+
+    deferred = post_json(
+        chooser_server,
+        "/api/creator/voice/defer",
+        {},
+    )
+
+    assert deferred[
+        "creator"
+    ][
+        "draft"
+    ][
+        "saved"
+    ] is True
+
+    review = creator_state.review()
+
+    assert review is not None
+
+    assert isinstance(
+        review.voice_selection,
+        DeferredVoiceSelection,
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert isinstance(
+        saved.review_voice_selection,
+        DeferredVoiceSelection,
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert payload == {
+        "created": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+    }
+
+    created = (
+        chooser_server
+        .chooser_state
+        .created_companion()
+    )
+
+    assert created is not None
+
+    assert created.voice_provider is None
+    assert created.voice_name is None
+
+    assert (
+        created.definition_dir
+        == definitions_dir
+        / "rowan-vale"
+    )
+
+    assert (
+        created.data_dir
+        == data_home
+        / "companions"
+        / "rowan-vale"
+    )
+
+    manifest_path = (
+        created.definition_dir
+        / "companion.toml"
+    )
+
+    with manifest_path.open(
+        "rb"
+    ) as handle:
+        manifest = tomllib.load(
+            handle
+        )
+
+    assert "voice" not in manifest
+
+    assert not (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).exists()
+
+
+def test_browser_creator_deferred_voice_endpoint_rejects_fields(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/review/accept",
+        {},
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/voice/defer",
+            {
+                "unexpected": True,
+            },
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 400
+    finally:
+        error.close()
+
+    assert (
+        creator_state
+        .review()
+        .voice_selection
+        is None
+    )

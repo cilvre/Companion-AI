@@ -47,6 +47,7 @@ from app.creator.synthesis import (
 )
 from app.creator.voice_selection import (
     ClonedVoiceSelection,
+    DeferredVoiceSelection,
     ExistingVoiceSelection,
     VoiceCloneSample,
     VoiceSelection,
@@ -1332,6 +1333,14 @@ def _voice_selection_to_mapping(
 
     if isinstance(
         value,
+        DeferredVoiceSelection,
+    ):
+        return {
+            "kind": value.kind.value,
+        }
+
+    if isinstance(
+        value,
         ClonedVoiceSelection,
     ):
         return {
@@ -1360,8 +1369,8 @@ def _voice_selection_to_mapping(
         }
 
     raise TypeError(
-        "voice selection must be an existing "
-        "or cloned voice selection"
+        "voice selection must be an existing, "
+        "cloned, or deferred voice selection"
     )
 
 
@@ -1466,6 +1475,20 @@ def _voice_selection_from_mapping(
                 "permission_confirmed"
             ],
         )
+
+    if kind == "deferred":
+        _require_exact_keys(
+            value,
+            {
+                "kind",
+            },
+            label=(
+                "creator draft deferred "
+                "voice selection"
+            ),
+        )
+
+        return DeferredVoiceSelection()
 
     raise ValueError(
         "unsupported creator draft "
@@ -1692,8 +1715,8 @@ class CreatorDraft:
         ):
             raise TypeError(
                 "review_voice_selection must be "
-                "an existing or cloned voice "
-                "selection or None"
+                "an existing, cloned, or deferred "
+                "voice selection or None"
             )
 
         if (

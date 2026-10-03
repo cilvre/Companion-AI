@@ -69,8 +69,8 @@ class CompanionCreationReview:
             )
         ):
             raise TypeError(
-                "voice_selection must be an existing "
-                "or cloned voice selection"
+                "voice_selection must be an existing, "
+                "cloned, or deferred voice selection"
             )
 
         if not isinstance(
@@ -109,13 +109,30 @@ class CompanionCreationReview:
         )
 
     @property
-    def has_voice_selection(
+    def voice_setup_resolved(
         self,
     ):
+        """
+        True after the user has made an explicit Voice Setup choice.
+
+        None means Voice Setup is still unresolved. Existing, cloned,
+        and deferred selections are all explicit completed decisions.
+        """
+
         return (
             self.voice_selection
             is not None
         )
+
+    @property
+    def has_voice_selection(
+        self,
+    ):
+        """
+        Backward-compatible alias for an explicit Voice Setup choice.
+        """
+
+        return self.voice_setup_resolved
 
     def with_voice_selection(
         self,
@@ -126,8 +143,8 @@ class CompanionCreationReview:
             VoiceSelection,
         ):
             raise TypeError(
-                "voice_selection must be an existing "
-                "or cloned voice selection"
+                "voice_selection must be an existing, "
+                "cloned, or deferred voice selection"
             )
 
         return replace(

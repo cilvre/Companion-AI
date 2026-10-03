@@ -13,6 +13,7 @@ from app.creator.review import (
     CompanionCreationReview,
 )
 from app.creator.voice_selection import (
+    DeferredVoiceSelection,
     ClonedVoiceSelection,
     ExistingVoiceSelection,
 )
@@ -157,8 +158,23 @@ def _resolve_voice(
 
     if selection is None:
         raise ValueError(
-            "A voice must be selected before "
-            "companion finalization"
+            "A voice must be selected or explicitly "
+            "deferred before companion finalization"
+        )
+
+    if isinstance(
+        selection,
+        DeferredVoiceSelection,
+    ):
+        if materialized_voice is not None:
+            raise ValueError(
+                "materialized_voice is not valid "
+                "for a deferred voice selection"
+            )
+
+        return (
+            None,
+            None,
         )
 
     if isinstance(

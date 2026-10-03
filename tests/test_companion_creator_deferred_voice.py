@@ -1,0 +1,157 @@
+import pytest
+
+from app.creator.creator_draft import (
+    _voice_selection_from_mapping,
+    _voice_selection_to_mapping,
+)
+from app.creator.voice_selection import (
+    DeferredVoiceSelection,
+    VoiceSelection,
+    VoiceSelectionKind,
+)
+
+
+def test_deferred_voice_selection_is_explicit():
+    selection = DeferredVoiceSelection()
+
+    assert (
+        selection.kind
+        is VoiceSelectionKind.DEFERRED
+    )
+
+    assert isinstance(
+        selection,
+        VoiceSelection,
+    )
+
+
+def test_none_still_means_voice_setup_is_unresolved():
+    assert (
+        _voice_selection_to_mapping(
+            None
+        )
+        is None
+    )
+
+    assert (
+        _voice_selection_from_mapping(
+            None
+        )
+        is None
+    )
+
+
+def test_deferred_selection_is_not_serialized_as_none():
+    selection = DeferredVoiceSelection()
+
+    assert (
+        _voice_selection_to_mapping(
+            selection
+        )
+        == {
+            "kind": "deferred",
+        }
+    )
+
+
+def test_deferred_voice_selection_round_trips():
+    restored = (
+        _voice_selection_from_mapping(
+            {
+                "kind": "deferred",
+            }
+        )
+    )
+
+    assert isinstance(
+        restored,
+        DeferredVoiceSelection,
+    )
+
+    assert (
+        restored.kind
+        is VoiceSelectionKind.DEFERRED
+    )
+
+
+def test_deferred_mapping_rejects_extra_fields():
+    with pytest.raises(
+        ValueError,
+        match=(
+            "creator draft deferred "
+            "voice selection"
+        ),
+    ):
+        _voice_selection_from_mapping(
+            {
+                "kind": "deferred",
+                "voice_id": "not-allowed",
+            }
+        )
+
+
+def test_unknown_voice_selection_kind_still_fails_closed():
+    with pytest.raises(
+        ValueError,
+        match=(
+            "unsupported creator draft "
+            "voice selection kind"
+        ),
+    ):
+        _voice_selection_from_mapping(
+            {
+                "kind": "mystery",
+            }
+        )
+
+
+
+def test_deferred_voice_creator_api_and_ui_are_explicit():
+    from pathlib import Path
+
+    project_root = (
+        Path(__file__)
+        .resolve()
+        .parents[1]
+    )
+
+    chooser = (
+        project_root
+        / "app"
+        / "companion_chooser.py"
+    ).read_text(
+        encoding="utf-8"
+    )
+
+    javascript = (
+        project_root
+        / "web"
+        / "creator.js"
+    ).read_text(
+        encoding="utf-8"
+    )
+
+    assert (
+        "/api/creator/voice/defer"
+        in chooser
+    )
+
+    assert (
+        "def defer_creator_voice("
+        in chooser
+    )
+
+    assert (
+        '"kind": "deferred"'
+        in chooser
+    )
+
+    assert (
+        "/api/creator/voice/defer"
+        in javascript
+    )
+
+    assert (
+        "Not now — add a voice later"
+        in javascript
+    )

@@ -16,6 +16,7 @@ from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
 from app.creator.voice_selection import (
+    DeferredVoiceSelection,
     ClonedVoiceSelection,
     ExistingVoiceSelection,
     VoiceCloneSample,
@@ -381,3 +382,28 @@ def test_human_review_cannot_clear_inner_life():
     )
 
     assert value.synthesis_edited is False
+
+
+
+def test_deferred_voice_resolves_voice_setup():
+    value = (
+        review()
+        .with_voice_selection(
+            DeferredVoiceSelection()
+        )
+    )
+
+    assert value.voice_setup_resolved is True
+    assert value.has_voice_selection is True
+
+    assert isinstance(
+        value.voice_selection,
+        DeferredVoiceSelection,
+    )
+
+
+def test_missing_voice_choice_keeps_voice_setup_unresolved():
+    value = review()
+
+    assert value.voice_setup_resolved is False
+    assert value.has_voice_selection is False

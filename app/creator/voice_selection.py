@@ -77,6 +77,7 @@ def _clean_filename(
 class VoiceSelectionKind(str, Enum):
     EXISTING = "existing"
     CLONE = "clone"
+    DEFERRED = "deferred"
 
 
 class CloneSampleLength(str, Enum):
@@ -259,7 +260,21 @@ class ClonedVoiceSelection:
             )
 
 
+@dataclass(frozen=True)
+class DeferredVoiceSelection:
+    """
+    Explicit choice to finish companion creation without configuring speech.
+
+    This is intentionally different from None. None means Voice Setup has not
+    been completed yet; DeferredVoiceSelection means the user deliberately
+    chose "Not now" and may add a voice later.
+    """
+
+    kind: VoiceSelectionKind = VoiceSelectionKind.DEFERRED
+
+
 VoiceSelection = (
     ExistingVoiceSelection
     | ClonedVoiceSelection
+    | DeferredVoiceSelection
 )

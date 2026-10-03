@@ -63,6 +63,7 @@ from app.creator.synthesis import (
     SynthesisReadinessBackend,
 )
 from app.creator.voice_selection import (
+    DeferredVoiceSelection,
     ClonedVoiceSelection,
     ExistingVoiceSelection,
     VoiceSelection,
@@ -964,16 +965,7 @@ class CompanionCreatorWebState:
             )
             self._draft_save_error = None
 
-            should_release_resources = (
-                session.current_stage.id
-                in {
-                    "voice_setup",
-                    "creation",
-                }
-            )
 
-        if should_release_resources:
-            self.release_creator_resources()
 
         return session
 
@@ -1727,9 +1719,9 @@ class CompanionCreatorWebState:
         """
         Accept the reviewed persona and enter Voice Setup.
 
-        The reviewed synthesis remains authoritative. After the transition
-        has been durably saved, explicitly managed creator-only resources
-        may be released. External backends are never touched.
+        The reviewed synthesis remains authoritative and the transition is
+        durably autosaved. Entering Voice Setup does not itself request a
+        resource handoff; a concrete voice workload owns that decision.
         """
 
         with self._lock:
@@ -1767,14 +1759,7 @@ class CompanionCreatorWebState:
                 .snapshot()
             )
 
-            can_release_resources = (
-                self._draft_store is None
-                or self._draft_save_error
-                is None
-            )
 
-        if can_release_resources:
-            self.release_creator_resources()
 
         return snapshot
 
@@ -1783,12 +1768,12 @@ class CompanionCreatorWebState:
         voice_selection,
     ):
         """
-        Select a concrete voice during Voice Setup.
+        Save an explicit Voice Setup choice.
 
         Persistence is immediate through the normal creator autosave path.
-        If the Review -> Voice Setup checkpoint previously failed to save,
-        a successful save here also permits the pending creator-resource
-        release. Voice materialization remains outside this transition.
+        Resource handoff is intentionally not triggered by saving a choice;
+        a concrete voice workload will request resources when it actually
+        needs them.
         """
 
         if not isinstance(
@@ -1796,8 +1781,8 @@ class CompanionCreatorWebState:
             VoiceSelection,
         ):
             raise TypeError(
-                "voice_selection must be an "
-                "existing or cloned voice selection"
+                "voice_selection must be an existing, "
+                "cloned, or deferred voice selection"
             )
 
         with self._lock:
@@ -1827,14 +1812,7 @@ class CompanionCreatorWebState:
 
             review = self._review
 
-            can_release_resources = (
-                self._draft_store is None
-                or self._draft_save_error
-                is None
-            )
 
-        if can_release_resources:
-            self.release_creator_resources()
 
         return review
 
@@ -1859,10 +1837,10 @@ class CompanionCreatorWebState:
 
             if not (
                 self._review
-                .has_voice_selection
+                .voice_setup_resolved
             ):
                 raise ValueError(
-                    "A voice must be selected "
+                    "Voice Setup must be completed "
                     "before creation can complete"
                 )
 
@@ -2193,6 +2171,15 @@ class CompanionChooserState:
 
         if isinstance(
             selection,
+            DeferredVoiceSelection,
+        ):
+            return {
+                "kind": "deferred",
+                "display_name": "Not now",
+            }
+
+        if isinstance(
+            selection,
             ClonedVoiceSelection,
         ):
             return {
@@ -2253,6 +2240,26 @@ class CompanionChooserState:
             provider_id=voice.provider_id,
             voice_id=voice.voice_id,
             display_name=voice.display_name,
+        )
+
+        self._creator_state.update_review_voice_selection(
+            selection
+        )
+
+        return selection
+
+    def defer_creator_voice(
+        self,
+    ):
+        """
+        Explicitly finish Voice Setup without configuring speech yet.
+
+        This persists DeferredVoiceSelection rather than None so resumed
+        drafts can distinguish "Not now" from an unfinished decision.
+        """
+
+        selection = (
+            DeferredVoiceSelection()
         )
 
         self._creator_state.update_review_voice_selection(
@@ -2387,10 +2394,10 @@ class CompanionChooserState:
                     "ready for creation"
                 )
 
-            if not review.has_voice_selection:
+            if not review.voice_setup_resolved:
                 raise ValueError(
-                    "Choose and save a voice before "
-                    "creating the companion"
+                    "Choose a voice or choose Not now "
+                    "before creating the companion"
                 )
 
             seed = finalize_creation_review(
@@ -3444,6 +3451,63 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_voice_defer(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            self._send_json_error(
+                "Deferred voice request must be an object",
+                status=400,
+            )
+            return
+
+        if payload:
+            self._send_json_error(
+                "Deferred voice selection does not accept fields",
+                status=400,
+            )
+            return
+
+        try:
+            self.chooser_state.defer_creator_voice()
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
+        )
+
     def _handle_creator_accept_review(
         self,
     ):
@@ -4191,6 +4255,13 @@ class CompanionChooserRequestHandler(
             == "/api/creator/voice"
         ):
             self._handle_creator_voice()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice/defer"
+        ):
+            self._handle_creator_voice_defer()
             return
 
         if (

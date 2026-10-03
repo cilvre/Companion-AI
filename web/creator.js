@@ -1937,6 +1937,14 @@ async function loadCreatorVoices(
         + "Choosing an installed voice will replace it."
       );
     } else if (
+      payload.selected
+      && payload.selected.kind === "deferred"
+    ) {
+      status.textContent = (
+        "No voice is configured yet. "
+        + "You can choose one now or add one later."
+      );
+    } else if (
       payload.voices.length
     ) {
       status.textContent = (
@@ -2031,6 +2039,64 @@ async function saveCreatorVoice(
     saveButton.disabled = (
       select.value === ""
     );
+  }
+}
+
+
+async function deferCreatorVoice(
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  status.textContent = (
+    "Saving your choice…"
+  );
+
+  try {
+    const creator = await creatorPost(
+      "/api/creator/voice/defer",
+      {}
+    );
+
+    updateStopForNow(
+      creator
+    );
+
+    if (
+      creator.draft
+      && creator.draft.saved === false
+    ) {
+      status.textContent = (
+        "Not now is selected, but the draft "
+        + "could not be saved."
+      );
+
+      showCreatorError(
+        "Your Voice Setup choice is active for this session, "
+        + "but it could not be autosaved"
+        + (
+          creator.draft.error_message
+            ? `: ${creator.draft.error_message}`
+            : "."
+        )
+      );
+
+      return;
+    }
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not save the Voice Setup choice."
+    );
+
+    button.disabled = false;
   }
 }
 
@@ -2137,6 +2203,73 @@ function buildExistingVoicePicker() {
     () => {
       select.disabled = false;
     }
+  );
+
+  return section;
+}
+
+
+function buildDeferredVoiceChoice() {
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-voice-selection"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  heading.textContent = (
+    "Not ready to choose a voice?"
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "You can finish creating this companion without "
+    + "a voice and add one later."
+  );
+
+  const button = document.createElement(
+    "button"
+  );
+
+  button.type = "button";
+
+  // Choosing a voice remains the primary path. This is deliberately
+  // a normal secondary action rather than another primary button.
+  button.textContent = (
+    "Not now — add a voice later"
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  button.addEventListener(
+    "click",
+    () => {
+      deferCreatorVoice(
+        button,
+        status
+      );
+    }
+  );
+
+  section.append(
+    heading,
+    guidance,
+    button,
+    status
   );
 
   return section;
@@ -2415,8 +2548,8 @@ function renderVoiceSetup(
   );
 
   guidance.textContent = (
-    "The persona is accepted. Choose and save "
-    + "a voice for them before finishing creation."
+    "The persona is accepted. Choose a voice now, "
+    + "or finish without one and add a voice later."
   );
 
   introduction.append(
@@ -2464,6 +2597,10 @@ function renderVoiceSetup(
     buildExistingVoicePicker()
   );
 
+  questionsRoot.appendChild(
+    buildDeferredVoiceChoice()
+  );
+
   const createSection = document.createElement(
     "section"
   );
@@ -2485,8 +2622,8 @@ function renderVoiceSetup(
   );
 
   createGuidance.textContent = (
-    "After choosing and saving their voice, "
-    + "create the companion."
+    "After saving a voice choice or choosing "
+    + "Not now, create the companion."
   );
 
   const createButton = document.createElement(
@@ -2640,7 +2777,7 @@ function renderCreatorState(
     && creator.review.status === "ready"
   ) {
     progressText.textContent = (
-      "Choose and save their voice before creating the companion."
+      "Choose a voice, or choose Not now and add one later."
     );
   } else if (
     creator.stage.id === "persona_synthesis"

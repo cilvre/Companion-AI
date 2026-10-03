@@ -1,7 +1,10 @@
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
-from app.config import COMPANION_DISPLAY_NAME
+from app.config import (
+    ACTIVE_COMPANION,
+    COMPANION_DISPLAY_NAME,
+)
 from app.tts import generate_voice
 from app.audio import play_audio
 from app.speech_text import prepare_text_for_speech
@@ -14,6 +17,13 @@ def speak_companion(
 ):
     if not text or not text.strip():
         print("TTS skipped: empty response.")
+        return None
+
+    if ACTIVE_COMPANION.voice_name is None:
+        print(
+            "TTS skipped: active companion has "
+            "no configured voice."
+        )
         return None
 
     spoken_text = prepare_text_for_speech(

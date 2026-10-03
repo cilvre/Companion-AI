@@ -24,6 +24,7 @@ from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
 from app.creator.voice_selection import (
+    DeferredVoiceSelection,
     ClonedVoiceSelection,
     ExistingVoiceSelection,
     VoiceCloneSample,
@@ -486,4 +487,34 @@ def test_explicit_companion_id_remains_strictly_validated():
                 existing_voice()
             ),
             companion_id="Rowan Vale",
+        )
+
+
+
+def test_deferred_voice_finalizes_without_voice_config():
+    seed = finalize_creation_review(
+        review_with_voice(
+            DeferredVoiceSelection()
+        )
+    )
+
+    assert seed.voice_provider is None
+    assert seed.voice_name is None
+
+
+def test_deferred_voice_rejects_materialized_voice_asset():
+    with pytest.raises(
+        ValueError,
+        match="not valid for a deferred voice",
+    ):
+        finalize_creation_review(
+            review_with_voice(
+                DeferredVoiceSelection()
+            ),
+            materialized_voice=(
+                MaterializedVoiceAsset(
+                    provider_id="speech",
+                    voice_id="unexpected",
+                )
+            ),
         )
