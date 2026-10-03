@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import run_web
 from app.companion import CompanionProfile
 
@@ -225,6 +227,16 @@ def test_runtime_activation_overwrites_legacy_environment(
 def test_creator_synthesis_backend_uses_bootstrap_defaults(
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+            ),
+        ),
+    )
+
     monkeypatch.delenv(
         "COMPANION_CREATOR_SYNTHESIS_URL",
         raising=False,
@@ -258,6 +270,16 @@ def test_creator_synthesis_backend_uses_bootstrap_defaults(
 def test_creator_synthesis_backend_accepts_environment_overrides(
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+            ),
+        ),
+    )
+
     monkeypatch.setenv(
         "COMPANION_CREATOR_SYNTHESIS_URL",
         "http://creator.test/v1/chat/completions",
@@ -552,3 +574,481 @@ def test_runtime_model_catalog_accepts_environment_override(
     assert catalog.endpoint_url == (
         "http://models.test:5678"
     )
+
+
+
+def _saved_model(
+    *,
+    provider_id="lmstudio",
+    endpoint_url="http://models.test:5678",
+    model_key="saved-creator-model",
+):
+    return SimpleNamespace(
+        provider_id=provider_id,
+        endpoint_url=endpoint_url,
+        model_key=model_key,
+        instance_identifier=None,
+        load_config=None,
+    )
+
+
+def test_saved_creator_model_overrides_legacy_environment(
+    monkeypatch,
+):
+    selection = _saved_model()
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        (
+            "http://legacy.test:9999/"
+            "v1/chat/completions"
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        "legacy-model",
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    assert backend.endpoint_url == (
+        "http://models.test:5678/"
+        "v1/chat/completions"
+    )
+
+    assert (
+        backend.model
+        == "saved-creator-model"
+    )
+
+
+def test_chat_model_does_not_activate_creator_backend(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+                chat_model=_saved_model(
+                    model_key=(
+                        "saved-chat-model"
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        "legacy-creator-model",
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    assert (
+        backend.model
+        == "legacy-creator-model"
+    )
+
+
+def test_saved_creator_model_rejects_unsupported_provider(
+    monkeypatch,
+):
+    selection = _saved_model(
+        provider_id="other-provider",
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "Unsupported Creator Model provider"
+        ),
+    ):
+        (
+            run_web
+            ._create_creator_synthesis_backend()
+        )
+
+
+def test_saved_creator_model_requires_endpoint(
+    monkeypatch,
+):
+    selection = _saved_model(
+        endpoint_url=None,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="requires an endpoint_url",
+    ):
+        (
+            run_web
+            ._create_creator_synthesis_backend()
+        )
+
+
+def test_saved_creator_endpoint_is_reduced_to_chat_completions_route(
+    monkeypatch,
+):
+    selection = _saved_model(
+        endpoint_url=(
+            "http://user:secret@models.test:5678/"
+            "old/path?token=hidden#fragment"
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    assert backend.endpoint_url == (
+        "http://models.test:5678/"
+        "v1/chat/completions"
+    )
+
+    assert "secret" not in (
+        backend.endpoint_url
+    )
+
+    assert "hidden" not in (
+        backend.endpoint_url
+    )
+
+
+def test_saved_unloaded_creator_model_fails_readiness_without_posting(
+    monkeypatch,
+):
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    selection = _saved_model()
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    post_calls = []
+
+    monkeypatch.setattr(
+        run_web.requests,
+        "post",
+        lambda *args, **kwargs: (
+            post_calls.append(
+                (
+                    args,
+                    kwargs,
+                )
+            )
+        ),
+    )
+
+    class FakeCatalog:
+        def __init__(
+            self,
+            endpoint_url,
+        ):
+            assert endpoint_url == (
+                "http://models.test:5678"
+            )
+
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:5678"
+                    ),
+                    model_key=(
+                        "saved-creator-model"
+                    ),
+                    display_name=(
+                        "Saved Creator Model"
+                    ),
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            )
+
+    monkeypatch.setattr(
+        run_web,
+        "LMStudioModelCatalog",
+        FakeCatalog,
+    )
+
+    backend = (
+        run_web
+        ._create_creator_synthesis_backend()
+    )
+
+    readiness = (
+        backend.check_readiness()
+    )
+
+    assert readiness.ready is False
+
+    assert (
+        "not loaded"
+        in readiness.message
+    )
+
+    assert (
+        "Automatic loading is disabled"
+        in readiness.message
+    )
+
+    assert post_calls == []
+
+
+def test_loaded_saved_creator_model_allows_readiness_post(
+    monkeypatch,
+):
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    selection = _saved_model()
+
+    class FakeCatalog:
+        def __init__(
+            self,
+            endpoint_url,
+        ):
+            assert endpoint_url == (
+                "http://models.test:5678"
+            )
+
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:5678"
+                    ),
+                    model_key=(
+                        "saved-creator-model"
+                    ),
+                    display_name=(
+                        "Saved Creator Model"
+                    ),
+                    loaded=True,
+                    loaded_instance_count=1,
+                    loaded_instance_identifier=(
+                        "runtime-instance"
+                    ),
+                    loaded_load_config={
+                        "contextLength": 8192,
+                    },
+                ),
+            )
+
+    posted = []
+
+    class FakeResponse:
+        def raise_for_status(
+            self,
+        ):
+            return None
+
+        def json(
+            self,
+        ):
+            return {
+                "model": (
+                    "saved-creator-model"
+                ),
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": (
+                                '{"status":"ready"}'
+                            ),
+                        },
+                    },
+                ],
+            }
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        posted.append(
+            (
+                url,
+                json["model"],
+                timeout,
+            )
+        )
+
+        return FakeResponse()
+
+    guarded_post = (
+        run_web
+        ._create_lmstudio_loaded_model_post(
+            selection,
+            catalog_factory=FakeCatalog,
+            post=fake_post,
+        )
+    )
+
+    response = guarded_post(
+        (
+            "http://models.test:5678/"
+            "v1/chat/completions"
+        ),
+        json={
+            "model": "saved-creator-model",
+        },
+        timeout=30,
+    )
+
+    assert isinstance(
+        response,
+        FakeResponse,
+    )
+
+    assert posted == [
+        (
+            (
+                "http://models.test:5678/"
+                "v1/chat/completions"
+            ),
+            "saved-creator-model",
+            30,
+        ),
+    ]
+
+
+def test_multiple_loaded_creator_instances_fail_without_posting():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    selection = _saved_model()
+
+    class FakeCatalog:
+        def __init__(
+            self,
+            _endpoint_url,
+        ):
+            pass
+
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:5678"
+                    ),
+                    model_key=(
+                        "saved-creator-model"
+                    ),
+                    display_name=(
+                        "Saved Creator Model"
+                    ),
+                    loaded=True,
+                    loaded_instance_count=2,
+                ),
+            )
+
+    post_calls = []
+
+    guarded_post = (
+        run_web
+        ._create_lmstudio_loaded_model_post(
+            selection,
+            catalog_factory=FakeCatalog,
+            post=lambda *args, **kwargs: (
+                post_calls.append(
+                    (
+                        args,
+                        kwargs,
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        run_web.requests.ConnectionError,
+        match="multiple loaded instances",
+    ):
+        guarded_post(
+            (
+                "http://models.test:5678/"
+                "v1/chat/completions"
+            ),
+            json={
+                "model": (
+                    "saved-creator-model"
+                ),
+            },
+            timeout=30,
+        )
+
+    assert post_calls == []

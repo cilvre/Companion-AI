@@ -3,14 +3,22 @@ import os
 from threading import Thread
 from urllib.parse import urlsplit
 
+import requests
+
 from app.alltalk_voice_catalog import (
     AllTalkVoiceCatalog,
 )
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.lmstudio_context import (
+    lmstudio_api_host_from_url,
+)
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
+)
+from app.model_catalog import (
+    ModelCatalogUnavailable,
 )
 from app.companion import discover_companions
 from app.companion_chooser import (
@@ -57,23 +65,211 @@ DEFAULT_CREATOR_VOICE_CATALOG_URL = (
 )
 
 
+def _lmstudio_creator_chat_completions_url(
+    endpoint_url,
+):
+    """
+    Convert one saved LM Studio server endpoint into the synthesis route.
+
+    Saved model selection owns provider/server/model identity. Any path,
+    credentials, query, or fragment on the stored endpoint are deliberately
+    excluded from the request URL.
+    """
+
+    api_host = (
+        lmstudio_api_host_from_url(
+            endpoint_url
+        )
+    )
+
+    return (
+        f"http://{api_host}"
+        "/v1/chat/completions"
+    )
+
+
+def _create_lmstudio_loaded_model_post(
+    selection,
+    *,
+    catalog_factory=None,
+    post=None,
+):
+    """
+    Guard OpenAI-compatible requests against LM Studio implicit loading.
+
+    The selected model must already exist as exactly one loaded instance.
+    Discovery is read-only; this function never loads, unloads, or chooses
+    between multiple model instances.
+    """
+
+    if catalog_factory is None:
+        catalog_factory = (
+            LMStudioModelCatalog
+        )
+
+    if post is None:
+        post = requests.post
+
+    if not callable(
+        catalog_factory
+    ):
+        raise TypeError(
+            "catalog_factory must be callable"
+        )
+
+    if not callable(
+        post
+    ):
+        raise TypeError(
+            "post must be callable"
+        )
+
+    endpoint_url = (
+        selection.endpoint_url
+    )
+
+    model_key = (
+        selection.model_key
+    )
+
+    def guarded_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        try:
+            catalog = (
+                catalog_factory(
+                    endpoint_url
+                )
+            )
+
+            models = tuple(
+                catalog.list_models()
+            )
+
+        except ModelCatalogUnavailable as exc:
+            raise requests.ConnectionError(
+                "Creator Model availability "
+                "could not be checked."
+            ) from exc
+
+        matches = tuple(
+            model
+            for model in models
+            if (
+                model.provider_id
+                == "lmstudio"
+                and model.model_key
+                == model_key
+            )
+        )
+
+        if len(matches) != 1:
+            raise requests.ConnectionError(
+                "Selected Creator Model is not "
+                "available from LM Studio."
+            )
+
+        model = matches[0]
+
+        if (
+            model.loaded_instance_count
+            == 0
+        ):
+            raise requests.ConnectionError(
+                "Selected Creator Model is not loaded. "
+                "Automatic loading is disabled."
+            )
+
+        if (
+            model.loaded_instance_count
+            != 1
+        ):
+            raise requests.ConnectionError(
+                "Selected Creator Model has multiple "
+                "loaded instances. Automatic instance "
+                "selection is disabled."
+            )
+
+        return post(
+            url,
+            json=json,
+            timeout=timeout,
+        )
+
+    return guarded_post
+
+
 def _create_creator_synthesis_backend():
     """
     Build the pre-runtime creator backend without importing app.config.
 
-    Creator-specific environment variables can override the local defaults
-    independently of whichever companion is eventually activated.
+    A durable Creator Model selection is authoritative when present.
+    Legacy creator-specific environment variables remain the fallback for
+    installations that have not saved a Creator Model assignment yet.
+
+    Explicit LM Studio selections are guarded against implicit model loading:
+    the selected model must already be loaded before readiness or synthesis
+    traffic is allowed through.
     """
 
-    endpoint_url = os.environ.get(
-        CREATOR_SYNTHESIS_URL_ENV,
-        DEFAULT_CREATOR_SYNTHESIS_URL,
+    settings = (
+        APPLICATION_SETTINGS.state()
     )
 
-    model = os.environ.get(
-        CREATOR_SYNTHESIS_MODEL_ENV,
-        DEFAULT_CREATOR_SYNTHESIS_MODEL,
+    selection = (
+        settings.creator_model
     )
+
+    post = None
+
+    if selection is None:
+        endpoint_url = os.environ.get(
+            CREATOR_SYNTHESIS_URL_ENV,
+            DEFAULT_CREATOR_SYNTHESIS_URL,
+        )
+
+        model = os.environ.get(
+            CREATOR_SYNTHESIS_MODEL_ENV,
+            DEFAULT_CREATOR_SYNTHESIS_MODEL,
+        )
+
+    else:
+        if (
+            selection.provider_id
+            != "lmstudio"
+        ):
+            raise ValueError(
+                "Unsupported Creator Model provider: "
+                f"{selection.provider_id}"
+            )
+
+        if (
+            selection.endpoint_url
+            is None
+        ):
+            raise ValueError(
+                "Saved Creator Model requires "
+                "an endpoint_url"
+            )
+
+        endpoint_url = (
+            _lmstudio_creator_chat_completions_url(
+                selection.endpoint_url
+            )
+        )
+
+        model = (
+            selection.model_key
+        )
+
+        post = (
+            _create_lmstudio_loaded_model_post(
+                selection
+            )
+        )
 
     return OpenAICompatibleSynthesisBackend(
         endpoint_url,
@@ -81,6 +277,7 @@ def _create_creator_synthesis_backend():
         extra_request_fields=(
             DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS
         ),
+        post=post,
     )
 
 
