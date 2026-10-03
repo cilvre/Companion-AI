@@ -2,10 +2,15 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 
+from app.deployment_topology import (
+    normalize_provider_deployment,
+)
+
 
 _MODEL_PROVIDER_SELECTION_FIELDS = frozenset(
     {
         "provider_id",
+        "deployment",
         "endpoint_url",
         "config",
     }
@@ -89,9 +94,13 @@ class ModelProviderSelection:
     """
     Durable application-level configuration for model discovery.
 
-    provider_id identifies the model-provider implementation. endpoint_url
-    identifies the server used for model discovery. Provider-owned config
-    remains opaque to the rest of Companion AI.
+    provider_id identifies the model-provider implementation. deployment
+    explicitly records whether that provider runs on the Companion AI host or
+    elsewhere. None means legacy/not-yet-declared topology; locality is never
+    inferred from endpoint_url.
+
+    endpoint_url identifies the server used for model discovery.
+    Provider-owned config remains opaque to the rest of Companion AI.
 
     This selection is intentionally separate from Creator Model and Chat Model
     selections. It tells Companion AI where models can be discovered; each
@@ -100,6 +109,7 @@ class ModelProviderSelection:
     """
 
     provider_id: str
+    deployment: str | None = None
     endpoint_url: str | None = None
     config: dict | None = None
 
@@ -112,6 +122,15 @@ class ModelProviderSelection:
             _required_text(
                 self.provider_id,
                 field_name="provider_id",
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "deployment",
+            normalize_provider_deployment(
+                self.deployment,
+                field_name="deployment",
             ),
         )
 
@@ -186,6 +205,9 @@ class ModelProviderSelection:
             provider_id=value[
                 "provider_id"
             ],
+            deployment=value.get(
+                "deployment"
+            ),
             endpoint_url=value.get(
                 "endpoint_url"
             ),

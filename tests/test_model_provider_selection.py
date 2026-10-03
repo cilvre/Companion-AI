@@ -8,6 +8,7 @@ from app.model_provider_selection import (
 def test_model_provider_selection_normalizes_identity():
     selection = ModelProviderSelection(
         provider_id="  lmstudio  ",
+        deployment="  local  ",
         endpoint_url=(
             "  http://127.0.0.1:1234  "
         ),
@@ -22,6 +23,8 @@ def test_model_provider_selection_normalizes_identity():
         selection.provider_id
         == "lmstudio"
     )
+
+    assert selection.deployment == "local"
 
     assert (
         selection.endpoint_url
@@ -147,4 +150,42 @@ def test_model_provider_selection_rejects_non_json_config():
             config={
                 "bad": object(),
             },
+        )
+
+
+
+def test_model_provider_legacy_mapping_has_unspecified_deployment():
+    selection = (
+        ModelProviderSelection
+        .from_value(
+            {
+                "provider_id": "lmstudio",
+                "endpoint_url": (
+                    "http://127.0.0.1:1234"
+                ),
+            }
+        )
+    )
+
+    assert selection.deployment is None
+
+
+@pytest.mark.parametrize(
+    "deployment",
+    [
+        "automatic",
+        "localhost",
+        "",
+    ],
+)
+def test_model_provider_rejects_invalid_deployment(
+    deployment,
+):
+    with pytest.raises(
+        ValueError,
+        match="deployment",
+    ):
+        ModelProviderSelection(
+            provider_id="lmstudio",
+            deployment=deployment,
         )

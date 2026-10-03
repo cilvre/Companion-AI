@@ -323,3 +323,90 @@ def test_preflight_scope_blocks_runtime_settings_only():
         )
         == ()
     )
+
+
+def test_preflight_payload_exposes_provider_deployment_topology():
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                deployment="remote",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+                config={
+                    "runtime": {
+                        "model": "runtime-a",
+                    },
+                },
+            )
+        ),
+    )
+
+    payload = (
+        preflight_application_settings_payload(
+            settings
+        )
+    )
+
+    assert (
+        payload[
+            "model_provider"
+        ][
+            "deployment"
+        ]
+        == "remote"
+    )
+
+    assert (
+        payload[
+            "speech_provider"
+        ][
+            "deployment"
+        ]
+        == "local"
+    )
+
+
+def test_runtime_payload_still_hides_provider_deployment_topology():
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:1234"
+                ),
+            )
+        ),
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    payload = (
+        runtime_application_settings_payload(
+            settings
+        )
+    )
+
+    assert "model_provider" not in payload
+    assert "speech_provider" not in payload
+    assert "deployment" not in payload

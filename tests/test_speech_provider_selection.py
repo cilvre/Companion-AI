@@ -8,6 +8,7 @@ from app.speech_provider_selection import (
 def test_speech_provider_selection_normalizes_identity():
     selection = SpeechProviderSelection(
         provider_id="  qwen  ",
+        deployment="  remote  ",
         endpoint_url=(
             "  http://127.0.0.1:9000  "
         ),
@@ -19,6 +20,8 @@ def test_speech_provider_selection_normalizes_identity():
     )
 
     assert selection.provider_id == "qwen"
+
+    assert selection.deployment == "remote"
 
     assert selection.endpoint_url == (
         "http://127.0.0.1:9000"
@@ -126,4 +129,42 @@ def test_speech_provider_selection_rejects_non_json_config():
             config={
                 "bad": object(),
             },
+        )
+
+
+
+def test_speech_provider_legacy_mapping_has_unspecified_deployment():
+    selection = (
+        SpeechProviderSelection
+        .from_value(
+            {
+                "provider_id": "qwen",
+                "endpoint_url": (
+                    "http://127.0.0.1:9000"
+                ),
+            }
+        )
+    )
+
+    assert selection.deployment is None
+
+
+@pytest.mark.parametrize(
+    "deployment",
+    [
+        "automatic",
+        "localhost",
+        "",
+    ],
+)
+def test_speech_provider_rejects_invalid_deployment(
+    deployment,
+):
+    with pytest.raises(
+        ValueError,
+        match="deployment",
+    ):
+        SpeechProviderSelection(
+            provider_id="qwen",
+            deployment=deployment,
         )

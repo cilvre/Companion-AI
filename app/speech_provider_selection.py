@@ -2,10 +2,15 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 
+from app.deployment_topology import (
+    normalize_provider_deployment,
+)
+
 
 _SPEECH_PROVIDER_SELECTION_FIELDS = frozenset(
     {
         "provider_id",
+        "deployment",
         "endpoint_url",
         "config",
     }
@@ -89,9 +94,13 @@ class SpeechProviderSelection:
     """
     Durable application-level configuration for one speech provider.
 
-    provider_id identifies the provider implementation. endpoint_url is
-    optional because some providers may run in-process or derive transport
-    from provider-owned configuration.
+    provider_id identifies the provider implementation. deployment
+    explicitly records whether that provider runs on the Companion AI host or
+    elsewhere. None means legacy/not-yet-declared topology; locality is never
+    inferred from endpoint_url.
+
+    endpoint_url is optional because some providers may run in-process or
+    derive transport from provider-owned configuration.
 
     config is deliberately provider-owned JSON-compatible state. Companion
     AI does not impose one generic speech-model field because providers may
@@ -100,6 +109,7 @@ class SpeechProviderSelection:
     """
 
     provider_id: str
+    deployment: str | None = None
     endpoint_url: str | None = None
     config: dict | None = None
 
@@ -112,6 +122,15 @@ class SpeechProviderSelection:
             _required_text(
                 self.provider_id,
                 field_name="provider_id",
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "deployment",
+            normalize_provider_deployment(
+                self.deployment,
+                field_name="deployment",
             ),
         )
 
@@ -186,6 +205,9 @@ class SpeechProviderSelection:
             provider_id=value[
                 "provider_id"
             ],
+            deployment=value.get(
+                "deployment"
+            ),
             endpoint_url=value.get(
                 "endpoint_url"
             ),

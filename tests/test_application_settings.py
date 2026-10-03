@@ -798,3 +798,118 @@ def test_model_provider_input_cannot_mutate_store(
         ]
         == 5
     )
+
+
+def test_provider_deployment_topology_is_durable(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "deployment": "remote",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+        },
+        speech_provider={
+            "provider_id": "qwen",
+            "deployment": "local",
+            "endpoint_url": (
+                "http://127.0.0.1:9000/"
+                "api/synthesize"
+            ),
+            "config": {
+                "runtime": {
+                    "model": "runtime-a",
+                },
+            },
+        },
+    )
+
+    assert (
+        state.model_provider.deployment
+        == "remote"
+    )
+
+    assert (
+        state.speech_provider.deployment
+        == "local"
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.model_provider.deployment
+        == "remote"
+    )
+
+    assert (
+        reloaded.speech_provider.deployment
+        == "local"
+    )
+
+
+def test_legacy_provider_settings_load_with_unspecified_deployment(
+    tmp_path,
+):
+    path = tmp_path / "settings.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                "microphone_mode": "manual",
+                "microphone_device_id": None,
+                "output_device_id": None,
+                "startup_companion_mode": (
+                    "choose"
+                ),
+                "default_companion_id": None,
+                "model_provider": {
+                    "provider_id": "lmstudio",
+                    "endpoint_url": (
+                        "http://127.0.0.1:1234"
+                    ),
+                    "config": None,
+                },
+                "creator_model": None,
+                "chat_model": None,
+                "speech_provider": {
+                    "provider_id": "qwen",
+                    "endpoint_url": (
+                        "http://127.0.0.1:9000/"
+                        "api/synthesize"
+                    ),
+                    "config": {
+                        "runtime": {
+                            "model": "runtime-a",
+                        },
+                    },
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    state = (
+        ApplicationSettingsStore(
+            path
+        )
+        .state()
+    )
+
+    assert (
+        state.model_provider.deployment
+        is None
+    )
+
+    assert (
+        state.speech_provider.deployment
+        is None
+    )
