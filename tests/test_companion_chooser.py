@@ -7679,6 +7679,10 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
     from app.resource_fitment import (
         LocalHardwareSnapshot,
     )
+    from app.speech_workload_state import (
+        NOT_RESIDENT,
+        SpeechWorkloadState,
+    )
 
     gib = (
         1024
@@ -7742,6 +7746,39 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
             ),
         )
 
+    resolver_calls = []
+
+    class FakeSpeechStateResolver:
+        def inspect(
+            self,
+            selection,
+            descriptor,
+        ):
+            assert (
+                selection.provider_id
+                == "qwen"
+            )
+
+            return SpeechWorkloadState(
+                workload_id=(
+                    descriptor
+                    .runtime_fitment
+                    .workload_id
+                ),
+                residency=NOT_RESIDENT,
+            )
+
+    def speech_state_resolver(
+        provider_id,
+    ):
+        resolver_calls.append(
+            provider_id
+        )
+
+        return (
+            FakeSpeechStateResolver()
+        )
+
     server = (
         chooser
         .create_companion_chooser_server(
@@ -7749,6 +7786,9 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
             application_settings=store,
             speech_provider_catalog=(
                 BuiltinSpeechProviderCatalog()
+            ),
+            speech_workload_state_resolver=(
+                speech_state_resolver
             ),
             hardware_snapshot_factory=(
                 hardware_snapshot
@@ -7839,6 +7879,10 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
             for note
             in speech["notes"]
         )
+
+        assert resolver_calls == [
+            "qwen",
+        ]
 
     finally:
         server.shutdown()

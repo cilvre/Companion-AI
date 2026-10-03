@@ -35,6 +35,9 @@ from app.lmstudio_model_workload_estimator import (
 from app.model_catalog import (
     ModelCatalogUnavailable,
 )
+from app.qwen_speech_workload_state import (
+    QwenSpeechWorkloadStateResolver,
+)
 from app.resource_fitment import (
     LocalHardwareSnapshot,
 )
@@ -456,6 +459,43 @@ def _resolve_model_workload_estimator(
     )
 
 
+def _resolve_speech_workload_state_resolver(
+    provider_id,
+):
+    """
+    Resolve provider-owned read-only speech workload state discovery.
+
+    Residency evidence is advisory only. Resolvers do not gain lifecycle
+    authority and do not infer deployment or compute placement from URLs.
+    """
+
+    if (
+        not isinstance(
+            provider_id,
+            str,
+        )
+        or not provider_id.strip()
+    ):
+        raise ValueError(
+            "Speech Provider identifier is required"
+        )
+
+    provider_id = (
+        provider_id.strip()
+    )
+
+    if provider_id == "qwen":
+        return (
+            QwenSpeechWorkloadStateResolver()
+        )
+
+    raise ValueError(
+        "Unsupported Speech Provider "
+        "workload state resolver: "
+        f"{provider_id}"
+    )
+
+
 def _create_local_hardware_snapshot():
     """
     Best-effort telemetry for the Companion AI host.
@@ -580,6 +620,9 @@ def _choose_companion(
         ),
         speech_provider_catalog=(
             _create_runtime_speech_provider_catalog()
+        ),
+        speech_workload_state_resolver=(
+            _resolve_speech_workload_state_resolver
         ),
         hardware_snapshot_factory=(
             _create_local_hardware_snapshot

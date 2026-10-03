@@ -3977,6 +3977,78 @@ class CompanionChooserRequestHandler(
                 else ()
             )
 
+            speech_workload_state = None
+
+            speech_provider = getattr(
+                settings,
+                "speech_provider",
+                None,
+            )
+
+            if (
+                speech_provider is not None
+                and speech_provider.deployment
+                == "local"
+            ):
+                speech_descriptor = next(
+                    (
+                        provider
+                        for provider
+                        in providers
+                        if (
+                            provider.provider_id
+                            == speech_provider.provider_id
+                        )
+                    ),
+                    None,
+                )
+
+                state_resolver = getattr(
+                    self.server,
+                    (
+                        "speech_workload_"
+                        "state_resolver"
+                    ),
+                    None,
+                )
+
+                if (
+                    speech_descriptor is not None
+                    and (
+                        speech_descriptor
+                        .runtime_fitment
+                        is not None
+                    )
+                    and state_resolver
+                    is not None
+                ):
+                    try:
+                        resolver = (
+                            state_resolver(
+                                speech_provider
+                                .provider_id
+                            )
+                        )
+
+                        speech_workload_state = (
+                            resolver.inspect(
+                                speech_provider,
+                                speech_descriptor,
+                            )
+                        )
+
+                    except (
+                        AttributeError,
+                        OSError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ):
+                        # Residency is optional advisory
+                        # evidence. Failure to resolve it
+                        # means unknown, never "absent".
+                        speech_workload_state = None
+
             discovered_models = None
             model_workload_estimator = None
 
@@ -4067,6 +4139,9 @@ class CompanionChooserRequestHandler(
                     ),
                     model_workload_estimator=(
                         model_workload_estimator
+                    ),
+                    speech_workload_state=(
+                        speech_workload_state
                     ),
                 )
             )
@@ -4921,6 +4996,7 @@ def create_companion_chooser_server(
     model_catalog_factory=None,
     model_workload_estimator_resolver=None,
     speech_provider_catalog=None,
+    speech_workload_state_resolver=None,
     hardware_snapshot_factory=None,
 ):
     if draft_store is None:
@@ -4972,6 +5048,22 @@ def create_companion_chooser_server(
 
     server.speech_provider_catalog = (
         speech_provider_catalog
+    )
+
+    if (
+        speech_workload_state_resolver
+        is not None
+        and not callable(
+            speech_workload_state_resolver
+        )
+    ):
+        raise TypeError(
+            "speech_workload_state_resolver "
+            "must be callable or None"
+        )
+
+    server.speech_workload_state_resolver = (
+        speech_workload_state_resolver
     )
 
     if (

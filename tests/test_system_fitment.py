@@ -23,6 +23,11 @@ from app.resource_fitment import (
 from app.speech_provider_selection import (
     SpeechProviderSelection,
 )
+from app.speech_workload_state import (
+    NOT_RESIDENT,
+    RESIDENT,
+    SpeechWorkloadState,
+)
 from app.system_fitment import (
     build_system_fitment_recommendations,
 )
@@ -78,6 +83,18 @@ def providers():
     return (
         BuiltinSpeechProviderCatalog()
         .list_providers()
+    )
+
+
+def speech_state(
+    residency,
+):
+    return SpeechWorkloadState(
+        workload_id=(
+            "speech:qwen:"
+            "Qwen3-TTS-12Hz-0.6B-Base"
+        ),
+        residency=residency,
     )
 
 
@@ -278,6 +295,11 @@ def test_local_qwen_gpu_profile_fits_with_current_headroom():
                 gpu_free_gib=6,
             ),
             providers(),
+            speech_workload_state=(
+                speech_state(
+                    NOT_RESIDENT
+                )
+            ),
         ),
         "speech_provider",
     )
@@ -320,6 +342,11 @@ def test_local_qwen_reports_capacity_fit_when_current_headroom_is_low():
                 gpu_free_gib=4,
             ),
             providers(),
+            speech_workload_state=(
+                speech_state(
+                    NOT_RESIDENT
+                )
+            ),
         ),
         "speech_provider",
     )
@@ -370,6 +397,11 @@ def test_local_qwen_non_nvidia_fitment_remains_unknown_not_rejected():
                 gpu_resource_id="amd:GPU-test",
             ),
             providers(),
+            speech_workload_state=(
+                speech_state(
+                    NOT_RESIDENT
+                )
+            ),
         ),
         "speech_provider",
     )
@@ -1067,4 +1099,154 @@ def test_local_model_server_without_selected_workloads_needs_no_estimator():
     assert (
         "no Creator or Chat"
         in value.message
+    )
+
+
+def test_resident_local_speech_workload_is_not_double_charged():
+    settings = ApplicationSettings(
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=1,
+            ),
+            providers(),
+            speech_workload_state=(
+                speech_state(
+                    RESIDENT
+                )
+            ),
+        ),
+        "speech_provider",
+    )
+
+    assert (
+        value.status
+        == "fitment_available"
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "already resident"
+        in value.message
+    )
+
+    assert any(
+        "placement"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_local_speech_with_unknown_residency_is_not_charged_to_free_memory():
+    settings = ApplicationSettings(
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=1,
+            ),
+            providers(),
+        ),
+        "speech_provider",
+    )
+
+    assert (
+        value.status
+        == "fitment_available"
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "residency is unknown"
+        in value.message
+    )
+
+    assert any(
+        "could not be verified"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_mismatched_speech_workload_state_is_not_used_for_fitment():
+    settings = ApplicationSettings(
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    state = SpeechWorkloadState(
+        workload_id="speech:other",
+        residency=NOT_RESIDENT,
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            speech_workload_state=state,
+        ),
+        "speech_provider",
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "could not be matched"
+        in value.message
+    )
+
+    assert any(
+        "does not match"
+        in note
+        for note
+        in value.notes
     )

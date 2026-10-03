@@ -18,6 +18,12 @@ from app.resource_fitment import (
 from app.speech_provider_catalog import (
     AvailableSpeechProvider,
 )
+from app.speech_workload_state import (
+    NOT_RESIDENT,
+    RESIDENT,
+    UNKNOWN as SPEECH_RESIDENCY_UNKNOWN,
+    SpeechWorkloadState,
+)
 
 
 RECOMMENDATION_STATUSES = frozenset(
@@ -830,6 +836,8 @@ def _speech_recommendation(
     settings,
     hardware,
     providers,
+    *,
+    workload_state=None,
 ):
     selection = getattr(
         settings,
@@ -904,6 +912,160 @@ def _speech_recommendation(
             notes=notes,
         )
 
+    if (
+        workload_state is not None
+        and not isinstance(
+            workload_state,
+            SpeechWorkloadState,
+        )
+    ):
+        raise TypeError(
+            "speech workload state must be a "
+            "SpeechWorkloadState or None"
+        )
+
+    notes = list(
+        descriptor.advisory_notes
+    )
+
+    if workload_state is None:
+        notes.append(
+            "Speech workload residency could "
+            "not be verified."
+        )
+
+        return SystemFitmentRecommendation(
+            component_id="speech_provider",
+            title="Speech provider",
+            status="fitment_available",
+            message=(
+                "The speech provider publishes a "
+                "characterized local runtime "
+                "profile, but current residency "
+                "is unknown. Companion AI will "
+                "not compare the full profile "
+                "with current free memory because "
+                "that could double-count an "
+                "already-resident workload."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    notes.extend(
+        workload_state.notes
+    )
+
+    if (
+        workload_state.workload_id
+        != descriptor.runtime_fitment.workload_id
+    ):
+        notes.append(
+            "Provider workload state identity "
+            "does not match the characterized "
+            "speech runtime workload."
+        )
+
+        return SystemFitmentRecommendation(
+            component_id="speech_provider",
+            title="Speech provider",
+            status="fitment_available",
+            message=(
+                "The speech provider publishes a "
+                "characterized local runtime "
+                "profile, but its current "
+                "residency could not be matched "
+                "to that workload. Companion AI "
+                "will not guess current-memory "
+                "fitment."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if (
+        workload_state.residency
+        == RESIDENT
+    ):
+        if (
+            workload_state.resource_id
+            is None
+        ):
+            notes.append(
+                "The resident workload's exact "
+                "compute-resource placement is "
+                "not known, so no per-resource "
+                "co-residency claim is made."
+            )
+        else:
+            notes.append(
+                "Provider state reports resident "
+                "resource "
+                f"{workload_state.resource_id}."
+            )
+
+        return SystemFitmentRecommendation(
+            component_id="speech_provider",
+            title="Speech provider",
+            status="fitment_available",
+            message=(
+                "Provider state reports the "
+                "characterized local speech "
+                "workload is already resident. "
+                "Its existing memory use is "
+                "already reflected in current "
+                "host telemetry, so Companion AI "
+                "does not add the full runtime "
+                "profile to current free memory "
+                "again."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if (
+        workload_state.residency
+        == SPEECH_RESIDENCY_UNKNOWN
+    ):
+        return SystemFitmentRecommendation(
+            component_id="speech_provider",
+            title="Speech provider",
+            status="fitment_available",
+            message=(
+                "The speech provider publishes a "
+                "characterized local runtime "
+                "profile, but current residency "
+                "is unknown. Companion AI will "
+                "not compare the full profile "
+                "with current free memory because "
+                "that could double-count an "
+                "already-resident workload."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if (
+        workload_state.residency
+        != NOT_RESIDENT
+    ):
+        raise ValueError(
+            "Unsupported speech workload "
+            "residency state"
+        )
+
     results = advise_workload_fitment(
         descriptor.runtime_fitment,
         hardware,
@@ -914,16 +1076,22 @@ def _speech_recommendation(
         title="Speech provider",
         status="fitment_available",
         message=(
-            "Characterized local execution modes "
-            "are compared with the currently "
-            "detected hardware below. These are "
-            "advisory comparisons only."
+            "Provider state reports the "
+            "characterized local speech workload "
+            "is not currently resident. Its "
+            "execution modes are therefore "
+            "compared with currently available "
+            "hardware as additional demand. "
+            "These comparisons are advisory only."
         ),
         fitment_results=results,
-        notes=(
-            descriptor.advisory_notes
+        notes=tuple(
+            dict.fromkeys(
+                notes
+            )
         ),
     )
+
 
 
 def build_system_fitment_recommendations(
@@ -933,6 +1101,7 @@ def build_system_fitment_recommendations(
     *,
     discovered_models=None,
     model_workload_estimator=None,
+    speech_workload_state=None,
 ):
     """
     Build System Setup guidance from explicit topology and local telemetry.
@@ -997,5 +1166,8 @@ def build_system_fitment_recommendations(
             settings,
             hardware,
             providers,
+            workload_state=(
+                speech_workload_state
+            ),
         ),
     )

@@ -1441,3 +1441,39 @@ def test_model_workload_estimator_resolver_rejects_unknown_provider():
                 "other-provider"
             )
         )
+
+
+def test_speech_workload_state_resolver_returns_qwen_adapter():
+    import run_web
+
+    from app.qwen_speech_workload_state import (
+        QwenSpeechWorkloadStateResolver,
+    )
+
+    resolver = (
+        run_web
+        ._resolve_speech_workload_state_resolver(
+            "qwen"
+        )
+    )
+
+    assert isinstance(
+        resolver,
+        QwenSpeechWorkloadStateResolver,
+    )
+
+
+def test_speech_workload_state_resolver_rejects_unknown_provider():
+    import pytest
+    import run_web
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported Speech Provider",
+    ):
+        (
+            run_web
+            ._resolve_speech_workload_state_resolver(
+                "other-provider"
+            )
+        )
