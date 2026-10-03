@@ -8,6 +8,26 @@ from app.speech_provider import (
     SpeechSynthesisRequest,
     resolve_runtime_speech_provider,
 )
+from app.speech_provider_selection import (
+    SpeechProviderSelection,
+)
+
+
+def alltalk_selection(
+    *,
+    endpoint_url=(
+        "http://speech.test/api/tts-generate"
+    ),
+):
+    return SpeechProviderSelection(
+        provider_id="alltalk",
+        endpoint_url=endpoint_url,
+        config={
+            "host_output_dir": (
+                "/srv/alltalk/outputs"
+            ),
+        },
+    )
 
 
 def test_synthesis_request_keeps_runtime_identity():
@@ -60,10 +80,13 @@ def test_synthesis_request_rejects_blank_required_fields(
         )
 
 
-def test_alltalk_provider_resolves_through_runtime_boundary():
+def test_alltalk_provider_resolves_from_saved_selection():
+    selection = alltalk_selection()
+
     provider = (
         resolve_runtime_speech_provider(
-            "alltalk"
+            "alltalk",
+            selection,
         )
     )
 
@@ -74,6 +97,14 @@ def test_alltalk_provider_resolves_through_runtime_boundary():
 
     assert provider.provider_id == "alltalk"
 
+    assert provider.endpoint_url == (
+        "http://speech.test/api/tts-generate"
+    )
+
+    assert provider.host_output_dir == (
+        "/srv/alltalk/outputs"
+    )
+
 
 @pytest.mark.parametrize(
     "provider_id",
@@ -83,23 +114,112 @@ def test_alltalk_provider_resolves_through_runtime_boundary():
         "   ",
     ],
 )
-def test_missing_runtime_provider_fails_closed(
+def test_missing_companion_voice_provider_fails_closed(
     provider_id,
 ):
     with pytest.raises(
         RuntimeSpeechProviderUnavailable,
-        match="no runtime speech provider",
+        match="no voice provider",
     ):
         resolve_runtime_speech_provider(
-            provider_id
+            provider_id,
+            alltalk_selection(),
+        )
+
+
+def test_missing_application_speech_provider_fails_closed():
+    with pytest.raises(
+        RuntimeSpeechProviderUnavailable,
+        match="No application speech provider",
+    ):
+        resolve_runtime_speech_provider(
+            "alltalk",
+            None,
+        )
+
+
+def test_companion_and_application_provider_must_match():
+    selection = SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://speech.test"
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeSpeechProviderUnavailable,
+        match="does not match",
+    ):
+        resolve_runtime_speech_provider(
+            "alltalk",
+            selection,
         )
 
 
 def test_unknown_runtime_provider_fails_closed():
+    selection = SpeechProviderSelection(
+        provider_id="future-provider",
+        endpoint_url=(
+            "http://speech.test"
+        ),
+    )
+
     with pytest.raises(
         RuntimeSpeechProviderUnavailable,
         match="Unsupported runtime speech provider",
     ):
         resolve_runtime_speech_provider(
-            "future-provider"
+            "future-provider",
+            selection,
+        )
+
+
+def test_alltalk_requires_saved_endpoint():
+    selection = SpeechProviderSelection(
+        provider_id="alltalk",
+        config={
+            "host_output_dir": (
+                "/srv/alltalk/outputs"
+            ),
+        },
+    )
+
+    with pytest.raises(
+        RuntimeSpeechProviderUnavailable,
+        match="endpoint_url",
+    ):
+        resolve_runtime_speech_provider(
+            "alltalk",
+            selection,
+        )
+
+
+def test_alltalk_requires_saved_host_output_directory():
+    selection = SpeechProviderSelection(
+        provider_id="alltalk",
+        endpoint_url=(
+            "http://speech.test/api/tts-generate"
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeSpeechProviderUnavailable,
+        match="host_output_dir",
+    ):
+        resolve_runtime_speech_provider(
+            "alltalk",
+            selection,
+        )
+
+
+def test_invalid_selection_object_fails_closed():
+    with pytest.raises(
+        RuntimeSpeechProviderUnavailable,
+        match="configuration is invalid",
+    ):
+        resolve_runtime_speech_provider(
+            "alltalk",
+            {
+                "provider_id": "alltalk",
+            },
         )

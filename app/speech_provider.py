@@ -4,6 +4,10 @@ from typing import (
     runtime_checkable,
 )
 
+from app.speech_provider_selection import (
+    SpeechProviderSelection,
+)
+
 
 class RuntimeSpeechProviderUnavailable(
     RuntimeError
@@ -75,48 +79,103 @@ class RuntimeSpeechProvider(
         ...
 
 
-def resolve_runtime_speech_provider(
-    provider_id,
-) -> RuntimeSpeechProvider:
-    """
-    Resolve one configured provider without exposing provider details to the
-    runtime speech-output path.
-
-    Provider imports are deliberately lazy so merely importing the contract
-    does not initialize an active-companion TTS backend.
-    """
-
-    if provider_id is None:
+def _companion_provider_id(
+    value,
+) -> str:
+    if value is None:
         raise RuntimeSpeechProviderUnavailable(
-            "Active companion has a voice but no "
-            "runtime speech provider is configured."
+            "Active companion has a voice but "
+            "no voice provider is configured."
         )
 
     if not isinstance(
-        provider_id,
+        value,
         str,
     ):
         raise RuntimeSpeechProviderUnavailable(
-            "Active companion runtime speech provider "
+            "Active companion voice provider "
             "must be a string."
         )
 
-    cleaned = provider_id.strip()
+    cleaned = value.strip()
 
     if not cleaned:
         raise RuntimeSpeechProviderUnavailable(
-            "Active companion has a voice but no "
-            "runtime speech provider is configured."
+            "Active companion has a voice but "
+            "no voice provider is configured."
         )
 
-    if cleaned == "alltalk":
+    return cleaned
+
+
+def resolve_runtime_speech_provider(
+    companion_provider_id,
+    selection,
+) -> RuntimeSpeechProvider:
+    """
+    Resolve runtime speech from two separate authorities.
+
+    The active companion owns canonical voice identity, including which
+    provider owns that voice. Application settings own provider transport
+    and provider-specific runtime configuration.
+
+    Both authorities must identify the same provider. Missing or mismatched
+    configuration fails closed instead of falling back to a hard-coded
+    provider endpoint.
+    """
+
+    provider_id = _companion_provider_id(
+        companion_provider_id
+    )
+
+    if selection is None:
+        raise RuntimeSpeechProviderUnavailable(
+            "No application speech provider is "
+            "configured for the active companion."
+        )
+
+    if not isinstance(
+        selection,
+        SpeechProviderSelection,
+    ):
+        raise RuntimeSpeechProviderUnavailable(
+            "Application speech provider "
+            "configuration is invalid."
+        )
+
+    if (
+        selection.provider_id
+        != provider_id
+    ):
+        raise RuntimeSpeechProviderUnavailable(
+            "Active companion voice provider "
+            f"{provider_id!r} does not match "
+            "configured application speech "
+            f"provider {selection.provider_id!r}."
+        )
+
+    if provider_id == "alltalk":
         from app.alltalk_speech_provider import (
             AllTalkSpeechProvider,
         )
 
-        return AllTalkSpeechProvider()
+        try:
+            return AllTalkSpeechProvider(
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                config=selection.config,
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise RuntimeSpeechProviderUnavailable(
+                "AllTalk runtime speech provider "
+                f"configuration is invalid: {exc}"
+            ) from exc
 
     raise RuntimeSpeechProviderUnavailable(
         "Unsupported runtime speech provider: "
-        f"{cleaned!r}"
+        f"{provider_id!r}"
     )

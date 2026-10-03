@@ -40,9 +40,14 @@ def speak_companion(
         )
         return None
 
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
     provider = (
         resolve_runtime_speech_provider(
-            ACTIVE_COMPANION.voice_provider
+            ACTIVE_COMPANION.voice_provider,
+            settings.speech_provider,
         )
     )
 
@@ -65,14 +70,10 @@ def speak_companion(
         print("TTS skipped: empty response.")
         return None
 
-    output_device_id = (
-        APPLICATION_SETTINGS
-        .state()
-        .output_device_id
-    )
-
     return play_audio(
         host_output,
         volume=volume,
-        output_device_id=output_device_id,
+        output_device_id=(
+            settings.output_device_id
+        ),
     )

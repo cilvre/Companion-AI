@@ -3,6 +3,9 @@ from types import SimpleNamespace
 import pytest
 
 import app.speech_output as speech_output
+from app.speech_provider_selection import (
+    SpeechProviderSelection,
+)
 
 
 class FakeSpeechProvider:
@@ -29,6 +32,13 @@ def configure_test_voice(
     monkeypatch,
     generated,
 ):
+    selection = SpeechProviderSelection(
+        provider_id="test-speech",
+        endpoint_url=(
+            "http://speech.test"
+        ),
+    )
+
     monkeypatch.setattr(
         speech_output,
         "ACTIVE_COMPANION",
@@ -41,8 +51,19 @@ def configure_test_voice(
 
     monkeypatch.setattr(
         speech_output,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                output_device_id=None,
+                speech_provider=selection,
+            )
+        ),
+    )
+
+    monkeypatch.setattr(
+        speech_output,
         "resolve_runtime_speech_provider",
-        lambda provider_id: (
+        lambda provider_id, configured: (
             FakeSpeechProvider(
                 generated
             )
@@ -63,7 +84,7 @@ def test_speech_output_sends_clean_text_to_provider(
     monkeypatch.setattr(
         speech_output,
         "play_audio",
-        lambda *args, **kwargs: object(),
+        lambda *args, **kwargs: None,
     )
 
     speech_output.speak_companion(
@@ -93,6 +114,7 @@ def test_action_only_response_does_not_resolve_provider(
 
     def unexpected_provider(
         provider_id,
+        selection,
     ):
         pytest.fail(
             "Action-only text must not reach "
@@ -103,6 +125,21 @@ def test_action_only_response_does_not_resolve_provider(
         speech_output,
         "resolve_runtime_speech_provider",
         unexpected_provider,
+    )
+
+    class UnexpectedSettings:
+        def state(
+            self,
+        ):
+            pytest.fail(
+                "Action-only text must not read "
+                "speech provider settings"
+            )
+
+    monkeypatch.setattr(
+        speech_output,
+        "APPLICATION_SETTINGS",
+        UnexpectedSettings(),
     )
 
     speech_output.speak_companion(
