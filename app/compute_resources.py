@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import csv
 import io
+from pathlib import Path
 import subprocess
 from typing import (
     Protocol,
@@ -116,6 +117,236 @@ class ComputeResourceSnapshot:
                 "free_vram_bytes cannot exceed "
                 "total_vram_bytes"
             )
+
+
+@dataclass(frozen=True)
+class SystemMemorySnapshot:
+    """
+    Current local system-memory capacity.
+
+    total_ram_bytes describes installed/usable system RAM. available_ram_bytes
+    describes memory the operating system currently considers available for
+    additional workloads.
+
+    The difference is informational only. Companion AI does not infer which
+    process owns memory that is currently unavailable.
+    """
+
+    total_ram_bytes: int
+    available_ram_bytes: int
+
+    def __post_init__(
+        self,
+    ):
+        for field_name in (
+            "total_ram_bytes",
+            "available_ram_bytes",
+        ):
+            value = getattr(
+                self,
+                field_name,
+            )
+
+            if (
+                isinstance(
+                    value,
+                    bool,
+                )
+                or not isinstance(
+                    value,
+                    int,
+                )
+            ):
+                raise TypeError(
+                    f"{field_name} must be an integer"
+                )
+
+            if value < 0:
+                raise ValueError(
+                    f"{field_name} must not be negative"
+                )
+
+        if self.total_ram_bytes <= 0:
+            raise ValueError(
+                "total_ram_bytes must be positive"
+            )
+
+        if (
+            self.available_ram_bytes
+            > self.total_ram_bytes
+        ):
+            raise ValueError(
+                "available_ram_bytes cannot "
+                "exceed total_ram_bytes"
+            )
+
+
+class SystemMemoryUnavailable(
+    RuntimeError,
+):
+    pass
+
+
+@runtime_checkable
+class SystemMemoryMonitor(
+    Protocol,
+):
+    def snapshot(
+        self,
+    ) -> SystemMemorySnapshot:
+        ...
+
+
+class ProcMeminfoSystemMemoryMonitor:
+    """
+    Read local Linux RAM telemetry from /proc/meminfo.
+
+    This monitor reports machine facts only. It does not inspect processes,
+    model servers, containers, or application ownership.
+    """
+
+    def __init__(
+        self,
+        path="/proc/meminfo",
+        *,
+        read_text=None,
+    ):
+        self.path = Path(
+            path
+        )
+
+        if read_text is None:
+            def read_text(
+                value,
+            ):
+                return Path(
+                    value
+                ).read_text(
+                    encoding="utf-8"
+                )
+
+        if not callable(
+            read_text
+        ):
+            raise TypeError(
+                "read_text must be callable"
+            )
+
+        self._read_text = (
+            read_text
+        )
+
+    def snapshot(
+        self,
+    ) -> SystemMemorySnapshot:
+        try:
+            content = self._read_text(
+                self.path
+            )
+        except (
+            OSError,
+            UnicodeError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "is unavailable"
+            ) from exc
+
+        if not isinstance(
+            content,
+            str,
+        ):
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        wanted = {
+            "MemTotal",
+            "MemAvailable",
+        }
+
+        values = {}
+
+        try:
+            for line in (
+                content.splitlines()
+            ):
+                key, separator, raw = (
+                    line.partition(":")
+                )
+
+                if (
+                    not separator
+                    or key not in wanted
+                ):
+                    continue
+
+                parts = raw.strip().split()
+
+                if (
+                    len(parts) != 2
+                    or parts[1] != "kB"
+                ):
+                    raise ValueError(
+                        "unexpected memory unit"
+                    )
+
+                value = int(
+                    parts[0]
+                )
+
+                if value < 0:
+                    raise ValueError(
+                        "negative memory value"
+                    )
+
+                values[key] = value
+
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            ) from exc
+
+        missing = (
+            wanted
+            - set(values)
+        )
+
+        if missing:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry is "
+                "missing: "
+                + ", ".join(
+                    sorted(
+                        missing
+                    )
+                )
+            )
+
+        try:
+            return SystemMemorySnapshot(
+                total_ram_bytes=(
+                    values["MemTotal"]
+                    * 1024
+                ),
+                available_ram_bytes=(
+                    values["MemAvailable"]
+                    * 1024
+                ),
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            ) from exc
 
 
 class ComputeResourceUnavailable(

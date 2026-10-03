@@ -5,6 +5,8 @@ import pytest
 from app.compute_resources import (
     ComputeResourceUnavailable,
     NvidiaSmiResourceMonitor,
+    ProcMeminfoSystemMemoryMonitor,
+    SystemMemoryUnavailable,
 )
 
 
@@ -210,5 +212,110 @@ def test_malformed_nvidia_output_is_reported():
     with pytest.raises(
         ComputeResourceUnavailable,
         match="could not be parsed",
+    ):
+        monitor.snapshot()
+
+
+def test_proc_meminfo_reports_total_and_available_ram():
+    monitor = (
+        ProcMeminfoSystemMemoryMonitor(
+            read_text=(
+                lambda _path: (
+                    "MemTotal:       32768000 kB\n"
+                    "MemFree:         1000000 kB\n"
+                    "MemAvailable:   24576000 kB\n"
+                )
+            )
+        )
+    )
+
+    value = monitor.snapshot()
+
+    assert (
+        value.total_ram_bytes
+        == 32768000 * 1024
+    )
+
+    assert (
+        value.available_ram_bytes
+        == 24576000 * 1024
+    )
+
+
+def test_proc_meminfo_does_not_use_memfree_as_available():
+    monitor = (
+        ProcMeminfoSystemMemoryMonitor(
+            read_text=(
+                lambda _path: (
+                    "MemTotal:       10000 kB\n"
+                    "MemFree:         9000 kB\n"
+                    "MemAvailable:    4000 kB\n"
+                )
+            )
+        )
+    )
+
+    assert (
+        monitor
+        .snapshot()
+        .available_ram_bytes
+        == 4000 * 1024
+    )
+
+
+def test_proc_meminfo_requires_memavailable():
+    monitor = (
+        ProcMeminfoSystemMemoryMonitor(
+            read_text=(
+                lambda _path: (
+                    "MemTotal:       10000 kB\n"
+                )
+            )
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable,
+        match="MemAvailable",
+    ):
+        monitor.snapshot()
+
+
+def test_proc_meminfo_rejects_unknown_memory_unit():
+    monitor = (
+        ProcMeminfoSystemMemoryMonitor(
+            read_text=(
+                lambda _path: (
+                    "MemTotal:       10000 MB\n"
+                    "MemAvailable:    4000 MB\n"
+                )
+            )
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable,
+        match="could not be parsed",
+    ):
+        monitor.snapshot()
+
+
+def test_proc_meminfo_read_failure_is_reported():
+    def failed(
+        _path,
+    ):
+        raise OSError(
+            "not available"
+        )
+
+    monitor = (
+        ProcMeminfoSystemMemoryMonitor(
+            read_text=failed
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable,
+        match="telemetry is unavailable",
     ):
         monitor.snapshot()
