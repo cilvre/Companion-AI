@@ -5,8 +5,11 @@ from app.config import (
     ACTIVE_COMPANION,
     COMPANION_DISPLAY_NAME,
 )
-from app.tts import generate_voice
 from app.audio import play_audio
+from app.speech_provider import (
+    SpeechSynthesisRequest,
+    resolve_runtime_speech_provider,
+)
 from app.speech_text import prepare_text_for_speech
 
 
@@ -37,13 +40,25 @@ def speak_companion(
         )
         return None
 
+    provider = (
+        resolve_runtime_speech_provider(
+            ACTIVE_COMPANION.voice_provider
+        )
+    )
+
+    request = SpeechSynthesisRequest(
+        text=spoken_text,
+        companion_id=ACTIVE_COMPANION.id,
+        voice_id=ACTIVE_COMPANION.voice_name,
+    )
+
     print(
         f"\nGenerating "
         f"{COMPANION_DISPLAY_NAME}'s voice..."
     )
 
-    host_output = generate_voice(
-        spoken_text
+    host_output = provider.synthesize(
+        request
     )
 
     if not host_output:

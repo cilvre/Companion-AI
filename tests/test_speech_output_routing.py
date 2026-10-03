@@ -1,15 +1,84 @@
 from types import SimpleNamespace
 
+import pytest
+
 import app.speech_output as speech_output
+
+
+class FakeSpeechProvider:
+    provider_id = "test-speech"
+
+    def __init__(
+        self,
+        generated,
+        *,
+        output="/tmp/generated.wav",
+    ):
+        self.generated = generated
+        self.output = output
+
+    def synthesize(
+        self,
+        request,
+    ):
+        self.generated.append(
+            request
+        )
+
+        return self.output
+
+
+def configure_test_voice(
+    monkeypatch,
+    generated,
+):
+    companion = SimpleNamespace(
+        id="rowan",
+        display_name="Rowan",
+        voice_provider="test-speech",
+        voice_name="rowan-canonical",
+    )
+
+    resolved = []
+
+    monkeypatch.setattr(
+        speech_output,
+        "ACTIVE_COMPANION",
+        companion,
+    )
+
+    monkeypatch.setattr(
+        speech_output,
+        "COMPANION_DISPLAY_NAME",
+        companion.display_name,
+    )
+
+    def resolve(provider_id):
+        resolved.append(
+            provider_id
+        )
+
+        return FakeSpeechProvider(
+            generated
+        )
+
+    monkeypatch.setattr(
+        speech_output,
+        "resolve_runtime_speech_provider",
+        resolve,
+    )
+
+    return resolved
 
 
 def test_speech_output_uses_saved_output_device(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        speech_output,
-        "generate_voice",
-        lambda text: "/tmp/generated.wav",
+    generated = []
+
+    resolved = configure_test_voice(
+        monkeypatch,
+        generated,
     )
 
     monkeypatch.setattr(
@@ -42,6 +111,18 @@ def test_speech_output_uses_saved_output_device(
         volume=0.42,
     )
 
+    assert resolved == [
+        "test-speech"
+    ]
+
+    assert len(generated) == 1
+
+    request = generated[0]
+
+    assert request.text == "Hello"
+    assert request.companion_id == "rowan"
+    assert request.voice_id == "rowan-canonical"
+
     assert seen == [
         (
             "/tmp/generated.wav",
@@ -58,10 +139,11 @@ def test_speech_output_uses_saved_output_device(
 def test_speech_output_uses_system_default_when_unset(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        speech_output,
-        "generate_voice",
-        lambda text: "/tmp/generated.wav",
+    generated = []
+
+    resolved = configure_test_voice(
+        monkeypatch,
+        generated,
     )
 
     monkeypatch.setattr(
@@ -89,6 +171,12 @@ def test_speech_output_uses_system_default_when_unset(
         volume=0.5,
     )
 
+    assert resolved == [
+        "test-speech"
+    ]
+
+    assert len(generated) == 1
+
     assert seen == [
         {
             "volume": 0.5,
@@ -104,18 +192,24 @@ def test_speech_output_skips_tts_when_active_companion_has_no_voice(
         speech_output,
         "ACTIVE_COMPANION",
         SimpleNamespace(
-            voice_name=None
+            id="silent",
+            voice_provider=None,
+            voice_name=None,
         ),
     )
 
-    generated = []
+    def unexpected_provider(
+        provider_id,
+    ):
+        pytest.fail(
+            "A no-voice companion must not "
+            "resolve a speech provider"
+        )
 
     monkeypatch.setattr(
         speech_output,
-        "generate_voice",
-        lambda text: generated.append(
-            text
-        ),
+        "resolve_runtime_speech_provider",
+        unexpected_provider,
     )
 
     played = []
@@ -140,5 +234,4 @@ def test_speech_output_skips_tts_when_active_companion_has_no_voice(
     )
 
     assert result is None
-    assert generated == []
     assert played == []
