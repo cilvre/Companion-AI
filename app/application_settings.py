@@ -6,6 +6,9 @@ from pathlib import Path
 import tempfile
 from threading import RLock
 
+from app.model_provider_selection import (
+    ModelProviderSelection,
+)
 from app.model_selection import (
     ModelSelection,
 )
@@ -36,6 +39,7 @@ SETTING_FIELDS = frozenset(
         "output_device_id",
         "startup_companion_mode",
         "default_companion_id",
+        "model_provider",
         "creator_model",
         "chat_model",
         "speech_provider",
@@ -50,6 +54,10 @@ class ApplicationSettings:
     output_device_id: str | None = None
     startup_companion_mode: str = "choose"
     default_companion_id: str | None = None
+    model_provider: (
+        ModelProviderSelection
+        | None
+    ) = None
     creator_model: ModelSelection | None = None
     chat_model: ModelSelection | None = None
     speech_provider: (
@@ -166,6 +174,15 @@ def _settings_from_mapping(
         )
     )
 
+    model_provider = (
+        ModelProviderSelection.from_value(
+            values.get(
+                "model_provider"
+            ),
+            field_name="model_provider",
+        )
+    )
+
     creator_model = (
         ModelSelection.from_value(
             values.get(
@@ -221,6 +238,7 @@ def _settings_from_mapping(
         default_companion_id=(
             default_companion_id
         ),
+        model_provider=model_provider,
         creator_model=creator_model,
         chat_model=chat_model,
         speech_provider=speech_provider,

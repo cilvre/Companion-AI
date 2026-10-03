@@ -7002,3 +7002,408 @@ def test_browser_creator_deferred_voice_endpoint_rejects_fields(
         .voice_selection
         is None
     )
+
+
+def test_chooser_main_page_exposes_system_setup(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "System Setup" in html
+    assert 'href="/settings"' in html
+
+
+def test_chooser_system_setup_exposes_preflight_only_controls(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/settings",
+        ),
+        timeout=2,
+    ) as response:
+        html = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "System Setup" in html
+    assert "Model server" in html
+    assert "Creator model" in html
+    assert "Chat model" in html
+    assert "Speech provider" in html
+
+    assert "Memory review" not in html
+    assert "Proposed memory" not in html
+
+
+def test_chooser_preflight_settings_api_exposes_only_infrastructure(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/settings",
+        )
+
+        assert payload["settings"] == {
+            "model_provider": None,
+            "creator_model": None,
+            "chat_model": None,
+            "speech_provider": None,
+        }
+
+        saved = post_json(
+            server,
+            "/api/settings",
+            {
+                "model_provider": {
+                    "provider_id": (
+                        "lmstudio"
+                    ),
+                    "endpoint_url": (
+                        "http://models.test:4321"
+                    ),
+                },
+            },
+        )
+
+        assert (
+            saved["settings"]
+            ["model_provider"]
+            ["endpoint_url"]
+            == "http://models.test:4321"
+        )
+
+        request = Request(
+            server_url(
+                server,
+                "/api/settings",
+            ),
+            data=json.dumps(
+                {
+                    "microphone_mode": (
+                        "push_to_talk"
+                    ),
+                }
+            ).encode("utf-8"),
+            headers={
+                "Content-Type": (
+                    "application/json"
+                ),
+            },
+            method="POST",
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            urlopen(
+                request,
+                timeout=2,
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+
+            body = json.loads(
+                error.read()
+            )
+
+            assert (
+                "Runtime-only"
+                in body["error"]
+            )
+        finally:
+            error.close()
+
+        assert (
+            store
+            .state()
+            .microphone_mode
+            == "manual"
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_chooser_model_discovery_rebuilds_from_saved_server(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    seen = []
+
+    class FakeCatalog:
+        def __init__(
+            self,
+            endpoint_url,
+        ):
+            self.endpoint_url = (
+                endpoint_url
+            )
+
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        self.endpoint_url
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            )
+
+    def catalog_factory():
+        selection = (
+            store
+            .state()
+            .model_provider
+        )
+
+        endpoint_url = (
+            selection.endpoint_url
+            if selection is not None
+            else "http://default.test:1234"
+        )
+
+        seen.append(
+            endpoint_url
+        )
+
+        return FakeCatalog(
+            endpoint_url
+        )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            model_catalog_factory=(
+                catalog_factory
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        first = read_json(
+            server,
+            "/api/models",
+        )
+
+        assert (
+            first["models"][0]
+            ["endpoint_url"]
+            == "http://default.test:1234"
+        )
+
+        post_json(
+            server,
+            "/api/settings",
+            {
+                "model_provider": {
+                    "provider_id": (
+                        "lmstudio"
+                    ),
+                    "endpoint_url": (
+                        "http://saved.test:5678"
+                    ),
+                },
+            },
+        )
+
+        second = read_json(
+            server,
+            "/api/models",
+        )
+
+        assert (
+            second["models"][0]
+            ["endpoint_url"]
+            == "http://saved.test:5678"
+        )
+
+        assert seen == [
+            "http://default.test:1234",
+            "http://saved.test:5678",
+        ]
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_chooser_exposes_speech_provider_discovery_without_memory_routes(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.speech_provider_catalog import (
+        AvailableSpeechProvider,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    class FakeSpeechCatalog:
+        def list_providers(
+            self,
+        ):
+            return (
+                AvailableSpeechProvider(
+                    provider_id="alltalk",
+                    display_name="AllTalk",
+                    description=(
+                        "Local speech server."
+                    ),
+                    endpoint_required=True,
+                    default_selection=(
+                        SpeechProviderSelection(
+                            provider_id=(
+                                "alltalk"
+                            ),
+                            endpoint_url=(
+                                "http://speech.test/"
+                                "api/tts-generate"
+                            ),
+                            config={
+                                "host_output_dir": (
+                                    "/srv/alltalk/"
+                                    "outputs"
+                                ),
+                            },
+                        )
+                    ),
+                ),
+            )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            speech_provider_catalog=(
+                FakeSpeechCatalog()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        providers = read_json(
+            server,
+            "/api/speech/providers",
+        )
+
+        assert (
+            providers["providers"][0]
+            ["provider_id"]
+            == "alltalk"
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            urlopen(
+                server_url(
+                    server,
+                    "/api/memory/pending",
+                ),
+                timeout=2,
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

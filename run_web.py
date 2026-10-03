@@ -356,13 +356,51 @@ def _create_creator_voice_catalog():
 
 def _create_runtime_model_catalog():
     """
-    Build read-only model discovery independently of active runtime config.
+    Build read-only model discovery from durable application configuration.
+
+    A saved Model Provider selection is authoritative. The legacy environment
+    variable remains a fallback only for installations that have not yet saved
+    preflight model-server configuration.
     """
 
-    endpoint_url = os.environ.get(
-        MODEL_CATALOG_URL_ENV,
-        DEFAULT_MODEL_CATALOG_URL,
+    settings = (
+        APPLICATION_SETTINGS.state()
     )
+
+    selection = getattr(
+        settings,
+        "model_provider",
+        None,
+    )
+
+    if selection is None:
+        endpoint_url = os.environ.get(
+            MODEL_CATALOG_URL_ENV,
+            DEFAULT_MODEL_CATALOG_URL,
+        )
+
+    else:
+        if (
+            selection.provider_id
+            != "lmstudio"
+        ):
+            raise ValueError(
+                "Unsupported Model Provider: "
+                f"{selection.provider_id}"
+            )
+
+        if (
+            selection.endpoint_url
+            is None
+        ):
+            raise ValueError(
+                "Saved Model Provider requires "
+                "an endpoint_url"
+            )
+
+        endpoint_url = (
+            selection.endpoint_url
+        )
 
     return LMStudioModelCatalog(
         endpoint_url
@@ -448,6 +486,12 @@ def _choose_companion(
 
     server = create_companion_chooser_server(
         companions,
+        model_catalog_factory=(
+            _create_runtime_model_catalog
+        ),
+        speech_provider_catalog=(
+            _create_runtime_speech_provider_catalog()
+        ),
         synthesis_backend=(
             synthesis_backend
         ),
@@ -533,21 +577,9 @@ def _create_runtime_server(
 
     memory.init_memory()
 
-    model_catalog = (
-        _create_runtime_model_catalog()
-    )
-
-    speech_provider_catalog = (
-        _create_runtime_speech_provider_catalog()
-    )
-
     return web_server.create_server(
         host=host,
         port=port,
-        model_catalog=model_catalog,
-        speech_provider_catalog=(
-            speech_provider_catalog
-        ),
     )
 
 

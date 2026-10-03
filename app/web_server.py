@@ -13,21 +13,16 @@ from http.server import (
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.settings_scope import (
+    blocked_runtime_application_settings,
+    runtime_application_settings_payload,
+)
 from app.audio_devices import (
     discover_audio_output_devices,
 )
 from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
-from app.model_catalog import (
-    ModelCatalog,
-    ModelCatalogUnavailable,
-)
-
-from app.speech_provider_catalog import (
-    SpeechProviderCatalog,
-    SpeechProviderCatalogUnavailable,
-)
 from app.paths import PROJECT_ROOT
 from app.session import ACTIVE_SESSION
 from app.transcription import (
@@ -87,8 +82,10 @@ def _serialize_transcript_entry(entry):
 
 
 def _serialize_application_settings():
-    return asdict(
-        APPLICATION_SETTINGS.state()
+    return (
+        runtime_application_settings_payload(
+            APPLICATION_SETTINGS.state()
+        )
     )
 
 
@@ -607,37 +604,6 @@ class CompanionRequestHandler(
             }
         )
 
-    def _serve_models(self):
-        catalog = getattr(
-            self.server,
-            "model_catalog",
-            None,
-        )
-
-        if catalog is None:
-            self._send_json_error(
-                "Model discovery is not configured",
-                status=503,
-            )
-            return
-
-        try:
-            models = catalog.list_models()
-        except ModelCatalogUnavailable as exc:
-            self._send_json_error(
-                str(exc),
-                status=503,
-            )
-            return
-
-        self._send_json(
-            {
-                "models": [
-                    asdict(model)
-                    for model in models
-                ],
-            }
-        )
 
     def _serve_settings(self):
         self._send_json(
@@ -836,44 +802,6 @@ class CompanionRequestHandler(
             # independently in its background thread.
             RUNTIME_STATE.end_turn()
 
-    def _serve_speech_providers(
-        self,
-    ):
-        catalog = (
-            self.server
-            .speech_provider_catalog
-        )
-
-        if catalog is None:
-            self._send_json_error(
-                "Speech provider catalog "
-                "is unavailable",
-                status=503,
-            )
-            return
-
-        try:
-            providers = tuple(
-                catalog.list_providers()
-            )
-        except (
-            SpeechProviderCatalogUnavailable
-        ) as exc:
-            self._send_json_error(
-                str(exc),
-                status=503,
-            )
-            return
-
-        self._send_json(
-            {
-                "providers": [
-                    asdict(provider)
-                    for provider
-                    in providers
-                ],
-            }
-        )
 
     def _handle_settings(self):
         try:
@@ -885,6 +813,22 @@ class CompanionRequestHandler(
         if not isinstance(payload, dict):
             self._send_json_error(
                 "JSON body must be an object"
+            )
+            return
+
+        blocked = (
+            blocked_runtime_application_settings(
+                payload
+            )
+        )
+
+        if blocked:
+            self._send_json_error(
+                "Preflight-only application "
+                "settings cannot be changed while "
+                "a companion is active: "
+                + ", ".join(blocked),
+                status=409,
             )
             return
 
@@ -957,7 +901,11 @@ class CompanionRequestHandler(
 
         self._send_json(
             {
-                "settings": asdict(state),
+                "settings": (
+                    runtime_application_settings_payload(
+                        state
+                    )
+                ),
             }
         )
 
@@ -1055,14 +1003,6 @@ class CompanionRequestHandler(
             self._serve_companions()
             return
 
-        if path == "/api/models":
-            self._serve_models()
-            return
-
-        if path == "/api/speech/providers":
-            self._serve_speech_providers()
-            return
-
         if path == "/api/audio/devices":
             self._serve_audio_devices()
             return
@@ -1127,45 +1067,10 @@ def create_server(
     *,
     host="127.0.0.1",
     port=8765,
-    model_catalog=None,
-    speech_provider_catalog=None,
 ):
-    if (
-        model_catalog is not None
-        and not isinstance(
-            model_catalog,
-            ModelCatalog,
-        )
-    ):
-        raise TypeError(
-            "model_catalog must implement "
-            "ModelCatalog or be None"
-        )
-
-    if (
-        speech_provider_catalog is not None
-        and not isinstance(
-            speech_provider_catalog,
-            SpeechProviderCatalog,
-        )
-    ):
-        raise TypeError(
-            "speech_provider_catalog must "
-            "implement SpeechProviderCatalog "
-            "or be None"
-        )
-
     server = CompanionHTTPServer(
         (host, port),
         CompanionRequestHandler,
-    )
-
-    server.model_catalog = (
-        model_catalog
-    )
-
-    server.speech_provider_catalog = (
-        speech_provider_catalog
     )
 
     return server

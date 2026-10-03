@@ -1,0 +1,325 @@
+from app.application_settings import (
+    ApplicationSettings,
+)
+from app.model_provider_selection import (
+    ModelProviderSelection,
+)
+from app.model_selection import (
+    ModelSelection,
+)
+from app.settings_scope import (
+    PREFLIGHT_ONLY_APPLICATION_SETTINGS,
+    blocked_runtime_application_settings,
+    preflight_application_settings_payload,
+    runtime_application_settings_payload,
+)
+from app.speech_provider_selection import (
+    SpeechProviderSelection,
+)
+
+
+def configured_settings():
+    return ApplicationSettings(
+        microphone_mode="push_to_talk",
+        microphone_device_id="mic-1",
+        output_device_id="sink-1",
+        startup_companion_mode="choose",
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        creator_model=(
+            ModelSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+                model_key="creator-model",
+            )
+        ),
+        chat_model=(
+            ModelSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+                model_key="chat-model",
+            )
+        ),
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="alltalk",
+                endpoint_url=(
+                    "http://speech.test/"
+                    "api/tts-generate"
+                ),
+                config={
+                    "host_output_dir": (
+                        "/srv/alltalk/outputs"
+                    ),
+                },
+            )
+        ),
+    )
+
+
+def test_runtime_payload_hides_preflight_infrastructure():
+    payload = (
+        runtime_application_settings_payload(
+            configured_settings()
+        )
+    )
+
+    assert payload == {
+        "microphone_mode": "push_to_talk",
+        "microphone_device_id": "mic-1",
+        "output_device_id": "sink-1",
+        "startup_companion_mode": "choose",
+        "default_companion_id": None,
+    }
+
+    assert (
+        set(payload)
+        .isdisjoint(
+            PREFLIGHT_ONLY_APPLICATION_SETTINGS
+        )
+    )
+
+
+def test_preflight_payload_contains_only_infrastructure():
+    payload = (
+        preflight_application_settings_payload(
+            configured_settings()
+        )
+    )
+
+    assert set(payload) == (
+        PREFLIGHT_ONLY_APPLICATION_SETTINGS
+    )
+
+    assert (
+        payload[
+            "model_provider"
+        ][
+            "provider_id"
+        ]
+        == "lmstudio"
+    )
+
+    assert (
+        payload[
+            "creator_model"
+        ][
+            "model_key"
+        ]
+        == "creator-model"
+    )
+
+    assert (
+        payload[
+            "chat_model"
+        ][
+            "model_key"
+        ]
+        == "chat-model"
+    )
+
+    assert (
+        payload[
+            "speech_provider"
+        ][
+            "provider_id"
+        ]
+        == "alltalk"
+    )
+
+
+def test_runtime_blocking_detects_only_preflight_fields():
+    blocked = (
+        blocked_runtime_application_settings(
+            {
+                "output_device_id": "sink-2",
+                "chat_model": {},
+                "speech_provider": {},
+                "model_provider": {},
+            }
+        )
+    )
+
+    assert blocked == (
+        "chat_model",
+        "model_provider",
+        "speech_provider",
+    )
+
+
+def test_runtime_safe_settings_are_not_blocked():
+    blocked = (
+        blocked_runtime_application_settings(
+            {
+                "microphone_mode": "manual",
+                "microphone_device_id": None,
+                "output_device_id": None,
+                "startup_companion_mode": (
+                    "choose"
+                ),
+                "default_companion_id": None,
+            }
+        )
+    )
+
+    assert blocked == ()
+
+
+def test_preflight_payload_exposes_only_infrastructure_settings():
+    from app.application_settings import (
+        ApplicationSettings,
+    )
+    from app.model_provider_selection import (
+        ModelProviderSelection,
+    )
+    from app.model_selection import (
+        ModelSelection,
+    )
+    from app.settings_scope import (
+        preflight_application_settings_payload,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    settings = ApplicationSettings(
+        microphone_mode="push_to_talk",
+        microphone_device_id="mic-1",
+        output_device_id="speaker-1",
+        startup_companion_mode="choose",
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        creator_model=(
+            ModelSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+                model_key="creator-model",
+            )
+        ),
+        chat_model=(
+            ModelSelection(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+                model_key="chat-model",
+            )
+        ),
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="alltalk",
+                endpoint_url=(
+                    "http://speech.test/"
+                    "api/tts-generate"
+                ),
+                config={
+                    "host_output_dir": (
+                        "/srv/alltalk/outputs"
+                    ),
+                },
+            )
+        ),
+    )
+
+    payload = (
+        preflight_application_settings_payload(
+            settings
+        )
+    )
+
+    assert set(payload) == {
+        "model_provider",
+        "creator_model",
+        "chat_model",
+        "speech_provider",
+    }
+
+    assert (
+        payload["model_provider"]
+        ["provider_id"]
+        == "lmstudio"
+    )
+
+    assert (
+        payload["creator_model"]
+        ["model_key"]
+        == "creator-model"
+    )
+
+    assert (
+        payload["chat_model"]
+        ["model_key"]
+        == "chat-model"
+    )
+
+    assert (
+        payload["speech_provider"]
+        ["provider_id"]
+        == "alltalk"
+    )
+
+    for field_name in (
+        "microphone_mode",
+        "microphone_device_id",
+        "output_device_id",
+        "startup_companion_mode",
+        "default_companion_id",
+    ):
+        assert field_name not in payload
+
+
+def test_preflight_scope_blocks_runtime_settings_only():
+    from app.settings_scope import (
+        blocked_preflight_application_settings,
+    )
+
+    blocked = (
+        blocked_preflight_application_settings(
+            {
+                "microphone_mode": "manual",
+                "output_device_id": "speaker-1",
+                "startup_companion_mode": "choose",
+                "model_provider": {
+                    "provider_id": "lmstudio",
+                },
+                "speech_provider": None,
+                "unknown_setting": True,
+            }
+        )
+    )
+
+    assert blocked == (
+        "microphone_mode",
+        "output_device_id",
+        "startup_companion_mode",
+    )
+
+    assert (
+        blocked_preflight_application_settings(
+            {
+                "model_provider": None,
+                "creator_model": None,
+                "chat_model": None,
+                "speech_provider": None,
+            }
+        )
+        == ()
+    )

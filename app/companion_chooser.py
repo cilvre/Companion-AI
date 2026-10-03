@@ -1,3 +1,17 @@
+from app.application_settings import (
+    APPLICATION_SETTINGS,
+)
+from app.model_catalog import (
+    ModelCatalogUnavailable,
+)
+from app.settings_scope import (
+    blocked_preflight_application_settings,
+    preflight_application_settings_payload,
+)
+from app.speech_provider_catalog import (
+    SpeechProviderCatalogUnavailable,
+)
+
 from dataclasses import asdict, dataclass
 import json
 import mimetypes
@@ -3779,7 +3793,268 @@ class CompanionChooserRequestHandler(
             content_type=content_type,
         )
 
+
+    def _serve_preflight_settings(
+        self,
+    ):
+        store = (
+            self.server
+            .application_settings
+        )
+
+        self._send_json(
+            {
+                "settings": (
+                    preflight_application_settings_payload(
+                        store.state()
+                    )
+                ),
+            }
+        )
+
+    def _handle_preflight_settings(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc)
+            )
+            return
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        blocked = (
+            blocked_preflight_application_settings(
+                payload
+            )
+        )
+
+        if blocked:
+            self._send_json_error(
+                "Runtime-only application "
+                "settings cannot be changed "
+                "from System Setup: "
+                + ", ".join(blocked),
+                status=409,
+            )
+            return
+
+        try:
+            state = (
+                self.server
+                .application_settings
+                .update(
+                    **payload
+                )
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc)
+            )
+            return
+
+        self._send_json(
+            {
+                "settings": (
+                    preflight_application_settings_payload(
+                        state
+                    )
+                ),
+            }
+        )
+
+    def _serve_preflight_models(
+        self,
+    ):
+        factory = getattr(
+            self.server,
+            "model_catalog_factory",
+            None,
+        )
+
+        if factory is None:
+            self._send_json_error(
+                "Model discovery is not configured",
+                status=503,
+            )
+            return
+
+        try:
+            catalog = factory()
+
+            models = tuple(
+                catalog.list_models()
+            )
+        except (
+            ModelCatalogUnavailable,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "models": [
+                    asdict(model)
+                    for model in models
+                ],
+            }
+        )
+
+    def _serve_preflight_speech_providers(
+        self,
+    ):
+        catalog = getattr(
+            self.server,
+            "speech_provider_catalog",
+            None,
+        )
+
+        if catalog is None:
+            self._send_json_error(
+                "Speech provider catalog "
+                "is unavailable",
+                status=503,
+            )
+            return
+
+        try:
+            providers = tuple(
+                catalog.list_providers()
+            )
+        except (
+            SpeechProviderCatalogUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "providers": [
+                    asdict(provider)
+                    for provider
+                    in providers
+                ],
+            }
+        )
+
+    def _serve_file(
+        self,
+        path,
+        *,
+        content_type=None,
+    ):
+        """
+        Serve one application-owned static asset.
+
+        Routes choose the path explicitly; this helper does
+        not translate arbitrary request paths into filesystem
+        paths.
+        """
+
+        from pathlib import Path
+
+        path = Path(path)
+
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError:
+            self.send_error(404)
+            return
+        except OSError:
+            self.send_error(500)
+            return
+
+        if content_type is None:
+            content_type = {
+                ".html": (
+                    "text/html; charset=utf-8"
+                ),
+                ".js": (
+                    "application/javascript; "
+                    "charset=utf-8"
+                ),
+                ".css": (
+                    "text/css; charset=utf-8"
+                ),
+            }.get(
+                path.suffix.lower(),
+                "application/octet-stream",
+            )
+
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            content_type,
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(content)),
+        )
+        self.end_headers()
+        self.wfile.write(content)
+
+
     def do_GET(self):
+        preflight_path = urlparse(
+            self.path
+        ).path
+
+        if preflight_path == "/settings":
+            self._serve_file(
+                WEB_ROOT
+                / "system_settings.html"
+            )
+            return
+
+        if preflight_path == "/settings.js":
+            self._serve_file(
+                WEB_ROOT
+                / "system_settings.js",
+                content_type=(
+                    "application/javascript"
+                ),
+            )
+            return
+
+        if preflight_path == "/api/settings":
+            self._serve_preflight_settings()
+            return
+
+        if preflight_path == "/api/models":
+            self._serve_preflight_models()
+            return
+
+        if (
+            preflight_path
+            == "/api/speech/providers"
+        ):
+            (
+                self
+                ._serve_preflight_speech_providers()
+            )
+            return
+
         parsed = urlparse(
             self.path
         )
@@ -3946,6 +4221,14 @@ class CompanionChooserRequestHandler(
         self.send_error(404)
 
     def do_POST(self):
+        preflight_path = urlparse(
+            self.path
+        ).path
+
+        if preflight_path == "/api/settings":
+            self._handle_preflight_settings()
+            return
+
         parsed = urlparse(
             self.path
         )
@@ -4362,6 +4645,9 @@ def create_companion_chooser_server(
     creator_resource_lifecycle=None,
     host="127.0.0.1",
     port=0,
+    application_settings=None,
+    model_catalog_factory=None,
+    speech_provider_catalog=None,
 ):
     if draft_store is None:
         draft_store = CreatorDraftStore()
@@ -4383,5 +4669,19 @@ def create_companion_chooser_server(
     )
 
     server.chooser_state = state
+
+    server.application_settings = (
+        application_settings
+        if application_settings is not None
+        else APPLICATION_SETTINGS
+    )
+
+    server.model_catalog_factory = (
+        model_catalog_factory
+    )
+
+    server.speech_provider_catalog = (
+        speech_provider_catalog
+    )
 
     return server

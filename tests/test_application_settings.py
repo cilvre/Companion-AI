@@ -28,6 +28,7 @@ def test_missing_file_uses_safe_defaults(
     )
 
     assert state.default_companion_id is None
+    assert state.model_provider is None
     assert state.speech_provider is None
 
     assert not path.exists()
@@ -244,6 +245,7 @@ def test_persisted_shape_is_plain_json(
         "chat_model": None,
         "creator_model": None,
         "default_companion_id": None,
+        "model_provider": None,
         "microphone_device_id": None,
         "microphone_mode": "manual",
         "output_device_id": "speaker-1",
@@ -670,4 +672,129 @@ def test_speech_provider_input_cannot_mutate_store(
             "runtime"
         ]["model"]
         == "runtime-a"
+    )
+
+def test_model_provider_can_be_saved_and_reloaded(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+            "config": {
+                "discovery": {
+                    "timeout_seconds": 5,
+                }
+            },
+        }
+    )
+
+    assert (
+        state.model_provider.provider_id
+        == "lmstudio"
+    )
+
+    assert (
+        state.model_provider.endpoint_url
+        == "http://models.test:5678"
+    )
+
+    assert (
+        state.model_provider.config[
+            "discovery"
+        ][
+            "timeout_seconds"
+        ]
+        == 5
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.model_provider
+        == state.model_provider
+    )
+
+
+def test_partial_setting_update_preserves_model_provider(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+        }
+    )
+
+    state = store.update(
+        microphone_mode="push_to_talk"
+    )
+
+    assert (
+        state.model_provider.provider_id
+        == "lmstudio"
+    )
+
+    assert (
+        state.model_provider.endpoint_url
+        == "http://models.test:5678"
+    )
+
+
+def test_model_provider_input_cannot_mutate_store(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    supplied = {
+        "provider_id": "lmstudio",
+        "endpoint_url": (
+            "http://models.test:5678"
+        ),
+        "config": {
+            "discovery": {
+                "timeout_seconds": 5,
+            }
+        },
+    }
+
+    store.update(
+        model_provider=supplied
+    )
+
+    supplied[
+        "config"
+    ][
+        "discovery"
+    ][
+        "timeout_seconds"
+    ] = 99
+
+    authoritative = store.state()
+
+    assert (
+        authoritative
+        .model_provider
+        .config[
+            "discovery"
+        ][
+            "timeout_seconds"
+        ]
+        == 5
     )

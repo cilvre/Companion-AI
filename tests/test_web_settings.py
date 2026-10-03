@@ -133,9 +133,6 @@ def test_get_settings_returns_safe_defaults(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
-        "creator_model": None,
-        "chat_model": None,
-        "speech_provider": None,
     }
 
 
@@ -273,9 +270,6 @@ def test_state_includes_application_settings(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
-        "creator_model": None,
-        "chat_model": None,
-        "speech_provider": None,
     }
 
 
@@ -335,362 +329,200 @@ def test_unavailable_default_companion_is_rejected(
 
 
 
-def test_model_selections_can_be_saved_through_settings_api(
-    settings_server,
-):
-    server, store = settings_server
-
-    model = {
-        "provider_id": "lmstudio",
-        "endpoint_url": (
-            "http://127.0.0.1:1234"
-        ),
-        "model_key": (
-            "hermes-3-llama-3.1-8b"
-        ),
-        "instance_identifier": (
-            "hermes-3-llama-3.1-8b"
-        ),
-        "load_config": {
-            "gpu": {
-                "ratio": 0.625,
-            },
-            "contextLength": 8192,
-            "flashAttention": True,
-        },
-    }
-
-    status, payload = request_json(
-        server,
-        "POST",
-        "/api/settings",
-        {
-            "creator_model": model,
-            "chat_model": model,
-        },
-    )
-
-    assert status == 200
-
-    assert (
-        payload[
-            "settings"
-        ]["creator_model"]
-        == model
-    )
-
-    assert (
-        payload[
-            "settings"
-        ]["chat_model"]
-        == model
-    )
-
-    reloaded = ApplicationSettingsStore(
-        store.path
-    ).state()
-
-    assert (
-        reloaded.creator_model
-        == reloaded.chat_model
-    )
 
 
-def test_model_settings_api_rejects_display_name_as_identity(
-    settings_server,
-):
-    server, store = settings_server
 
-    status, payload = request_json(
-        server,
-        "POST",
-        "/api/settings",
-        {
-            "chat_model": {
+
+
+
+
+
+@pytest.mark.parametrize(
+    "field_name,value",
+    [
+        (
+            "model_provider",
+            {
                 "provider_id": "lmstudio",
-                "model_key": "model-a",
-                "display_name": (
-                    "Friendly label"
+                "endpoint_url": (
+                    "http://models.test:5678"
                 ),
             },
-        },
-    )
-
-    assert status == 400
-    assert "error" in payload
-
-    assert (
-        store.state().chat_model
-        is None
-    )
-
-
-
-def test_model_catalog_endpoint_exposes_models(
-    settings_server,
-):
-    from app.model_catalog import (
-        AvailableModel,
-    )
-
-    server, _store = settings_server
-
-    class FakeCatalog:
-        def list_models(
-            self,
-        ):
-            return (
-                AvailableModel(
-                    provider_id="lmstudio",
-                    endpoint_url=(
-                        "http://127.0.0.1:1234"
-                    ),
-                    model_key="model-a",
-                    display_name="Model A",
-                    params_string="8B",
-                    architecture="llama",
-                    max_context_length=131072,
-                    loaded=True,
-                    loaded_instance_count=1,
-                    loaded_instance_identifier=(
-                        "runtime-a"
-                    ),
-                    loaded_load_config={
-                        "contextLength": 8192,
-                    },
-                ),
-            )
-
-    server.model_catalog = (
-        FakeCatalog()
-    )
-
-    status, payload = request_json(
-        server,
-        "GET",
-        "/api/models",
-    )
-
-    assert status == 200
-
-    assert (
-        payload["models"][0]["model_key"]
-        == "model-a"
-    )
-
-    assert (
-        payload["models"][0][
-            "loaded_instance_identifier"
-        ]
-        == "runtime-a"
-    )
-
-    assert (
-        payload["models"][0][
-            "loaded_load_config"
-        ]["contextLength"]
-        == 8192
-    )
-
-
-def test_model_catalog_endpoint_fails_closed_when_unconfigured(
-    settings_server,
-):
-    server, _store = settings_server
-
-    server.model_catalog = None
-
-    status, payload = request_json(
-        server,
-        "GET",
-        "/api/models",
-    )
-
-    assert status == 503
-    assert "error" in payload
-
-
-def test_speech_provider_can_be_saved_through_settings_api(
-    settings_server,
-):
-    server, store = settings_server
-
-    selection = {
-        "provider_id": "qwen",
-        "endpoint_url": (
-            "http://127.0.0.1:9000"
         ),
-        "config": {
-            "runtime": {
-                "model": "runtime-a",
-            },
-            "provisioning": {
-                "model": "provisioning-a",
-            },
-        },
-    }
-
-    status, payload = request_json(
-        server,
-        "POST",
-        "/api/settings",
-        {
-            "speech_provider": (
-                selection
-            ),
-        },
-    )
-
-    assert status == 200
-
-    assert (
-        payload["settings"][
-            "speech_provider"
-        ]
-        == selection
-    )
-
-    reloaded = ApplicationSettingsStore(
-        store.path
-    ).state()
-
-    assert (
-        reloaded.speech_provider.provider_id
-        == "qwen"
-    )
-
-    assert (
-        reloaded.speech_provider.config[
-            "runtime"
-        ]["model"]
-        == "runtime-a"
-    )
-
-
-def test_speech_provider_api_rejects_generic_model_identity(
-    settings_server,
-):
-    server, store = settings_server
-
-    status, payload = request_json(
-        server,
-        "POST",
-        "/api/settings",
-        {
-            "speech_provider": {
-                "provider_id": "qwen",
-                "model_key": (
-                    "generic-model-field"
+        (
+            "creator_model",
+            {
+                "provider_id": "lmstudio",
+                "endpoint_url": (
+                    "http://models.test:5678"
                 ),
+                "model_key": "creator-model",
             },
-        },
-    )
-
-    assert status == 400
-    assert "error" in payload
-
-    assert (
-        store.state().speech_provider
-        is None
-    )
-
-
-def test_speech_provider_catalog_endpoint_exposes_providers(
-    settings_server,
-):
-    from app.speech_provider_catalog import (
-        AvailableSpeechProvider,
-    )
-    from app.speech_provider_selection import (
-        SpeechProviderSelection,
-    )
-
-    server, _store = settings_server
-
-    class FakeCatalog:
-        def list_providers(
-            self,
-        ):
-            return (
-                AvailableSpeechProvider(
-                    provider_id="alltalk",
-                    display_name="AllTalk",
-                    description=(
-                        "Local speech server."
-                    ),
-                    endpoint_required=True,
-                    default_selection=(
-                        SpeechProviderSelection(
-                            provider_id="alltalk",
-                            endpoint_url=(
-                                "http://speech.test/"
-                                "api/tts-generate"
-                            ),
-                            config={
-                                "host_output_dir": (
-                                    "/srv/alltalk/"
-                                    "outputs"
-                                ),
-                                "language": "en",
-                                "timeout_seconds": 90,
-                            },
-                        )
-                    ),
+        ),
+        (
+            "chat_model",
+            {
+                "provider_id": "lmstudio",
+                "endpoint_url": (
+                    "http://models.test:5678"
                 ),
-            )
-
-    server.speech_provider_catalog = (
-        FakeCatalog()
-    )
-
-    status, payload = request_json(
-        server,
-        "GET",
-        "/api/speech/providers",
-    )
-
-    assert status == 200
-
-    assert payload == {
-        "providers": [
+                "model_key": "chat-model",
+            },
+        ),
+        (
+            "speech_provider",
             {
                 "provider_id": "alltalk",
-                "display_name": "AllTalk",
-                "description": (
-                    "Local speech server."
+                "endpoint_url": (
+                    "http://speech.test/"
+                    "api/tts-generate"
                 ),
-                "endpoint_required": True,
-                "default_selection": {
-                    "provider_id": "alltalk",
-                    "endpoint_url": (
-                        "http://speech.test/"
-                        "api/tts-generate"
+                "config": {
+                    "host_output_dir": (
+                        "/srv/alltalk/outputs"
                     ),
-                    "config": {
-                        "host_output_dir": (
-                            "/srv/alltalk/outputs"
-                        ),
-                        "language": "en",
-                        "timeout_seconds": 90,
-                    },
                 },
             },
-        ],
-    }
+        ),
+    ],
+)
+def test_active_companion_rejects_preflight_setting_updates(
+    settings_server,
+    field_name,
+    value,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            field_name: value,
+        },
+    )
+
+    assert status == 409
+
+    assert (
+        "Preflight-only"
+        in payload["error"]
+    )
+
+    assert (
+        field_name
+        in payload["error"]
+    )
+
+    assert (
+        getattr(
+            store.state(),
+            field_name,
+        )
+        is None
+    )
 
 
-def test_speech_provider_catalog_endpoint_fails_closed_when_unconfigured(
+def test_runtime_settings_api_does_not_expose_preflight_fields(
     settings_server,
 ):
-    server, _store = settings_server
+    server, store = settings_server
 
-    server.speech_provider_catalog = None
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+        },
+        creator_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+            "model_key": "creator-model",
+        },
+        chat_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+            "model_key": "chat-model",
+        },
+        speech_provider={
+            "provider_id": "alltalk",
+            "endpoint_url": (
+                "http://speech.test/"
+                "api/tts-generate"
+            ),
+            "config": {
+                "host_output_dir": (
+                    "/srv/alltalk/outputs"
+                ),
+            },
+        },
+    )
 
     status, payload = request_json(
         server,
         "GET",
-        "/api/speech/providers",
+        "/api/settings",
     )
 
-    assert status == 503
-    assert "error" in payload
+    assert status == 200
+
+    settings = payload["settings"]
+
+    assert settings == {
+        "microphone_mode": "manual",
+        "microphone_device_id": None,
+        "output_device_id": None,
+        "startup_companion_mode": "choose",
+        "default_companion_id": None,
+    }
+
+    for field_name in (
+        "model_provider",
+        "creator_model",
+        "chat_model",
+        "speech_provider",
+    ):
+        assert (
+            field_name
+            not in settings
+        )
+
+
+def test_runtime_state_does_not_expose_preflight_fields(
+    settings_server,
+):
+    server, store = settings_server
+
+    store.update(
+        chat_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:5678"
+            ),
+            "model_key": "chat-model",
+        },
+    )
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/state",
+    )
+
+    assert status == 200
+
+    for field_name in (
+        "model_provider",
+        "creator_model",
+        "chat_model",
+        "speech_provider",
+    ):
+        assert (
+            field_name
+            not in payload["settings"]
+        )

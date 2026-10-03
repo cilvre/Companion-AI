@@ -712,8 +712,7 @@ def test_audio_device_discovery_failure_returns_503(
     assert "PipeWire" in payload["error"]
 
 
-
-def test_settings_page_exposes_model_controls(
+def test_active_settings_page_excludes_preflight_infrastructure(
     web_app,
 ):
     server, _, _, _ = web_app
@@ -734,18 +733,23 @@ def test_settings_page_exposes_model_controls(
         "utf-8"
     )
 
-    assert "Creator model" in html
-    assert "Chat model" in html
-    assert "Refresh models" in html
-    assert "Save model settings" in html
+    assert "Creator model" not in html
+    assert "Chat model" not in html
+    assert "Refresh models" not in html
+    assert "Save model settings" not in html
+
+    assert "Microphone device" in html
+    assert "Voice output" in html
+    assert "Memory review" in html
+    assert "Companion startup" in html
 
 
-def test_settings_javascript_uses_model_catalog_endpoint(
+def test_active_settings_javascript_excludes_preflight_model_controls(
     web_app,
 ):
     server, _, _, _ = web_app
 
-    status, _content_type, content = request(
+    status, content_type, content = request(
         server,
         "GET",
         "/settings.js",
@@ -753,101 +757,37 @@ def test_settings_javascript_uses_model_catalog_endpoint(
 
     assert status == 200
 
-    javascript = content.decode(
-        "utf-8"
+    assert content_type.startswith(
+        "application/javascript"
     )
-
-    assert "/api/models" in javascript
-    assert "creator_model" in javascript
-    assert "chat_model" in javascript
-    assert "loaded_load_config" in javascript
-
-
-
-def test_settings_javascript_preserves_saved_model_reload_metadata(
-    web_app,
-):
-    server, _, _, _ = web_app
-
-    status, _content_type, content = request(
-        server,
-        "GET",
-        "/settings.js",
-    )
-
-    assert status == 200
 
     javascript = content.decode(
         "utf-8"
     )
 
-    assert (
-        "sameModelSelectionIdentity"
-        in javascript
-    )
+    assert "/api/models" not in javascript
+    assert "creator_model" not in javascript
+    assert "chat_model" not in javascript
 
-    assert (
-        "savedSelection.instance_identifier"
-        in javascript
-    )
-
-    assert (
-        "savedSelection.load_config"
-        in javascript
-    )
+    assert "/api/memory/pending" in javascript
+    assert "microphone_mode" in javascript
+    assert "output_device_id" in javascript
+    assert "startup_companion_mode" in javascript
 
 
-def test_settings_page_does_not_claim_model_save_switches_runtime(
+def test_active_companion_server_does_not_expose_preflight_discovery(
     web_app,
 ):
     server, _, _, _ = web_app
 
-    status, _content_type, content = request(
-        server,
-        "GET",
-        "/settings",
-    )
+    for path in (
+        "/api/models",
+        "/api/speech/providers",
+    ):
+        status, _content_type, _content = request(
+            server,
+            "GET",
+            path,
+        )
 
-    assert status == 200
-
-    html = content.decode(
-        "utf-8"
-    )
-
-    assert (
-        "does not load, unload, or switch"
-        in html
-    )
-
-
-
-def test_settings_javascript_keys_models_by_full_provider_identity(
-    web_app,
-):
-    server, _, _, _ = web_app
-
-    status, _content_type, content = request(
-        server,
-        "GET",
-        "/settings.js",
-    )
-
-    assert status == 200
-
-    javascript = content.decode(
-        "utf-8"
-    )
-
-    assert (
-        "function modelDiscoveryKey"
-        in javascript
-    )
-
-    assert "model.provider_id" in javascript
-    assert "model.endpoint_url" in javascript
-    assert "model.model_key" in javascript
-
-    assert (
-        "option.value = modelDiscoveryKey"
-        in javascript
-    )
+        assert status == 404

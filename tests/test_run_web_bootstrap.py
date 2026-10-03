@@ -80,21 +80,6 @@ def test_runtime_activation_happens_before_runtime_imports(
     )
 
     expected_server = object()
-    model_catalog = object()
-    speech_provider_catalog = object()
-
-    monkeypatch.setattr(
-        run_web,
-        "_create_runtime_model_catalog",
-        lambda: model_catalog,
-    )
-
-    monkeypatch.setattr(
-        run_web,
-        "_create_runtime_speech_provider_catalog",
-        lambda: speech_provider_catalog,
-    )
-
     fake_web_server = SimpleNamespace(
         create_server=lambda **kwargs: (
             events.append(
@@ -176,10 +161,6 @@ def test_runtime_activation_happens_before_runtime_imports(
             {
                 "host": "127.0.0.1",
                 "port": 8765,
-                "model_catalog": model_catalog,
-                "speech_provider_catalog": (
-                    speech_provider_catalog
-                ),
             },
         ),
     ]
@@ -1211,3 +1192,107 @@ def test_creator_lifecycle_recorder_updates_only_creator_model(
             ),
         }
     ]
+
+
+def test_saved_model_provider_overrides_legacy_environment(
+    monkeypatch,
+):
+    from app.model_provider_selection import (
+        ModelProviderSelection,
+    )
+
+    selection = ModelProviderSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://saved-models.test:4321"
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=selection,
+            ),
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_LMSTUDIO_URL",
+        "http://legacy-models.test:9999",
+    )
+
+    catalog = (
+        run_web
+        ._create_runtime_model_catalog()
+    )
+
+    assert catalog.endpoint_url == (
+        "http://saved-models.test:4321"
+    )
+
+
+def test_saved_model_provider_rejects_unsupported_provider(
+    monkeypatch,
+):
+    from app.model_provider_selection import (
+        ModelProviderSelection,
+    )
+
+    selection = ModelProviderSelection(
+        provider_id="other-provider",
+        endpoint_url=(
+            "http://models.test:4321"
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=selection,
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported Model Provider",
+    ):
+        (
+            run_web
+            ._create_runtime_model_catalog()
+        )
+
+
+def test_saved_model_provider_requires_endpoint(
+    monkeypatch,
+):
+    from app.model_provider_selection import (
+        ModelProviderSelection,
+    )
+
+    selection = ModelProviderSelection(
+        provider_id="lmstudio",
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=selection,
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="requires an endpoint_url",
+    ):
+        (
+            run_web
+            ._create_runtime_model_catalog()
+        )

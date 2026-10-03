@@ -1,0 +1,973 @@
+"use strict";
+
+
+const modelProviderForm = document.querySelector(
+  "#model-provider-form"
+);
+
+const modelProvider = document.querySelector(
+  "#model-provider"
+);
+
+const modelEndpoint = document.querySelector(
+  "#model-endpoint"
+);
+
+const modelProviderConfig = document.querySelector(
+  "#model-provider-config"
+);
+
+const modelProviderStatus = document.querySelector(
+  "#model-provider-status"
+);
+
+const modelProviderError = document.querySelector(
+  "#model-provider-error"
+);
+
+
+const modelForm = document.querySelector(
+  "#model-settings-form"
+);
+
+const creatorModel = document.querySelector(
+  "#creator-model"
+);
+
+const chatModel = document.querySelector(
+  "#chat-model"
+);
+
+const refreshModelsButton = document.querySelector(
+  "#refresh-models"
+);
+
+const modelSettingsStatus = document.querySelector(
+  "#model-settings-status"
+);
+
+const modelSettingsError = document.querySelector(
+  "#model-settings-error"
+);
+
+
+const speechProviderForm = document.querySelector(
+  "#speech-provider-form"
+);
+
+const speechProvider = document.querySelector(
+  "#speech-provider"
+);
+
+const speechEndpoint = document.querySelector(
+  "#speech-endpoint"
+);
+
+const speechProviderConfig = document.querySelector(
+  "#speech-provider-config"
+);
+
+const speechProviderStatus = document.querySelector(
+  "#speech-provider-status"
+);
+
+const speechProviderError = document.querySelector(
+  "#speech-provider-error"
+);
+
+
+let discoveredModels = [];
+let savedCreatorModel = null;
+let savedChatModel = null;
+let savedModelProvider = null;
+let savedSpeechProvider = null;
+let availableSpeechProviders = [];
+
+
+async function fetchJSON(
+  url,
+  options = {}
+) {
+  const response = await fetch(
+    url,
+    options
+  );
+
+  let payload = {};
+
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      payload.error
+      || `Request failed (${response.status})`
+    );
+  }
+
+  return payload;
+}
+
+
+function showError(
+  element,
+  message
+) {
+  element.textContent = message;
+  element.hidden = false;
+}
+
+
+function clearError(element) {
+  element.textContent = "";
+  element.hidden = true;
+}
+
+
+function prettyJSON(value) {
+  return JSON.stringify(
+    value || {},
+    null,
+    2
+  );
+}
+
+
+function parseJSONObject(
+  text,
+  fieldName
+) {
+  const trimmed = text.trim();
+
+  if (!trimmed) {
+    return {};
+  }
+
+  let value;
+
+  try {
+    value = JSON.parse(trimmed);
+  } catch {
+    throw new Error(
+      `${fieldName} must be valid JSON.`
+    );
+  }
+
+  if (
+    value === null
+    || Array.isArray(value)
+    || typeof value !== "object"
+  ) {
+    throw new Error(
+      `${fieldName} must be a JSON object.`
+    );
+  }
+
+  return value;
+}
+
+
+function modelDiscoveryKey(model) {
+  return JSON.stringify([
+    model.provider_id,
+    model.endpoint_url,
+    model.model_key,
+  ]);
+}
+
+
+function sameModelSelectionIdentity(
+  selection,
+  model
+) {
+  return Boolean(
+    selection
+    && selection.provider_id
+    === model.provider_id
+    && selection.endpoint_url
+    === model.endpoint_url
+    && selection.model_key
+    === model.model_key
+  );
+}
+
+
+function modelOptionLabel(model) {
+  const details = [];
+
+  if (model.params_string) {
+    details.push(
+      model.params_string
+    );
+  }
+
+  if (model.architecture) {
+    details.push(
+      model.architecture
+    );
+  }
+
+  if (model.loaded) {
+    details.push(
+      "Loaded"
+    );
+  }
+
+  if (!details.length) {
+    return model.display_name;
+  }
+
+  return (
+    model.display_name
+    + " · "
+    + details.join(" · ")
+  );
+}
+
+
+function populateModelSelect(
+  select,
+  models,
+  savedSelection
+) {
+  select.replaceChildren();
+
+  const placeholder = document.createElement(
+    "option"
+  );
+
+  placeholder.value = "";
+  placeholder.textContent = "Choose a model";
+
+  select.appendChild(
+    placeholder
+  );
+
+  models.forEach((model) => {
+    const option = document.createElement(
+      "option"
+    );
+
+    option.value = modelDiscoveryKey(
+      model
+    );
+
+    option.textContent = (
+      modelOptionLabel(model)
+    );
+
+    select.appendChild(
+      option
+    );
+  });
+
+  if (!savedSelection) {
+    select.value = "";
+    return;
+  }
+
+  const found = models.find(
+    (model) => (
+      sameModelSelectionIdentity(
+        savedSelection,
+        model
+      )
+    )
+  );
+
+  if (found) {
+    select.value = modelDiscoveryKey(
+      found
+    );
+    return;
+  }
+
+  const unavailable = document.createElement(
+    "option"
+  );
+
+  unavailable.value = JSON.stringify([
+    savedSelection.provider_id,
+    savedSelection.endpoint_url,
+    savedSelection.model_key,
+  ]);
+
+  unavailable.textContent = (
+    `${savedSelection.model_key} `
+    + "(saved · unavailable)"
+  );
+
+  select.appendChild(
+    unavailable
+  );
+
+  select.value = unavailable.value;
+}
+
+
+function renderModelSelections() {
+  populateModelSelect(
+    creatorModel,
+    discoveredModels,
+    savedCreatorModel
+  );
+
+  populateModelSelect(
+    chatModel,
+    discoveredModels,
+    savedChatModel
+  );
+}
+
+
+function modelSelectionFor(
+  discoveryKey,
+  savedSelection
+) {
+  if (!discoveryKey) {
+    return null;
+  }
+
+  const model = discoveredModels.find(
+    (candidate) => (
+      modelDiscoveryKey(candidate)
+      === discoveryKey
+    )
+  );
+
+  if (model) {
+    const selection = {
+      provider_id: model.provider_id,
+      endpoint_url: model.endpoint_url,
+      model_key: model.model_key,
+    };
+
+    if (
+      model.loaded_instance_identifier
+      !== null
+      && model.loaded_instance_identifier
+      !== undefined
+    ) {
+      selection.instance_identifier = (
+        model.loaded_instance_identifier
+      );
+    }
+
+    if (
+      model.loaded_load_config
+      !== null
+      && model.loaded_load_config
+      !== undefined
+    ) {
+      selection.load_config = (
+        model.loaded_load_config
+      );
+    }
+
+    return selection;
+  }
+
+  if (
+    savedSelection
+    && JSON.stringify([
+      savedSelection.provider_id,
+      savedSelection.endpoint_url,
+      savedSelection.model_key,
+    ]) === discoveryKey
+  ) {
+    return savedSelection;
+  }
+
+  throw new Error(
+    "The selected model is no longer available."
+  );
+}
+
+
+async function refreshModels() {
+  clearError(
+    modelSettingsError
+  );
+
+  modelSettingsStatus.textContent = "";
+
+  const payload = await fetchJSON(
+    "/api/models"
+  );
+
+  if (!Array.isArray(payload.models)) {
+    throw new Error(
+      "Invalid model discovery response."
+    );
+  }
+
+  discoveredModels = payload.models;
+
+  renderModelSelections();
+}
+
+
+function descriptorForSpeechProvider(
+  providerId
+) {
+  return (
+    availableSpeechProviders.find(
+      (provider) => (
+        provider.provider_id
+        === providerId
+      )
+    )
+    || null
+  );
+}
+
+
+function populateSpeechProviders() {
+  speechProvider.replaceChildren();
+
+  const none = document.createElement(
+    "option"
+  );
+
+  none.value = "";
+  none.textContent = "Not configured";
+
+  speechProvider.appendChild(
+    none
+  );
+
+  availableSpeechProviders.forEach(
+    (provider) => {
+      const option = document.createElement(
+        "option"
+      );
+
+      option.value = provider.provider_id;
+      option.textContent = provider.display_name;
+
+      speechProvider.appendChild(
+        option
+      );
+    }
+  );
+
+  if (savedSpeechProvider) {
+    speechProvider.value = (
+      savedSpeechProvider.provider_id
+    );
+  }
+}
+
+
+function renderSpeechProviderSelection() {
+  if (!savedSpeechProvider) {
+    speechProvider.value = "";
+    speechEndpoint.value = "";
+    speechProviderConfig.value = "{}";
+    return;
+  }
+
+  speechProvider.value = (
+    savedSpeechProvider.provider_id
+  );
+
+  speechEndpoint.value = (
+    savedSpeechProvider.endpoint_url
+    || ""
+  );
+
+  speechProviderConfig.value = prettyJSON(
+    savedSpeechProvider.config
+  );
+}
+
+
+function applySpeechProviderDefault() {
+  const providerId = speechProvider.value;
+
+  if (!providerId) {
+    speechEndpoint.value = "";
+    speechProviderConfig.value = "{}";
+    return;
+  }
+
+  if (
+    savedSpeechProvider
+    && savedSpeechProvider.provider_id
+    === providerId
+  ) {
+    renderSpeechProviderSelection();
+    return;
+  }
+
+  const descriptor = (
+    descriptorForSpeechProvider(
+      providerId
+    )
+  );
+
+  if (
+    !descriptor
+    || !descriptor.default_selection
+  ) {
+    speechEndpoint.value = "";
+    speechProviderConfig.value = "{}";
+    return;
+  }
+
+  speechEndpoint.value = (
+    descriptor
+    .default_selection
+    .endpoint_url
+    || ""
+  );
+
+  speechProviderConfig.value = prettyJSON(
+    descriptor
+    .default_selection
+    .config
+  );
+}
+
+
+async function loadSystemSetup() {
+  clearError(
+    modelProviderError
+  );
+
+  clearError(
+    modelSettingsError
+  );
+
+  clearError(
+    speechProviderError
+  );
+
+  const settingsPayload = await fetchJSON(
+    "/api/settings"
+  );
+
+  const settings = (
+    settingsPayload.settings
+    || {}
+  );
+
+  savedModelProvider = (
+    settings.model_provider
+    || null
+  );
+
+  savedCreatorModel = (
+    settings.creator_model
+    || null
+  );
+
+  savedChatModel = (
+    settings.chat_model
+    || null
+  );
+
+  savedSpeechProvider = (
+    settings.speech_provider
+    || null
+  );
+
+  modelProvider.value = (
+    savedModelProvider
+      ? savedModelProvider.provider_id
+      : "lmstudio"
+  );
+
+  modelEndpoint.value = (
+    savedModelProvider
+      ? savedModelProvider.endpoint_url || ""
+      : "http://127.0.0.1:1234"
+  );
+
+  modelProviderConfig.value = prettyJSON(
+    savedModelProvider
+      ? savedModelProvider.config
+      : {}
+  );
+
+  const speechPayload = await fetchJSON(
+    "/api/speech/providers"
+  );
+
+  if (
+    !Array.isArray(
+      speechPayload.providers
+    )
+  ) {
+    throw new Error(
+      "Invalid speech provider response."
+    );
+  }
+
+  availableSpeechProviders = (
+    speechPayload.providers
+  );
+
+  populateSpeechProviders();
+  renderSpeechProviderSelection();
+
+  try {
+    await refreshModels();
+
+    if (
+      !savedCreatorModel
+      && !savedChatModel
+    ) {
+      modelSettingsStatus.textContent = (
+        "No model selections have been "
+        + "saved yet."
+      );
+    }
+  } catch (error) {
+    discoveredModels = [];
+    renderModelSelections();
+
+    showError(
+      modelSettingsError,
+      error.message
+      || "Models could not be discovered."
+    );
+  }
+}
+
+
+modelProviderForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearError(
+      modelProviderError
+    );
+
+    modelProviderStatus.textContent = "";
+
+    const endpoint = (
+      modelEndpoint.value.trim()
+    );
+
+    if (!endpoint) {
+      showError(
+        modelProviderError,
+        "Enter the model server URL."
+      );
+      return;
+    }
+
+    let config;
+
+    try {
+      config = parseJSONObject(
+        modelProviderConfig.value,
+        "Model provider configuration"
+      );
+    } catch (error) {
+      showError(
+        modelProviderError,
+        error.message
+      );
+      return;
+    }
+
+    const button = document.querySelector(
+      "#save-model-provider"
+    );
+
+    button.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model_provider: {
+              provider_id: modelProvider.value,
+              endpoint_url: endpoint,
+              config,
+            },
+          }),
+        }
+      );
+
+      savedModelProvider = (
+        payload.settings.model_provider
+      );
+
+      modelProviderStatus.textContent = (
+        "Saved."
+      );
+
+      try {
+        await refreshModels();
+
+        modelSettingsStatus.textContent = (
+          "Model list refreshed from the "
+          + "saved server."
+        );
+      } catch (error) {
+        showError(
+          modelSettingsError,
+          error.message
+          || "The saved model server could "
+          + "not be queried."
+        );
+      }
+
+    } catch (error) {
+      showError(
+        modelProviderError,
+        error.message
+        || "Model server settings could "
+        + "not be saved."
+      );
+
+    } finally {
+      button.disabled = false;
+    }
+  }
+);
+
+
+refreshModelsButton.addEventListener(
+  "click",
+  async () => {
+    clearError(
+      modelSettingsError
+    );
+
+    modelSettingsStatus.textContent = "";
+
+    refreshModelsButton.disabled = true;
+
+    try {
+      await refreshModels();
+
+      modelSettingsStatus.textContent = (
+        "Model list refreshed."
+      );
+
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "Models could not be discovered."
+      );
+
+    } finally {
+      refreshModelsButton.disabled = false;
+    }
+  }
+);
+
+
+modelForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearError(
+      modelSettingsError
+    );
+
+    modelSettingsStatus.textContent = "";
+
+    const button = document.querySelector(
+      "#save-model-settings"
+    );
+
+    button.disabled = true;
+
+    try {
+      const creatorSelection = (
+        modelSelectionFor(
+          creatorModel.value,
+          savedCreatorModel
+        )
+      );
+
+      const chatSelection = (
+        modelSelectionFor(
+          chatModel.value,
+          savedChatModel
+        )
+      );
+
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            creator_model: creatorSelection,
+            chat_model: chatSelection,
+          }),
+        }
+      );
+
+      savedCreatorModel = (
+        payload.settings.creator_model
+        || null
+      );
+
+      savedChatModel = (
+        payload.settings.chat_model
+        || null
+      );
+
+      renderModelSelections();
+
+      modelSettingsStatus.textContent = (
+        "Saved."
+      );
+
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "Model selections could not "
+        + "be saved."
+      );
+
+    } finally {
+      button.disabled = false;
+    }
+  }
+);
+
+
+speechProvider.addEventListener(
+  "change",
+  () => {
+    clearError(
+      speechProviderError
+    );
+
+    speechProviderStatus.textContent = "";
+
+    applySpeechProviderDefault();
+  }
+);
+
+
+speechProviderForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearError(
+      speechProviderError
+    );
+
+    speechProviderStatus.textContent = "";
+
+    const button = document.querySelector(
+      "#save-speech-provider"
+    );
+
+    button.disabled = true;
+
+    try {
+      let selection = null;
+
+      if (speechProvider.value) {
+        const descriptor = (
+          descriptorForSpeechProvider(
+            speechProvider.value
+          )
+        );
+
+        if (!descriptor) {
+          throw new Error(
+            "The selected speech provider "
+            + "is no longer available."
+          );
+        }
+
+        const endpoint = (
+          speechEndpoint.value.trim()
+        );
+
+        if (
+          descriptor.endpoint_required
+          && !endpoint
+        ) {
+          throw new Error(
+            "Enter the speech provider "
+            + "server URL."
+          );
+        }
+
+        const config = parseJSONObject(
+          speechProviderConfig.value,
+          "Speech provider configuration"
+        );
+
+        selection = {
+          provider_id: speechProvider.value,
+          endpoint_url: endpoint || null,
+          config,
+        };
+      }
+
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            speech_provider: selection,
+          }),
+        }
+      );
+
+      savedSpeechProvider = (
+        payload.settings.speech_provider
+        || null
+      );
+
+      renderSpeechProviderSelection();
+
+      speechProviderStatus.textContent = (
+        "Saved."
+      );
+
+    } catch (error) {
+      showError(
+        speechProviderError,
+        error.message
+        || "Speech provider settings "
+        + "could not be saved."
+      );
+
+    } finally {
+      button.disabled = false;
+    }
+  }
+);
+
+
+loadSystemSetup().catch(
+  (error) => {
+    showError(
+      modelProviderError,
+      error.message
+      || "System Setup could not be loaded."
+    );
+  }
+);

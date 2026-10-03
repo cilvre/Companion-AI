@@ -2438,3 +2438,78 @@ textarea.creator-text-answer {
     margin-top: 18px;
   }
 }
+
+
+/* ============================================================
+   Main-menu System Setup
+   ============================================================ */
+
+.chooser-system-actions {
+  margin: -10px 0 26px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chooser-system-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+.settings-field input[type="url"],
+.settings-field textarea,
+.settings-field > select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+  background: var(--panel-deep);
+  color: var(--text);
+  font: inherit;
+}
+
+.settings-field input[type="url"],
+.settings-field > select {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.settings-field textarea {
+  min-height: 112px;
+  padding: 11px 12px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.settings-field input[type="url"]:focus,
+.settings-field textarea:focus,
+.settings-field > select:focus {
+  border-color: rgba(132, 111, 226, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(115, 95, 211, 0.12);
+}
+
+.settings-json-input {
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    monospace !important;
+  font-size: 0.84rem !important;
+}
+
+@media (max-width: 620px) {
+  .chooser-system-actions {
+    justify-content: stretch;
+  }
+
+  .chooser-system-settings {
+    width: 100%;
+    justify-content: center;
+  }
+}
