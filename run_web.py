@@ -9,6 +9,9 @@ from app.alltalk_voice_catalog import (
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.lmstudio_model_catalog import (
+    LMStudioModelCatalog,
+)
 from app.companion import discover_companions
 from app.companion_chooser import (
     BootstrapModelInfo,
@@ -32,6 +35,14 @@ CREATOR_SYNTHESIS_MODEL_ENV = (
 
 CREATOR_VOICE_CATALOG_URL_ENV = (
     "COMPANION_CREATOR_VOICE_CATALOG_URL"
+)
+
+MODEL_CATALOG_URL_ENV = (
+    "COMPANION_LMSTUDIO_URL"
+)
+
+DEFAULT_MODEL_CATALOG_URL = (
+    "http://127.0.0.1:1234"
 )
 
 DEFAULT_CREATOR_SYNTHESIS_URL = (
@@ -84,6 +95,21 @@ def _create_creator_voice_catalog():
     )
 
     return AllTalkVoiceCatalog(
+        endpoint_url
+    )
+
+
+def _create_runtime_model_catalog():
+    """
+    Build read-only model discovery independently of active runtime config.
+    """
+
+    endpoint_url = os.environ.get(
+        MODEL_CATALOG_URL_ENV,
+        DEFAULT_MODEL_CATALOG_URL,
+    )
+
+    return LMStudioModelCatalog(
         endpoint_url
     )
 
@@ -234,9 +260,14 @@ def _create_runtime_server(
 
     memory.init_memory()
 
+    model_catalog = (
+        _create_runtime_model_catalog()
+    )
+
     return web_server.create_server(
         host=host,
         port=port,
+        model_catalog=model_catalog,
     )
 
 

@@ -19,6 +19,10 @@ from app.audio_devices import (
 from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
+from app.model_catalog import (
+    ModelCatalog,
+    ModelCatalogUnavailable,
+)
 from app.paths import PROJECT_ROOT
 from app.session import ACTIVE_SESSION
 from app.transcription import (
@@ -598,6 +602,38 @@ class CompanionRequestHandler(
             }
         )
 
+    def _serve_models(self):
+        catalog = getattr(
+            self.server,
+            "model_catalog",
+            None,
+        )
+
+        if catalog is None:
+            self._send_json_error(
+                "Model discovery is not configured",
+                status=503,
+            )
+            return
+
+        try:
+            models = catalog.list_models()
+        except ModelCatalogUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "models": [
+                    asdict(model)
+                    for model in models
+                ],
+            }
+        )
+
     def _serve_settings(self):
         self._send_json(
             {
@@ -975,6 +1011,10 @@ class CompanionRequestHandler(
             self._serve_companions()
             return
 
+        if path == "/api/models":
+            self._serve_models()
+            return
+
         if path == "/api/audio/devices":
             self._serve_audio_devices()
             return
@@ -1039,8 +1079,27 @@ def create_server(
     *,
     host="127.0.0.1",
     port=8765,
+    model_catalog=None,
 ):
-    return CompanionHTTPServer(
+    if (
+        model_catalog is not None
+        and not isinstance(
+            model_catalog,
+            ModelCatalog,
+        )
+    ):
+        raise TypeError(
+            "model_catalog must implement "
+            "ModelCatalog or be None"
+        )
+
+    server = CompanionHTTPServer(
         (host, port),
         CompanionRequestHandler,
     )
+
+    server.model_catalog = (
+        model_catalog
+    )
+
+    return server

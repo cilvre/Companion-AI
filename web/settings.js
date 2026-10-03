@@ -1,6 +1,36 @@
 "use strict";
 
 
+const modelForm = document.querySelector(
+  "#model-settings-form"
+);
+
+const creatorModel = document.querySelector(
+  "#creator-model"
+);
+
+const chatModel = document.querySelector(
+  "#chat-model"
+);
+
+const refreshModelsButton = document.querySelector(
+  "#refresh-models"
+);
+
+const modelSettingsStatus = document.querySelector(
+  "#model-settings-status"
+);
+
+const modelSettingsError = document.querySelector(
+  "#model-settings-error"
+);
+
+
+let discoveredModels = [];
+let savedCreatorModel = null;
+let savedChatModel = null;
+
+
 const microphoneForm = document.querySelector(
   "#microphone-settings-form"
 );
@@ -209,6 +239,297 @@ async function fetchJSON(
   }
 
   return payload;
+}
+
+
+function showModelSettingsError(message) {
+  modelSettingsError.textContent = message;
+  modelSettingsError.hidden = false;
+}
+
+
+function clearModelSettingsError() {
+  modelSettingsError.textContent = "";
+  modelSettingsError.hidden = true;
+}
+
+
+function setModelSettingsStatus(message) {
+  modelSettingsStatus.textContent = message;
+}
+
+
+function modelDiscoveryKey(model) {
+  return JSON.stringify([
+    model.provider_id,
+    model.endpoint_url,
+    model.model_key,
+  ]);
+}
+
+
+function modelOptionLabel(model) {
+  const details = [];
+
+  if (model.params_string) {
+    details.push(
+      model.params_string
+    );
+  }
+
+  if (model.architecture) {
+    details.push(
+      model.architecture
+    );
+  }
+
+  if (model.loaded) {
+    details.push(
+      "Loaded"
+    );
+  }
+
+  if (!details.length) {
+    return model.display_name;
+  }
+
+  return (
+    model.display_name
+    + " · "
+    + details.join(" · ")
+  );
+}
+
+
+function populateModelSelect(
+  select,
+  models,
+  savedSelection,
+) {
+  select.replaceChildren();
+
+  const placeholder = document.createElement(
+    "option"
+  );
+
+  placeholder.value = "";
+  placeholder.textContent = "Choose a model";
+
+  select.appendChild(
+    placeholder
+  );
+
+  models.forEach((model) => {
+    const option = document.createElement(
+      "option"
+    );
+
+    option.value = modelDiscoveryKey(
+      model
+    );
+
+    option.textContent = (
+      modelOptionLabel(
+        model
+      )
+    );
+
+    select.appendChild(
+      option
+    );
+  });
+
+  const savedDiscoveryKey = (
+    savedSelection
+    && savedSelection.provider_id
+    && savedSelection.model_key
+      ? modelDiscoveryKey(
+        savedSelection
+      )
+      : null
+  );
+
+  if (
+    savedDiscoveryKey
+    && !models.some(
+      (model) => (
+        modelDiscoveryKey(
+          model
+        )
+        === savedDiscoveryKey
+      )
+    )
+  ) {
+    const unavailable = document.createElement(
+      "option"
+    );
+
+    unavailable.value = (
+      savedDiscoveryKey
+    );
+
+    unavailable.textContent = (
+      `${savedSelection.model_key} `
+      + "· Previously selected "
+      + "(unavailable)"
+    );
+
+    select.appendChild(
+      unavailable
+    );
+  }
+
+  select.value = (
+    savedDiscoveryKey || ""
+  );
+}
+
+
+function renderModelSelections() {
+  populateModelSelect(
+    creatorModel,
+    discoveredModels,
+    savedCreatorModel
+  );
+
+  populateModelSelect(
+    chatModel,
+    discoveredModels,
+    savedChatModel
+  );
+}
+
+
+function sameModelSelectionIdentity(
+  model,
+  savedSelection,
+) {
+  return Boolean(
+    savedSelection
+    && savedSelection.provider_id
+    === model.provider_id
+    && savedSelection.endpoint_url
+    === model.endpoint_url
+    && savedSelection.model_key
+    === model.model_key
+  );
+}
+
+
+function modelSelectionFor(
+  discoveryKey,
+  savedSelection,
+) {
+  if (!discoveryKey) {
+    throw new Error(
+      "Choose a model."
+    );
+  }
+
+  const model = discoveredModels.find(
+    (candidate) => (
+      modelDiscoveryKey(
+        candidate
+      )
+      === discoveryKey
+    )
+  );
+
+  if (model) {
+    const sameSavedModel = (
+      sameModelSelectionIdentity(
+        model,
+        savedSelection
+      )
+    );
+
+    return {
+      provider_id: model.provider_id,
+      endpoint_url: model.endpoint_url,
+      model_key: model.model_key,
+      instance_identifier: (
+        model.loaded_instance_identifier
+        || (
+          sameSavedModel
+            ? (
+              savedSelection.instance_identifier
+              || null
+            )
+            : null
+        )
+      ),
+      load_config: (
+        model.loaded_load_config
+        || (
+          sameSavedModel
+            ? (
+              savedSelection.load_config
+              || null
+            )
+            : null
+        )
+      ),
+    };
+  }
+
+  if (
+    savedSelection
+    && savedSelection.provider_id
+    && savedSelection.model_key
+    && modelDiscoveryKey(
+      savedSelection
+    )
+    === discoveryKey
+  ) {
+    return savedSelection;
+  }
+
+  throw new Error(
+    "The selected model is no longer available."
+  );
+}
+
+
+async function loadModelSettings(
+  settings,
+) {
+  clearModelSettingsError();
+  setModelSettingsStatus("");
+
+  savedCreatorModel = (
+    settings.creator_model
+    || null
+  );
+
+  savedChatModel = (
+    settings.chat_model
+    || null
+  );
+
+  const payload = await fetchJSON(
+    "/api/models"
+  );
+
+  if (!Array.isArray(payload.models)) {
+    throw new Error(
+      "Invalid model list response."
+    );
+  }
+
+  discoveredModels = (
+    payload.models
+  );
+
+  renderModelSelections();
+
+  if (
+    savedCreatorModel === null
+    && savedChatModel === null
+  ) {
+    setModelSettingsStatus(
+      "No model selections have been saved yet."
+    );
+  }
 }
 
 
@@ -906,6 +1227,21 @@ async function loadSettings() {
     );
 
     try {
+      await loadModelSettings(
+        settings
+      );
+    } catch (error) {
+      discoveredModels = [];
+
+      renderModelSelections();
+
+      showModelSettingsError(
+        error.message
+        || "Models could not be discovered."
+      );
+    }
+
+    try {
       await loadStartupSettings(
         settings
       );
@@ -930,6 +1266,130 @@ async function loadSettings() {
     showSettingsError(error.message);
   }
 }
+
+
+refreshModelsButton.addEventListener(
+  "click",
+  async () => {
+    clearModelSettingsError();
+    setModelSettingsStatus("");
+
+    refreshModelsButton.disabled = true;
+    refreshModelsButton.textContent = (
+      "Refreshing…"
+    );
+
+    try {
+      const payload = await fetchJSON(
+        "/api/models"
+      );
+
+      if (!Array.isArray(payload.models)) {
+        throw new Error(
+          "Invalid model list response."
+        );
+      }
+
+      discoveredModels = (
+        payload.models
+      );
+
+      renderModelSelections();
+
+      setModelSettingsStatus(
+        "Model list refreshed."
+      );
+
+    } catch (error) {
+      showModelSettingsError(
+        error.message
+        || "Models could not be discovered."
+      );
+
+    } finally {
+      refreshModelsButton.disabled = false;
+      refreshModelsButton.textContent = (
+        "Refresh models"
+      );
+    }
+  }
+);
+
+
+modelForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearModelSettingsError();
+    setModelSettingsStatus("");
+
+    const saveButton = document.querySelector(
+      "#save-model-settings"
+    );
+
+    saveButton.disabled = true;
+
+    try {
+      const creatorSelection = (
+        modelSelectionFor(
+          creatorModel.value,
+          savedCreatorModel
+        )
+      );
+
+      const chatSelection = (
+        modelSelectionFor(
+          chatModel.value,
+          savedChatModel
+        )
+      );
+
+      const payload = await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            creator_model: (
+              creatorSelection
+            ),
+            chat_model: (
+              chatSelection
+            ),
+          }),
+        }
+      );
+
+      savedCreatorModel = (
+        payload.settings.creator_model
+        || null
+      );
+
+      savedChatModel = (
+        payload.settings.chat_model
+        || null
+      );
+
+      renderModelSelections();
+
+      setModelSettingsStatus(
+        "Saved."
+      );
+
+    } catch (error) {
+      showModelSettingsError(
+        error.message
+        || "Model settings could not be saved."
+      );
+
+    } finally {
+      saveButton.disabled = false;
+    }
+  }
+);
 
 
 detectMicrophonesButton.addEventListener(

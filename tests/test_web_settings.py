@@ -421,3 +421,88 @@ def test_model_settings_api_rejects_display_name_as_identity(
         store.state().chat_model
         is None
     )
+
+
+
+def test_model_catalog_endpoint_exposes_models(
+    settings_server,
+):
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    server, _store = settings_server
+
+    class FakeCatalog:
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://127.0.0.1:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    params_string="8B",
+                    architecture="llama",
+                    max_context_length=131072,
+                    loaded=True,
+                    loaded_instance_count=1,
+                    loaded_instance_identifier=(
+                        "runtime-a"
+                    ),
+                    loaded_load_config={
+                        "contextLength": 8192,
+                    },
+                ),
+            )
+
+    server.model_catalog = (
+        FakeCatalog()
+    )
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/models",
+    )
+
+    assert status == 200
+
+    assert (
+        payload["models"][0]["model_key"]
+        == "model-a"
+    )
+
+    assert (
+        payload["models"][0][
+            "loaded_instance_identifier"
+        ]
+        == "runtime-a"
+    )
+
+    assert (
+        payload["models"][0][
+            "loaded_load_config"
+        ]["contextLength"]
+        == 8192
+    )
+
+
+def test_model_catalog_endpoint_fails_closed_when_unconfigured(
+    settings_server,
+):
+    server, _store = settings_server
+
+    server.model_catalog = None
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/models",
+    )
+
+    assert status == 503
+    assert "error" in payload

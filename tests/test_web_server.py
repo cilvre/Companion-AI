@@ -710,3 +710,144 @@ def test_audio_device_discovery_failure_returns_503(
     assert status == 503
 
     assert "PipeWire" in payload["error"]
+
+
+
+def test_settings_page_exposes_model_controls(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(
+        server,
+        "GET",
+        "/settings",
+    )
+
+    assert status == 200
+
+    assert content_type.startswith(
+        "text/html"
+    )
+
+    html = content.decode(
+        "utf-8"
+    )
+
+    assert "Creator model" in html
+    assert "Chat model" in html
+    assert "Refresh models" in html
+    assert "Save model settings" in html
+
+
+def test_settings_javascript_uses_model_catalog_endpoint(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, _content_type, content = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+
+    assert status == 200
+
+    javascript = content.decode(
+        "utf-8"
+    )
+
+    assert "/api/models" in javascript
+    assert "creator_model" in javascript
+    assert "chat_model" in javascript
+    assert "loaded_load_config" in javascript
+
+
+
+def test_settings_javascript_preserves_saved_model_reload_metadata(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, _content_type, content = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+
+    assert status == 200
+
+    javascript = content.decode(
+        "utf-8"
+    )
+
+    assert (
+        "sameModelSelectionIdentity"
+        in javascript
+    )
+
+    assert (
+        "savedSelection.instance_identifier"
+        in javascript
+    )
+
+    assert (
+        "savedSelection.load_config"
+        in javascript
+    )
+
+
+def test_settings_page_does_not_claim_model_save_switches_runtime(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, _content_type, content = request(
+        server,
+        "GET",
+        "/settings",
+    )
+
+    assert status == 200
+
+    html = content.decode(
+        "utf-8"
+    )
+
+    assert (
+        "does not load, unload, or switch"
+        in html
+    )
+
+
+
+def test_settings_javascript_keys_models_by_full_provider_identity(
+    web_app,
+):
+    server, _, _, _ = web_app
+
+    status, _content_type, content = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+
+    assert status == 200
+
+    javascript = content.decode(
+        "utf-8"
+    )
+
+    assert (
+        "function modelDiscoveryKey"
+        in javascript
+    )
+
+    assert "model.provider_id" in javascript
+    assert "model.endpoint_url" in javascript
+    assert "model.model_key" in javascript
+
+    assert (
+        "option.value = modelDiscoveryKey"
+        in javascript
+    )

@@ -78,6 +78,13 @@ def test_runtime_activation_happens_before_runtime_imports(
     )
 
     expected_server = object()
+    model_catalog = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_runtime_model_catalog",
+        lambda: model_catalog,
+    )
 
     fake_web_server = SimpleNamespace(
         create_server=lambda **kwargs: (
@@ -160,6 +167,7 @@ def test_runtime_activation_happens_before_runtime_imports(
             {
                 "host": "127.0.0.1",
                 "port": 8765,
+                "model_catalog": model_catalog,
             },
         ),
     ]
@@ -504,3 +512,43 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
 
     assert runtime_calls == []
 
+
+
+
+def test_runtime_model_catalog_uses_default_endpoint(
+    monkeypatch,
+):
+    monkeypatch.delenv(
+        "COMPANION_LMSTUDIO_URL",
+        raising=False,
+    )
+
+    catalog = (
+        run_web
+        ._create_runtime_model_catalog()
+    )
+
+    assert catalog.endpoint_url == (
+        "http://127.0.0.1:1234"
+    )
+
+
+def test_runtime_model_catalog_accepts_environment_override(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "COMPANION_LMSTUDIO_URL",
+        (
+            "http://models.test:5678/"
+            "v1/chat/completions"
+        ),
+    )
+
+    catalog = (
+        run_web
+        ._create_runtime_model_catalog()
+    )
+
+    assert catalog.endpoint_url == (
+        "http://models.test:5678"
+    )
