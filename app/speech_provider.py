@@ -175,6 +175,27 @@ def resolve_runtime_speech_provider(
                 f"configuration is invalid: {exc}"
             ) from exc
 
+    if provider_id == "qwen":
+        from app.qwen_speech_provider import (
+            QwenSpeechProvider,
+        )
+
+        try:
+            return QwenSpeechProvider(
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                config=selection.config,
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise RuntimeSpeechProviderUnavailable(
+                "Qwen runtime speech provider "
+                f"configuration is invalid: {exc}"
+            ) from exc
+
     raise RuntimeSpeechProviderUnavailable(
         "Unsupported runtime speech provider: "
         f"{provider_id!r}"
