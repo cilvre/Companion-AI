@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 import json
 import os
@@ -5,6 +6,9 @@ from pathlib import Path
 import tempfile
 from threading import RLock
 
+from app.model_selection import (
+    ModelSelection,
+)
 from app.paths import application_settings_path
 
 
@@ -29,6 +33,8 @@ SETTING_FIELDS = frozenset(
         "output_device_id",
         "startup_companion_mode",
         "default_companion_id",
+        "creator_model",
+        "chat_model",
     }
 )
 
@@ -40,6 +46,8 @@ class ApplicationSettings:
     output_device_id: str | None = None
     startup_companion_mode: str = "choose"
     default_companion_id: str | None = None
+    creator_model: ModelSelection | None = None
+    chat_model: ModelSelection | None = None
 
 
 def _validate_optional_string(
@@ -150,6 +158,24 @@ def _settings_from_mapping(
         )
     )
 
+    creator_model = (
+        ModelSelection.from_value(
+            values.get(
+                "creator_model"
+            ),
+            field_name="creator_model",
+        )
+    )
+
+    chat_model = (
+        ModelSelection.from_value(
+            values.get(
+                "chat_model"
+            ),
+            field_name="chat_model",
+        )
+    )
+
     if (
         startup_mode == "default"
         and default_companion_id is None
@@ -178,6 +204,8 @@ def _settings_from_mapping(
         default_companion_id=(
             default_companion_id
         ),
+        creator_model=creator_model,
+        chat_model=chat_model,
     )
 
 
@@ -209,7 +237,9 @@ class ApplicationSettingsStore:
 
     def state(self) -> ApplicationSettings:
         with self._lock:
-            return self._settings
+            return deepcopy(
+                self._settings
+            )
 
     def _load(self) -> ApplicationSettings:
         if not self._path.exists():
@@ -238,7 +268,10 @@ class ApplicationSettingsStore:
     def reload(self) -> ApplicationSettings:
         with self._lock:
             self._settings = self._load()
-            return self._settings
+
+            return deepcopy(
+                self._settings
+            )
 
     def update(
         self,
@@ -271,7 +304,9 @@ class ApplicationSettingsStore:
             self._write(candidate)
             self._settings = candidate
 
-            return self._settings
+            return deepcopy(
+                self._settings
+            )
 
     def _write(
         self,

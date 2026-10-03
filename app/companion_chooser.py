@@ -38,6 +38,9 @@ from app.creator.flow import (
     DEFAULT_CREATION_STAGES,
     QUESTIONNAIRE_STAGE_IDS,
 )
+from app.creator.resource_lifecycle import (
+    CreatorResourceLifecycle,
+)
 from app.creator.section_revision import (
     SectionInputSnapshot,
     confirm_section_revision,
@@ -285,6 +288,7 @@ class CompanionCreatorWebState:
         self,
         synthesis_backend=None,
         draft_store=None,
+        resource_lifecycle=None,
     ):
         if (
             synthesis_backend is not None
@@ -317,11 +321,27 @@ class CompanionCreatorWebState:
                 "CreatorDraftStore or None"
             )
 
+        if (
+            resource_lifecycle is not None
+            and not isinstance(
+                resource_lifecycle,
+                CreatorResourceLifecycle,
+            )
+        ):
+            raise TypeError(
+                "resource_lifecycle must implement "
+                "CreatorResourceLifecycle or be None"
+            )
+
         self._lock = RLock()
         self._synthesis_backend = (
             synthesis_backend
         )
         self._draft_store = draft_store
+        self._resource_lifecycle = (
+            resource_lifecycle
+        )
+
         self._draft_id = None
         self._draft_created_at = None
         self._draft_last_saved_at = None
@@ -332,6 +352,185 @@ class CompanionCreatorWebState:
         self._session_token = None
         self._consecutive_synthesis_failures = 0
         self._review = None
+
+        self._reset_resource_release_state_locked()
+
+
+    def _reset_resource_release_state_locked(
+        self,
+    ):
+        if self._resource_lifecycle is None:
+            self._resource_release_state = (
+                "external"
+            )
+        else:
+            self._resource_release_state = (
+                "pending"
+            )
+
+        self._resource_release_error = None
+
+    def _serialize_resource_status_locked(
+        self,
+    ):
+        return {
+            "management": (
+                "external"
+                if self._resource_lifecycle
+                is None
+                else "managed"
+            ),
+            "release_state": (
+                self._resource_release_state
+            ),
+            "release_error": (
+                self._resource_release_error
+            ),
+        }
+
+    def ensure_creator_resources(
+        self,
+    ):
+        """
+        Prepare explicitly managed creator-only resources.
+
+        External backends are deliberately untouched.
+        """
+
+        with self._lock:
+            lifecycle = (
+                self._resource_lifecycle
+            )
+
+        if lifecycle is None:
+            return False
+
+        try:
+            lifecycle.ensure_creator_resources()
+        except Exception as exc:
+            raise (
+                CompanionCreatorSynthesisUnavailable(
+                    "Companion creator resources "
+                    "could not be prepared"
+                )
+            ) from exc
+
+        with self._lock:
+            self._resource_release_state = (
+                "pending"
+            )
+            self._resource_release_error = None
+
+        return True
+
+    def release_creator_resources(
+        self,
+    ):
+        """
+        Complete the creator-resource handoff once.
+
+        The injected managed lifecycle decides whether an actual release is
+        necessary. External backends are never touched. A deliberate retain
+        is recorded separately from an actual release.
+
+        Failure does not undo the accepted persona or move the creator back
+        out of Voice Setup.
+        """
+
+        with self._lock:
+            lifecycle = (
+                self._resource_lifecycle
+            )
+
+            if lifecycle is None:
+                self._resource_release_state = (
+                    "external"
+                )
+                self._resource_release_error = None
+                return False
+
+            if self._resource_release_state in {
+                "deciding",
+                "releasing",
+                "released",
+                "retained",
+                "failed",
+            }:
+                return (
+                    self._resource_release_state
+                    in {
+                        "released",
+                        "retained",
+                    }
+                )
+
+            self._resource_release_state = (
+                "deciding"
+            )
+            self._resource_release_error = None
+
+        try:
+            should_release = (
+                lifecycle
+                .should_release_creator_resources()
+            )
+
+            if not isinstance(
+                should_release,
+                bool,
+            ):
+                raise TypeError(
+                    "creator resource release policy "
+                    "must return boolean"
+                )
+
+        except Exception:
+            with self._lock:
+                self._resource_release_state = (
+                    "failed"
+                )
+                self._resource_release_error = (
+                    "Creator model resource handoff "
+                    "could not be determined."
+                )
+
+            return False
+
+        if not should_release:
+            with self._lock:
+                self._resource_release_state = (
+                    "retained"
+                )
+                self._resource_release_error = None
+
+            return True
+
+        with self._lock:
+            self._resource_release_state = (
+                "releasing"
+            )
+
+        try:
+            lifecycle.release_creator_resources()
+        except Exception:
+            with self._lock:
+                self._resource_release_state = (
+                    "failed"
+                )
+                self._resource_release_error = (
+                    "Creator model resources "
+                    "could not be released."
+                )
+
+            return False
+
+        with self._lock:
+            self._resource_release_state = (
+                "released"
+            )
+            self._resource_release_error = None
+
+        return True
 
     def _next_draft_timestamp_locked(
         self,
@@ -624,6 +823,8 @@ class CompanionCreatorWebState:
             self._consecutive_synthesis_failures = 0
             self._review = None
 
+            self._reset_resource_release_state_locked()
+
             self._draft_id = draft_id
             self._draft_created_at = (
                 created_at
@@ -752,6 +953,8 @@ class CompanionCreatorWebState:
 
             self._review = review
 
+            self._reset_resource_release_state_locked()
+
             self._draft_id = draft.draft_id
             self._draft_created_at = (
                 draft.created_at
@@ -761,7 +964,18 @@ class CompanionCreatorWebState:
             )
             self._draft_save_error = None
 
-            return session
+            should_release_resources = (
+                session.current_stage.id
+                in {
+                    "voice_setup",
+                    "creation",
+                }
+            )
+
+        if should_release_resources:
+            self.release_creator_resources()
+
+        return session
 
     def started(
         self,
@@ -1414,6 +1628,10 @@ class CompanionCreatorWebState:
                 "review": (
                     self._serialize_review_locked()
                 ),
+                "resources": (
+                    self
+                    ._serialize_resource_status_locked()
+                ),
                 "synthesis": {
                     generation.output.value: {
                         "status": (
@@ -1509,9 +1727,9 @@ class CompanionCreatorWebState:
         """
         Accept the reviewed persona and enter Voice Setup.
 
-        The reviewed synthesis remains authoritative. This transition
-        performs no voice selection, voice materialization, companion
-        persistence, model work, or runtime activation.
+        The reviewed synthesis remains authoritative. After the transition
+        has been durably saved, explicitly managed creator-only resources
+        may be released. External backends are never touched.
         """
 
         with self._lock:
@@ -1544,20 +1762,33 @@ class CompanionCreatorWebState:
 
             self._autosave_locked()
 
-            return (
+            snapshot = (
                 self._session
                 .snapshot()
             )
+
+            can_release_resources = (
+                self._draft_store is None
+                or self._draft_save_error
+                is None
+            )
+
+        if can_release_resources:
+            self.release_creator_resources()
+
+        return snapshot
 
     def update_review_voice_selection(
         self,
         voice_selection,
     ):
         """
-        Select a concrete voice for the current creation review.
+        Select a concrete voice during Voice Setup.
 
         Persistence is immediate through the normal creator autosave path.
-        Voice materialization remains outside this state transition.
+        If the Review -> Voice Setup checkpoint previously failed to save,
+        a successful save here also permits the pending creator-resource
+        release. Voice materialization remains outside this transition.
         """
 
         if not isinstance(
@@ -1594,7 +1825,18 @@ class CompanionCreatorWebState:
 
             self._autosave_locked()
 
-            return self._review
+            review = self._review
+
+            can_release_resources = (
+                self._draft_store is None
+                or self._draft_save_error
+                is None
+            )
+
+        if can_release_resources:
+            self.release_creator_resources()
+
+        return review
 
     def mark_creation_succeeded(
         self,
@@ -1696,6 +1938,7 @@ class CompanionChooserState:
         model_info=None,
         draft_store=None,
         voice_catalog=None,
+        creator_resource_lifecycle=None,
     ):
         if (
             model_info is not None
@@ -1761,6 +2004,9 @@ class CompanionChooserState:
             CompanionCreatorWebState(
                 synthesis_backend,
                 draft_store=draft_store,
+                resource_lifecycle=(
+                    creator_resource_lifecycle
+                ),
             )
         )
 
@@ -2325,6 +2571,10 @@ class CompanionChooserState:
                     "been selected"
                 )
 
+        # Managed creator resources are explicit. External backends
+        # remain untouched because the lifecycle dependency is absent.
+        self._creator_state.ensure_creator_resources()
+
         # Do not hold the chooser selection lock across a network-backed
         # readiness check.
         status = self.refresh_model_readiness()
@@ -2377,21 +2627,52 @@ class CompanionChooserState:
                     "been selected"
                 )
 
-        # As with fresh creation, do not hold the chooser lock
-        # across the network-backed model readiness check.
-        status = self.refresh_model_readiness()
-
-        if not status["ready"]:
-            with self._lock:
-                readiness = (
-                    self._model_readiness
-                )
-
-            raise CompanionCreatorSynthesisUnavailable(
-                status["message"]
-                or "Companion AI model is not ready",
-                readiness=readiness,
+            draft_store = (
+                self._draft_store
             )
+
+        if draft_store is None:
+            raise CompanionCreatorPersistenceError(
+                "Creator draft storage is not configured"
+            )
+
+        draft = draft_store.load(
+            draft_id
+        )
+
+        stage_id = (
+            draft
+            .session
+            .current_stage_id
+        )
+
+        requires_synthesis = (
+            stage_id
+            not in {
+                "voice_setup",
+                "creation",
+            }
+        )
+
+        if requires_synthesis:
+            # Pre-review drafts may still need creator synthesis. Managed
+            # resources must therefore be reacquired before readiness.
+            self._creator_state.ensure_creator_resources()
+
+            # Do not hold the chooser lock across network-backed readiness.
+            status = self.refresh_model_readiness()
+
+            if not status["ready"]:
+                with self._lock:
+                    readiness = (
+                        self._model_readiness
+                    )
+
+                raise CompanionCreatorSynthesisUnavailable(
+                    status["message"]
+                    or "Companion AI model is not ready",
+                    readiness=readiness,
+                )
 
         with self._lock:
             if self._selected is not None:
@@ -4007,6 +4288,7 @@ def create_companion_chooser_server(
     model_info=None,
     draft_store=None,
     voice_catalog=None,
+    creator_resource_lifecycle=None,
     host="127.0.0.1",
     port=0,
 ):
@@ -4019,6 +4301,9 @@ def create_companion_chooser_server(
         model_info=model_info,
         draft_store=draft_store,
         voice_catalog=voice_catalog,
+        creator_resource_lifecycle=(
+            creator_resource_lifecycle
+        ),
     )
 
     server = ThreadingHTTPServer(

@@ -113,6 +113,48 @@ class FakeCreatorSynthesisBackend:
         )
 
 
+class FakeCreatorResourceLifecycle:
+    def __init__(
+        self,
+        *,
+        ensure_error=None,
+        release_error=None,
+        release_required=True,
+    ):
+        self.ensure_error = ensure_error
+        self.release_error = release_error
+        self.release_required = (
+            release_required
+        )
+
+        self.ensure_calls = 0
+        self.release_policy_calls = 0
+        self.release_calls = 0
+
+    def ensure_creator_resources(
+        self,
+    ):
+        self.ensure_calls += 1
+
+        if self.ensure_error is not None:
+            raise self.ensure_error
+
+    def should_release_creator_resources(
+        self,
+    ):
+        self.release_policy_calls += 1
+
+        return self.release_required
+
+    def release_creator_resources(
+        self,
+    ):
+        self.release_calls += 1
+
+        if self.release_error is not None:
+            raise self.release_error
+
+
 def make_profile(
     tmp_path,
     companion_id,
@@ -6208,3 +6250,537 @@ def test_creator_layout_places_generation_beside_questions_then_below(
         '      "status"'
         in stylesheet
     )
+
+
+
+def test_creator_resources_are_external_by_default(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    resources = (
+        creator_state
+        .serialized_state()[
+            "resources"
+        ]
+    )
+
+    assert resources == {
+        "management": "external",
+        "release_state": "external",
+        "release_error": None,
+    }
+
+
+def test_managed_creator_resources_release_at_voice_setup(
+    tmp_path,
+):
+    lifecycle = (
+        FakeCreatorResourceLifecycle()
+    )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_resource_lifecycle=(
+                lifecycle
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        assert lifecycle.release_calls == 0
+
+        creator_state.accept_review()
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "voice_setup"
+        )
+
+        assert lifecycle.release_calls == 1
+
+        resources = (
+            creator_state
+            .serialized_state()[
+                "resources"
+            ]
+        )
+
+        assert resources == {
+            "management": "managed",
+            "release_state": "released",
+            "release_error": None,
+        }
+
+        creator_state.update_review_voice_selection(
+            ExistingVoiceSelection(
+                provider_id="speech-provider",
+                voice_id="warm-voice",
+                display_name="Warm Voice",
+            )
+        )
+
+        assert lifecycle.release_calls == 1
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_creator_resource_release_failure_is_non_destructive(
+    tmp_path,
+):
+    lifecycle = (
+        FakeCreatorResourceLifecycle(
+            release_error=RuntimeError(
+                "simulated release failure"
+            )
+        )
+    )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_resource_lifecycle=(
+                lifecycle
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        creator_state.accept_review()
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "voice_setup"
+        )
+
+        assert lifecycle.release_calls == 1
+
+        resources = (
+            creator_state
+            .serialized_state()[
+                "resources"
+            ]
+        )
+
+        assert resources == {
+            "management": "managed",
+            "release_state": "failed",
+            "release_error": (
+                "Creator model resources "
+                "could not be released."
+            ),
+        }
+
+        assert (
+            creator_state.review()
+            is not None
+        )
+
+        creator_state.update_review_voice_selection(
+            ExistingVoiceSelection(
+                provider_id="speech-provider",
+                voice_id="warm-voice",
+                display_name="Warm Voice",
+            )
+        )
+
+        assert lifecycle.release_calls == 1
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_start_creator_ensures_managed_resources(
+    tmp_path,
+):
+    backend = (
+        FakeCreatorSynthesisBackend()
+    )
+
+    lifecycle = (
+        FakeCreatorResourceLifecycle()
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=backend,
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=(
+                chooser.CreatorDraftStore(
+                    tmp_path
+                    / "creator-drafts"
+                )
+            ),
+            creator_resource_lifecycle=(
+                lifecycle
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    try:
+        server.chooser_state.start_creator()
+
+        assert lifecycle.ensure_calls == 1
+        assert lifecycle.release_calls == 0
+        assert backend.readiness_calls == 1
+
+    finally:
+        server.server_close()
+
+
+def test_voice_setup_resume_releases_managed_resources(
+    tmp_path,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    first_server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    first_server.creator_draft_store = store
+    first_server.chooser_state.refresh_model_readiness()
+
+    first_thread = Thread(
+        target=first_server.serve_forever,
+        daemon=True,
+    )
+
+    first_thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                first_server
+            )
+        )
+
+        creator_state.accept_review()
+
+        draft_id = creator_state.draft_id()
+
+    finally:
+        first_server.shutdown()
+        first_server.server_close()
+        first_thread.join(timeout=2)
+
+    lifecycle = (
+        FakeCreatorResourceLifecycle()
+    )
+
+    second_server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_resource_lifecycle=(
+                lifecycle
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    try:
+        session = (
+            second_server
+            .chooser_state
+            .resume_creator(
+                draft_id
+            )
+        )
+
+        assert (
+            session.current_stage.id
+            == "voice_setup"
+        )
+
+        assert lifecycle.ensure_calls == 0
+        assert lifecycle.release_policy_calls == 1
+        assert lifecycle.release_calls == 1
+
+        resources = (
+            second_server
+            .chooser_state
+            .creator_state()
+            .serialized_state()[
+                "resources"
+            ]
+        )
+
+        assert (
+            resources[
+                "release_state"
+            ]
+            == "released"
+        )
+
+    finally:
+        second_server.server_close()
+
+
+def test_creator_javascript_surfaces_resource_release_failure(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "creator.resources" in javascript
+    assert "resources.release_error" in javascript
+
+    assert (
+        "Creator model resources could not "
+        in javascript
+    )
+
+    assert (
+        "be released."
+        in javascript
+    )
+
+
+
+def test_managed_creator_resources_can_be_retained_for_voice_setup(
+    tmp_path,
+):
+    lifecycle = (
+        FakeCreatorResourceLifecycle(
+            release_required=False
+        )
+    )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_resource_lifecycle=(
+                lifecycle
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        creator_state.accept_review()
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "voice_setup"
+        )
+
+        assert (
+            lifecycle.release_policy_calls
+            == 1
+        )
+
+        assert lifecycle.release_calls == 0
+
+        resources = (
+            creator_state
+            .serialized_state()[
+                "resources"
+            ]
+        )
+
+        assert resources == {
+            "management": "managed",
+            "release_state": "retained",
+            "release_error": None,
+        }
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

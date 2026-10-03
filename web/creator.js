@@ -2424,6 +2424,38 @@ function renderVoiceSetup(
     guidance
   );
 
+  const resources = (
+    creator.resources
+    || {}
+  );
+
+  if (
+    resources.release_state
+    === "failed"
+  ) {
+    const resourceWarning = (
+      document.createElement(
+        "p"
+      )
+    );
+
+    resourceWarning.className = (
+      "creator-review-saved"
+    );
+
+    resourceWarning.textContent = (
+      resources.release_error
+      || (
+        "Creator model resources could not "
+        + "be released."
+      )
+    );
+
+    introduction.appendChild(
+      resourceWarning
+    );
+  }
+
   questionsRoot.appendChild(
     introduction
   );

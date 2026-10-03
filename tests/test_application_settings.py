@@ -240,9 +240,306 @@ def test_persisted_shape_is_plain_json(
     )
 
     assert payload == {
+        "chat_model": None,
+        "creator_model": None,
         "default_companion_id": None,
         "microphone_device_id": None,
         "microphone_mode": "manual",
         "output_device_id": "speaker-1",
         "startup_companion_mode": "choose",
     }
+
+
+
+def test_model_selections_default_to_none(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.state()
+
+    assert state.creator_model is None
+    assert state.chat_model is None
+
+
+def test_creator_and_chat_models_can_be_the_same(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    model = {
+        "provider_id": "lmstudio",
+        "endpoint_url": (
+            "http://127.0.0.1:1234"
+        ),
+        "model_key": (
+            "hermes-3-llama-3.1-8b"
+        ),
+        "instance_identifier": (
+            "hermes-3-llama-3.1-8b"
+        ),
+        "load_config": {
+            "gpu": {
+                "ratio": 0.625,
+            },
+            "contextLength": 8192,
+            "flashAttention": True,
+        },
+    }
+
+    state = store.update(
+        creator_model=model,
+        chat_model=model,
+    )
+
+    assert (
+        state.creator_model
+        == state.chat_model
+    )
+
+    assert (
+        state.chat_model.model_key
+        == "hermes-3-llama-3.1-8b"
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.creator_model
+        == reloaded.chat_model
+    )
+
+    assert (
+        reloaded.chat_model.load_config[
+            "contextLength"
+        ]
+        == 8192
+    )
+
+
+def test_creator_and_chat_models_can_differ(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.update(
+        creator_model={
+            "provider_id": "lmstudio",
+            "model_key": (
+                "hermes-3-llama-3.1-8b"
+            ),
+        },
+        chat_model={
+            "provider_id": "lmstudio",
+            "model_key": (
+                "qwen/qwen3-8b"
+            ),
+        },
+    )
+
+    assert (
+        state.creator_model.model_key
+        == "hermes-3-llama-3.1-8b"
+    )
+
+    assert (
+        state.chat_model.model_key
+        == "qwen/qwen3-8b"
+    )
+
+
+def test_partial_setting_update_preserves_model_selections(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    store.update(
+        creator_model={
+            "provider_id": "lmstudio",
+            "model_key": "model-a",
+        },
+        chat_model={
+            "provider_id": "lmstudio",
+            "model_key": "model-b",
+        },
+    )
+
+    state = store.update(
+        microphone_mode="push_to_talk"
+    )
+
+    assert (
+        state.creator_model.model_key
+        == "model-a"
+    )
+
+    assert (
+        state.chat_model.model_key
+        == "model-b"
+    )
+
+
+def test_invalid_model_setting_does_not_mutate_state(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported chat_model field",
+    ):
+        store.update(
+            chat_model={
+                "provider_id": "lmstudio",
+                "model_key": "model-a",
+                "display_name": (
+                    "Display names are discovered"
+                ),
+            }
+        )
+
+    assert store.state().chat_model is None
+
+
+
+def test_model_load_config_cannot_mutate_store_through_state_snapshot(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    store.update(
+        chat_model={
+            "provider_id": "lmstudio",
+            "model_key": "model-a",
+            "load_config": {
+                "gpu": {
+                    "ratio": 0.625,
+                },
+                "contextLength": 8192,
+            },
+        }
+    )
+
+    snapshot = store.state()
+
+    snapshot.chat_model.load_config[
+        "gpu"
+    ]["ratio"] = 0.1
+
+    snapshot.chat_model.load_config[
+        "contextLength"
+    ] = 4096
+
+    authoritative = store.state()
+
+    assert (
+        authoritative.chat_model.load_config[
+            "gpu"
+        ]["ratio"]
+        == 0.625
+    )
+
+    assert (
+        authoritative.chat_model.load_config[
+            "contextLength"
+        ]
+        == 8192
+    )
+
+
+def test_model_load_config_cannot_mutate_store_through_update_result(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    result = store.update(
+        creator_model={
+            "provider_id": "lmstudio",
+            "model_key": "model-a",
+            "load_config": {
+                "flashAttention": True,
+            },
+        }
+    )
+
+    result.creator_model.load_config[
+        "flashAttention"
+    ] = False
+
+    assert (
+        store
+        .state()
+        .creator_model
+        .load_config[
+            "flashAttention"
+        ]
+        is True
+    )
+
+
+
+def test_model_selection_input_cannot_mutate_store(
+    tmp_path,
+):
+    from app.model_selection import (
+        ModelSelection,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    supplied = ModelSelection(
+        provider_id="lmstudio",
+        model_key="model-a",
+        load_config={
+            "gpu": {
+                "ratio": 0.625,
+            },
+            "contextLength": 8192,
+        },
+    )
+
+    store.update(
+        chat_model=supplied
+    )
+
+    supplied.load_config[
+        "gpu"
+    ]["ratio"] = 0.1
+
+    supplied.load_config[
+        "contextLength"
+    ] = 4096
+
+    authoritative = store.state()
+
+    assert (
+        authoritative.chat_model.load_config[
+            "gpu"
+        ]["ratio"]
+        == 0.625
+    )
+
+    assert (
+        authoritative.chat_model.load_config[
+            "contextLength"
+        ]
+        == 8192
+    )

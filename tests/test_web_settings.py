@@ -133,6 +133,8 @@ def test_get_settings_returns_safe_defaults(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
+        "creator_model": None,
+        "chat_model": None,
     }
 
 
@@ -270,6 +272,8 @@ def test_state_includes_application_settings(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
+        "creator_model": None,
+        "chat_model": None,
     }
 
 
@@ -326,3 +330,94 @@ def test_unavailable_default_companion_is_rejected(
     )
 
     assert state.default_companion_id is None
+
+
+
+def test_model_selections_can_be_saved_through_settings_api(
+    settings_server,
+):
+    server, store = settings_server
+
+    model = {
+        "provider_id": "lmstudio",
+        "endpoint_url": (
+            "http://127.0.0.1:1234"
+        ),
+        "model_key": (
+            "hermes-3-llama-3.1-8b"
+        ),
+        "instance_identifier": (
+            "hermes-3-llama-3.1-8b"
+        ),
+        "load_config": {
+            "gpu": {
+                "ratio": 0.625,
+            },
+            "contextLength": 8192,
+            "flashAttention": True,
+        },
+    }
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "creator_model": model,
+            "chat_model": model,
+        },
+    )
+
+    assert status == 200
+
+    assert (
+        payload[
+            "settings"
+        ]["creator_model"]
+        == model
+    )
+
+    assert (
+        payload[
+            "settings"
+        ]["chat_model"]
+        == model
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.creator_model
+        == reloaded.chat_model
+    )
+
+
+def test_model_settings_api_rejects_display_name_as_identity(
+    settings_server,
+):
+    server, store = settings_server
+
+    status, payload = request_json(
+        server,
+        "POST",
+        "/api/settings",
+        {
+            "chat_model": {
+                "provider_id": "lmstudio",
+                "model_key": "model-a",
+                "display_name": (
+                    "Friendly label"
+                ),
+            },
+        },
+    )
+
+    assert status == 400
+    assert "error" in payload
+
+    assert (
+        store.state().chat_model
+        is None
+    )
