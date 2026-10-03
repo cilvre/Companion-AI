@@ -5,6 +5,9 @@ from urllib.parse import urlsplit
 
 import requests
 
+from app.builtin_speech_provider_catalog import (
+    BuiltinSpeechProviderCatalog,
+)
 from app.alltalk_voice_catalog import (
     AllTalkVoiceCatalog,
 )
@@ -366,6 +369,17 @@ def _create_runtime_model_catalog():
     )
 
 
+def _create_runtime_speech_provider_catalog():
+    """
+    Build read-only discovery for speech-provider implementations.
+
+    Provider discovery is application-level and does not depend on whichever
+    companion becomes active.
+    """
+
+    return BuiltinSpeechProviderCatalog()
+
+
 def _create_creator_model_info(
     backend,
 ):
@@ -523,10 +537,17 @@ def _create_runtime_server(
         _create_runtime_model_catalog()
     )
 
+    speech_provider_catalog = (
+        _create_runtime_speech_provider_catalog()
+    )
+
     return web_server.create_server(
         host=host,
         port=port,
         model_catalog=model_catalog,
+        speech_provider_catalog=(
+            speech_provider_catalog
+        ),
     )
 
 

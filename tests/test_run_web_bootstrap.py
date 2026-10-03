@@ -81,11 +81,18 @@ def test_runtime_activation_happens_before_runtime_imports(
 
     expected_server = object()
     model_catalog = object()
+    speech_provider_catalog = object()
 
     monkeypatch.setattr(
         run_web,
         "_create_runtime_model_catalog",
         lambda: model_catalog,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_runtime_speech_provider_catalog",
+        lambda: speech_provider_catalog,
     )
 
     fake_web_server = SimpleNamespace(
@@ -170,6 +177,9 @@ def test_runtime_activation_happens_before_runtime_imports(
                 "host": "127.0.0.1",
                 "port": 8765,
                 "model_catalog": model_catalog,
+                "speech_provider_catalog": (
+                    speech_provider_catalog
+                ),
             },
         ),
     ]
@@ -587,6 +597,45 @@ def test_runtime_model_catalog_accepts_environment_override(
         "http://models.test:5678"
     )
 
+
+
+def test_runtime_speech_provider_catalog_exposes_builtin_alltalk():
+    catalog = (
+        run_web
+        ._create_runtime_speech_provider_catalog()
+    )
+
+    providers = (
+        catalog.list_providers()
+    )
+
+    assert [
+        provider.provider_id
+        for provider in providers
+    ] == [
+        "alltalk"
+    ]
+
+    provider = providers[0]
+
+    assert (
+        provider
+        .default_selection
+        .endpoint_url
+        == (
+            "http://127.0.0.1:7851/"
+            "api/tts-generate"
+        )
+    )
+
+    assert (
+        provider
+        .default_selection
+        .config[
+            "host_output_dir"
+        ]
+        == "~/alltalk/outputs"
+    )
 
 
 def _saved_model(

@@ -23,6 +23,11 @@ from app.model_catalog import (
     ModelCatalog,
     ModelCatalogUnavailable,
 )
+
+from app.speech_provider_catalog import (
+    SpeechProviderCatalog,
+    SpeechProviderCatalogUnavailable,
+)
 from app.paths import PROJECT_ROOT
 from app.session import ACTIVE_SESSION
 from app.transcription import (
@@ -831,6 +836,45 @@ class CompanionRequestHandler(
             # independently in its background thread.
             RUNTIME_STATE.end_turn()
 
+    def _serve_speech_providers(
+        self,
+    ):
+        catalog = (
+            self.server
+            .speech_provider_catalog
+        )
+
+        if catalog is None:
+            self._send_json_error(
+                "Speech provider catalog "
+                "is unavailable",
+                status=503,
+            )
+            return
+
+        try:
+            providers = tuple(
+                catalog.list_providers()
+            )
+        except (
+            SpeechProviderCatalogUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "providers": [
+                    asdict(provider)
+                    for provider
+                    in providers
+                ],
+            }
+        )
+
     def _handle_settings(self):
         try:
             payload = self._read_json()
@@ -1015,6 +1059,10 @@ class CompanionRequestHandler(
             self._serve_models()
             return
 
+        if path == "/api/speech/providers":
+            self._serve_speech_providers()
+            return
+
         if path == "/api/audio/devices":
             self._serve_audio_devices()
             return
@@ -1080,6 +1128,7 @@ def create_server(
     host="127.0.0.1",
     port=8765,
     model_catalog=None,
+    speech_provider_catalog=None,
 ):
     if (
         model_catalog is not None
@@ -1093,6 +1142,19 @@ def create_server(
             "ModelCatalog or be None"
         )
 
+    if (
+        speech_provider_catalog is not None
+        and not isinstance(
+            speech_provider_catalog,
+            SpeechProviderCatalog,
+        )
+    ):
+        raise TypeError(
+            "speech_provider_catalog must "
+            "implement SpeechProviderCatalog "
+            "or be None"
+        )
+
     server = CompanionHTTPServer(
         (host, port),
         CompanionRequestHandler,
@@ -1100,6 +1162,10 @@ def create_server(
 
     server.model_catalog = (
         model_catalog
+    )
+
+    server.speech_provider_catalog = (
+        speech_provider_catalog
     )
 
     return server

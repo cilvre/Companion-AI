@@ -593,3 +593,104 @@ def test_speech_provider_api_rejects_generic_model_identity(
         store.state().speech_provider
         is None
     )
+
+
+def test_speech_provider_catalog_endpoint_exposes_providers(
+    settings_server,
+):
+    from app.speech_provider_catalog import (
+        AvailableSpeechProvider,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    server, _store = settings_server
+
+    class FakeCatalog:
+        def list_providers(
+            self,
+        ):
+            return (
+                AvailableSpeechProvider(
+                    provider_id="alltalk",
+                    display_name="AllTalk",
+                    description=(
+                        "Local speech server."
+                    ),
+                    endpoint_required=True,
+                    default_selection=(
+                        SpeechProviderSelection(
+                            provider_id="alltalk",
+                            endpoint_url=(
+                                "http://speech.test/"
+                                "api/tts-generate"
+                            ),
+                            config={
+                                "host_output_dir": (
+                                    "/srv/alltalk/"
+                                    "outputs"
+                                ),
+                                "language": "en",
+                                "timeout_seconds": 90,
+                            },
+                        )
+                    ),
+                ),
+            )
+
+    server.speech_provider_catalog = (
+        FakeCatalog()
+    )
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/speech/providers",
+    )
+
+    assert status == 200
+
+    assert payload == {
+        "providers": [
+            {
+                "provider_id": "alltalk",
+                "display_name": "AllTalk",
+                "description": (
+                    "Local speech server."
+                ),
+                "endpoint_required": True,
+                "default_selection": {
+                    "provider_id": "alltalk",
+                    "endpoint_url": (
+                        "http://speech.test/"
+                        "api/tts-generate"
+                    ),
+                    "config": {
+                        "host_output_dir": (
+                            "/srv/alltalk/outputs"
+                        ),
+                        "language": "en",
+                        "timeout_seconds": 90,
+                    },
+                },
+            },
+        ],
+    }
+
+
+def test_speech_provider_catalog_endpoint_fails_closed_when_unconfigured(
+    settings_server,
+):
+    server, _store = settings_server
+
+    server.speech_provider_catalog = None
+
+    status, payload = request_json(
+        server,
+        "GET",
+        "/api/speech/providers",
+    )
+
+    assert status == 503
+    assert "error" in payload
