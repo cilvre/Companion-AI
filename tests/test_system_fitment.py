@@ -417,3 +417,654 @@ def test_local_alltalk_does_not_receive_guessed_profile():
     )
 
     assert value.fitment_results == ()
+
+
+def test_local_unloaded_model_uses_provider_estimate_as_additional_headroom():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    calls = []
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            calls.append(
+                selection
+            )
+
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "provider/model-a"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+    )
+
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                deployment="local",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        creator_model=selected,
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=5,
+            ),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert value.status == "fitment_available"
+
+    assert len(
+        value.fitment_results
+    ) == 1
+
+    result = value.fitment_results[0]
+
+    assert (
+        result.classification
+        == FITS_NOW
+    )
+
+    assert (
+        result.required_memory_bytes
+        == 2 * GIB
+    )
+
+    assert (
+        result.safety_margin_bytes
+        == 0
+    )
+
+    assert calls == [
+        selected,
+    ]
+
+    assert any(
+        "not currently loaded"
+        in note
+        for note
+        in value.notes
+    )
+
+    assert any(
+        "informational"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_exact_equal_creator_and_chat_model_is_estimated_once():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    calls = []
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            calls.append(
+                selection
+            )
+
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id="model-a",
+                estimated_accelerator_memory_bytes=(
+                    GIB
+                ),
+                estimated_total_memory_bytes=(
+                    2 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=selected,
+                chat_model=selected,
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert len(
+        calls
+    ) == 1
+
+    assert len(
+        value.fitment_results
+    ) == 1
+
+    assert (
+        value
+        .fitment_results[0]
+        .workload_id
+        == "model:creator-chat:model-a"
+    )
+
+    assert any(
+        note.startswith(
+            "Creator and Chat: model-a"
+        )
+        for note
+        in value.notes
+    )
+
+
+def test_exact_saved_loaded_identity_is_resident_and_not_double_charged():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            _selection,
+        ):
+            raise AssertionError(
+                "resident workload must not "
+                "be estimated as new demand"
+            )
+
+    config = {
+        "gpu": {
+            "ratio": 0.625,
+        },
+        "contextLength": 8192,
+        "flashAttention": True,
+    }
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+        instance_identifier="runtime-a",
+        load_config=config,
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=selected,
+                chat_model=selected,
+            ),
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=1,
+            ),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=True,
+                    loaded_instance_count=1,
+                    loaded_instance_identifier=(
+                        "runtime-a"
+                    ),
+                    loaded_load_config=config,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert value.status == "fitment_available"
+
+    assert value.fitment_results == ()
+
+    assert any(
+        "already resident"
+        in note
+        for note
+        in value.notes
+    )
+
+    assert any(
+        "not charged"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_loaded_model_without_exact_saved_identity_is_not_double_charged():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            _selection,
+        ):
+            raise AssertionError(
+                "uncertain loaded workload must "
+                "not be estimated as additional "
+                "free-memory demand"
+            )
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=selected,
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=True,
+                    loaded_instance_count=1,
+                    loaded_instance_identifier=(
+                        "runtime-a"
+                    ),
+                    loaded_load_config={
+                        "contextLength": 8192,
+                    },
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert value.fitment_results == ()
+
+    assert any(
+        "does not exactly prove"
+        in note
+        for note
+        in value.notes
+    )
+
+    assert any(
+        "no additional-headroom"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_multiple_loaded_instances_remain_identity_uncertain():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            _selection,
+        ):
+            raise AssertionError(
+                "ambiguous loaded instances must "
+                "not be estimated as new demand"
+            )
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+        instance_identifier="runtime-a",
+        load_config={
+            "contextLength": 8192,
+        },
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=selected,
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=True,
+                    loaded_instance_count=2,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert value.fitment_results == ()
+
+    assert any(
+        "multiple loaded provider instances"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_provider_estimation_failure_is_reported_without_metadata_guess():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            _selection,
+        ):
+            raise RuntimeError(
+                "provider dry-run unavailable"
+            )
+
+    selected = ModelSelection(
+        provider_id="lmstudio",
+        endpoint_url=(
+            "http://models.test:1234"
+        ),
+        model_key="model-a",
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=selected,
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    size_bytes=(
+                        99 * GIB
+                    ),
+                    params_string="999B",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert value.status == "fitment_available"
+
+    assert value.fitment_results == ()
+
+    assert any(
+        "provider dry-run unavailable"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_remote_model_provider_does_not_consult_discovery_or_estimator():
+    class Estimator:
+        def estimate(
+            self,
+            _selection,
+        ):
+            raise AssertionError(
+                "remote model workload must "
+                "not be estimated locally"
+            )
+
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                deployment="remote",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        creator_model=(
+            model_selection(
+                "creator-model"
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            discovered_models=(
+                object(),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "model_provider",
+    )
+
+    assert (
+        value.status
+        == "remote_not_evaluated"
+    )
+
+
+def test_local_model_server_without_selected_workloads_needs_no_estimator():
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id=(
+                            "lmstudio"
+                        ),
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+            ),
+            hardware(),
+            providers(),
+        ),
+        "model_provider",
+    )
+
+    assert value.status == "fitment_available"
+
+    assert value.fitment_results == ()
+
+    assert (
+        "no Creator or Chat"
+        in value.message
+    )

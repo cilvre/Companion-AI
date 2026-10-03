@@ -7779,13 +7779,29 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
             ]
         }
 
+        model = values[
+            "model_provider"
+        ]
+
         assert (
-            values[
-                "model_provider"
-            ][
+            model[
                 "status"
             ]
-            == "local_profile_unavailable"
+            == "fitment_available"
+        )
+
+        assert (
+            model[
+                "fitment_results"
+            ]
+            == []
+        )
+
+        assert (
+            "no Creator or Chat"
+            in model[
+                "message"
+            ]
         )
 
         speech = values[
@@ -7878,6 +7894,453 @@ def test_system_setup_contains_performance_suggestions_panel(
         assert (
             'id="refresh-recommendations"'
             in html
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_system_setup_recommendations_estimate_unloaded_local_model(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.compute_resources import (
+        ComputeResourceSnapshot,
+    )
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+    from app.resource_fitment import (
+        LocalHardwareSnapshot,
+    )
+
+    gib = 1024 * 1024 * 1024
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "deployment": "local",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+        },
+        creator_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+            "model_key": "model-a",
+        },
+    )
+
+    catalog_calls = []
+    resolver_calls = []
+    estimate_calls = []
+
+    class FakeCatalog:
+        def list_models(
+            self,
+        ):
+            return (
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            )
+
+    def catalog_factory():
+        catalog_calls.append(
+            True
+        )
+
+        return FakeCatalog()
+
+    class FakeEstimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            estimate_calls.append(
+                selection.model_key
+            )
+
+            return ModelWorkloadEstimate(
+                provider_id="lmstudio",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+                model_key="model-a",
+                provider_resource_id=(
+                    "provider/model-a"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * gib
+                ),
+                estimated_total_memory_bytes=(
+                    3 * gib
+                ),
+                source="fake-provider",
+            )
+
+    def resolver(
+        provider_id,
+    ):
+        resolver_calls.append(
+            provider_id
+        )
+
+        return FakeEstimator()
+
+    def hardware_snapshot():
+        return LocalHardwareSnapshot(
+            accelerators=(
+                ComputeResourceSnapshot(
+                    resource_id=(
+                        "nvidia:GPU-test"
+                    ),
+                    display_name="Example GPU",
+                    total_vram_bytes=(
+                        8 * gib
+                    ),
+                    used_vram_bytes=(
+                        3 * gib
+                    ),
+                    free_vram_bytes=(
+                        5 * gib
+                    ),
+                ),
+            ),
+        )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            model_catalog_factory=(
+                catalog_factory
+            ),
+            model_workload_estimator_resolver=(
+                resolver
+            ),
+            hardware_snapshot_factory=(
+                hardware_snapshot
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/system/recommendations",
+        )
+
+        model = next(
+            item
+            for item
+            in payload[
+                "recommendations"
+            ]
+            if (
+                item[
+                    "component_id"
+                ]
+                == "model_provider"
+            )
+        )
+
+        assert (
+            model["status"]
+            == "fitment_available"
+        )
+
+        assert (
+            model[
+                "fitment_results"
+            ][0][
+                "classification"
+            ]
+            == "fits_now"
+        )
+
+        assert (
+            model[
+                "fitment_results"
+            ][0][
+                "required_memory_bytes"
+            ]
+            == 2 * gib
+        )
+
+        assert (
+            model[
+                "fitment_results"
+            ][0][
+                "safety_margin_bytes"
+            ]
+            == 0
+        )
+
+        assert catalog_calls == [
+            True,
+        ]
+
+        assert resolver_calls == [
+            "lmstudio",
+        ]
+
+        assert estimate_calls == [
+            "model-a",
+        ]
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_remote_model_recommendations_do_not_invoke_local_estimator_dependencies(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.resource_fitment import (
+        LocalHardwareSnapshot,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "deployment": "remote",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+        },
+        creator_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+            "model_key": "model-a",
+        },
+    )
+
+    def forbidden_catalog():
+        raise AssertionError(
+            "remote recommendation must not "
+            "query local model discovery"
+        )
+
+    def forbidden_resolver(
+        _provider_id,
+    ):
+        raise AssertionError(
+            "remote recommendation must not "
+            "resolve a local estimator"
+        )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            model_catalog_factory=(
+                forbidden_catalog
+            ),
+            model_workload_estimator_resolver=(
+                forbidden_resolver
+            ),
+            hardware_snapshot_factory=(
+                lambda: LocalHardwareSnapshot()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/system/recommendations",
+        )
+
+        model = next(
+            item
+            for item
+            in payload[
+                "recommendations"
+            ]
+            if (
+                item[
+                    "component_id"
+                ]
+                == "model_provider"
+            )
+        )
+
+        assert (
+            model["status"]
+            == "remote_not_evaluated"
+        )
+
+        assert (
+            model[
+                "fitment_results"
+            ]
+            == []
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_model_recommendation_dependency_failure_degrades_to_profile_unavailable(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.model_catalog import (
+        ModelCatalogUnavailable,
+    )
+    from app.resource_fitment import (
+        LocalHardwareSnapshot,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "deployment": "local",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+        },
+        creator_model={
+            "provider_id": "lmstudio",
+            "endpoint_url": (
+                "http://models.test:1234"
+            ),
+            "model_key": "model-a",
+        },
+    )
+
+    class FailedCatalog:
+        def list_models(
+            self,
+        ):
+            raise ModelCatalogUnavailable(
+                "provider discovery offline"
+            )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            model_catalog_factory=(
+                lambda: FailedCatalog()
+            ),
+            model_workload_estimator_resolver=(
+                lambda _provider_id: (
+                    object()
+                )
+            ),
+            hardware_snapshot_factory=(
+                lambda: LocalHardwareSnapshot()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/system/recommendations",
+        )
+
+        model = next(
+            item
+            for item
+            in payload[
+                "recommendations"
+            ]
+            if (
+                item[
+                    "component_id"
+                ]
+                == "model_provider"
+            )
+        )
+
+        assert (
+            model["status"]
+            == "local_profile_unavailable"
+        )
+
+        assert (
+            "will not guess"
+            in model["message"]
         )
 
     finally:

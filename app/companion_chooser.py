@@ -3930,8 +3930,9 @@ class CompanionChooserRequestHandler(
         """
         Return advisory fitment for the current System Setup selections.
 
-        Recommendations are based only on explicitly declared deployment,
-        provider-published workload profiles, and local host telemetry.
+        Recommendations use only explicit deployment topology, provider-owned
+        discovery/estimation, and local host telemetry. Model discovery state
+        is never treated as lifecycle ownership.
         """
 
         factory = getattr(
@@ -3956,6 +3957,12 @@ class CompanionChooserRequestHandler(
                     "returned an invalid snapshot"
                 )
 
+            settings = (
+                self.server
+                .application_settings
+                .state()
+            )
+
             catalog = getattr(
                 self.server,
                 "speech_provider_catalog",
@@ -3970,13 +3977,97 @@ class CompanionChooserRequestHandler(
                 else ()
             )
 
+            discovered_models = None
+            model_workload_estimator = None
+
+            model_provider = getattr(
+                settings,
+                "model_provider",
+                None,
+            )
+
+            has_model_workload = (
+                getattr(
+                    settings,
+                    "creator_model",
+                    None,
+                )
+                is not None
+                or getattr(
+                    settings,
+                    "chat_model",
+                    None,
+                )
+                is not None
+            )
+
+            if (
+                model_provider is not None
+                and model_provider.deployment
+                == "local"
+                and has_model_workload
+            ):
+                model_catalog_factory = getattr(
+                    self.server,
+                    "model_catalog_factory",
+                    None,
+                )
+
+                estimator_resolver = getattr(
+                    self.server,
+                    (
+                        "model_workload_"
+                        "estimator_resolver"
+                    ),
+                    None,
+                )
+
+                if (
+                    model_catalog_factory
+                    is not None
+                    and estimator_resolver
+                    is not None
+                ):
+                    try:
+                        model_catalog = (
+                            model_catalog_factory()
+                        )
+
+                        discovered_models = tuple(
+                            model_catalog
+                            .list_models()
+                        )
+
+                        model_workload_estimator = (
+                            estimator_resolver(
+                                model_provider
+                                .provider_id
+                            )
+                        )
+
+                    except (
+                        ModelCatalogUnavailable,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ):
+                        # Model fitment is optional advisory guidance.
+                        # Discovery/resolver failure must not make the rest
+                        # of System Setup recommendations unavailable.
+                        discovered_models = None
+                        model_workload_estimator = None
+
             recommendations = (
                 build_system_fitment_recommendations(
-                    self.server
-                    .application_settings
-                    .state(),
+                    settings,
                     hardware,
                     providers,
+                    discovered_models=(
+                        discovered_models
+                    ),
+                    model_workload_estimator=(
+                        model_workload_estimator
+                    ),
                 )
             )
 
@@ -4004,7 +4095,6 @@ class CompanionChooserRequestHandler(
                 ],
             }
         )
-
 
     def _serve_preflight_hardware(
         self,
@@ -4829,6 +4919,7 @@ def create_companion_chooser_server(
     port=0,
     application_settings=None,
     model_catalog_factory=None,
+    model_workload_estimator_resolver=None,
     speech_provider_catalog=None,
     hardware_snapshot_factory=None,
 ):
@@ -4861,6 +4952,22 @@ def create_companion_chooser_server(
 
     server.model_catalog_factory = (
         model_catalog_factory
+    )
+
+    if (
+        model_workload_estimator_resolver
+        is not None
+        and not callable(
+            model_workload_estimator_resolver
+        )
+    ):
+        raise TypeError(
+            "model_workload_estimator_resolver "
+            "must be callable or None"
+        )
+
+    server.model_workload_estimator_resolver = (
+        model_workload_estimator_resolver
     )
 
     server.speech_provider_catalog = (

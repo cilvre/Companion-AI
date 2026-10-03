@@ -29,6 +29,9 @@ from app.lmstudio_creator_lifecycle import (
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
 )
+from app.lmstudio_model_workload_estimator import (
+    LMStudioModelWorkloadEstimator,
+)
 from app.model_catalog import (
     ModelCatalogUnavailable,
 )
@@ -416,6 +419,43 @@ def _create_runtime_model_catalog():
     )
 
 
+def _resolve_model_workload_estimator(
+    provider_id,
+):
+    """
+    Resolve provider-owned read-only model resource estimation.
+
+    The returned estimator may inspect provider metadata and dry-run resource
+    estimates, but it has no lifecycle authority.
+    """
+
+    if (
+        not isinstance(
+            provider_id,
+            str,
+        )
+        or not provider_id.strip()
+    ):
+        raise ValueError(
+            "Model Provider identifier is required"
+        )
+
+    provider_id = (
+        provider_id.strip()
+    )
+
+    if provider_id == "lmstudio":
+        return (
+            LMStudioModelWorkloadEstimator()
+        )
+
+    raise ValueError(
+        "Unsupported Model Provider "
+        "workload estimator: "
+        f"{provider_id}"
+    )
+
+
 def _create_local_hardware_snapshot():
     """
     Best-effort telemetry for the Companion AI host.
@@ -534,6 +574,9 @@ def _choose_companion(
         companions,
         model_catalog_factory=(
             _create_runtime_model_catalog
+        ),
+        model_workload_estimator_resolver=(
+            _resolve_model_workload_estimator
         ),
         speech_provider_catalog=(
             _create_runtime_speech_provider_catalog()

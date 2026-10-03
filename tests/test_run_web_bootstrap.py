@@ -1405,3 +1405,39 @@ def test_local_hardware_snapshot_tolerates_missing_telemetry(
 
     assert snapshot.system_memory is None
     assert snapshot.accelerators == ()
+
+
+def test_model_workload_estimator_resolver_returns_lmstudio_adapter():
+    import run_web
+
+    from app.lmstudio_model_workload_estimator import (
+        LMStudioModelWorkloadEstimator,
+    )
+
+    estimator = (
+        run_web
+        ._resolve_model_workload_estimator(
+            "lmstudio"
+        )
+    )
+
+    assert isinstance(
+        estimator,
+        LMStudioModelWorkloadEstimator,
+    )
+
+
+def test_model_workload_estimator_resolver_rejects_unknown_provider():
+    import pytest
+    import run_web
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported Model Provider",
+    ):
+        (
+            run_web
+            ._resolve_model_workload_estimator(
+                "other-provider"
+            )
+        )
