@@ -124,7 +124,7 @@ def test_builtin_catalog_exposes_alltalk_defaults():
         catalog.list_providers()
     )
 
-    assert len(providers) == 1
+    assert len(providers) == 2
 
     provider = providers[0]
 
@@ -154,3 +154,80 @@ def test_builtin_catalog_exposes_alltalk_defaults():
             "timeout_seconds": 180,
         }
     )
+
+
+def test_builtin_catalog_exposes_qwen_runtime_defaults():
+    providers = (
+        BuiltinSpeechProviderCatalog()
+        .list_providers()
+    )
+
+    qwen = next(
+        provider
+        for provider in providers
+        if provider.provider_id == "qwen"
+    )
+
+    assert qwen.display_name == "Qwen3-TTS"
+
+    assert qwen.endpoint_required is True
+
+    assert (
+        qwen.default_selection.provider_id
+        == "qwen"
+    )
+
+    assert (
+        qwen.default_selection.endpoint_url
+        == (
+            "http://127.0.0.1:9000/"
+            "api/synthesize"
+        )
+    )
+
+    assert (
+        qwen.default_selection.config
+        == {
+            "runtime": {
+                "model": (
+                    "Qwen/"
+                    "Qwen3-TTS-12Hz-"
+                    "0.6B-Base"
+                ),
+                "attention": "sdpa",
+            },
+        }
+    )
+
+
+def test_builtin_catalog_keeps_qwen_service_externally_managed():
+    qwen = next(
+        provider
+        for provider
+        in (
+            BuiltinSpeechProviderCatalog()
+            .list_providers()
+        )
+        if provider.provider_id == "qwen"
+    )
+
+    config = (
+        qwen.default_selection.config
+    )
+
+    assert set(config) == {
+        "runtime",
+    }
+
+    assert set(
+        config["runtime"]
+    ) == {
+        "model",
+        "attention",
+    }
+
+    assert "model_path" not in config
+    assert "voice_root" not in config
+    assert "python" not in config
+    assert "command" not in config
+    assert "process" not in config

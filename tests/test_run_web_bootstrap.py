@@ -580,7 +580,7 @@ def test_runtime_model_catalog_accepts_environment_override(
 
 
 
-def test_runtime_speech_provider_catalog_exposes_builtin_alltalk():
+def test_runtime_speech_provider_catalog_exposes_builtin_providers():
     catalog = (
         run_web
         ._create_runtime_speech_provider_catalog()
@@ -594,7 +594,8 @@ def test_runtime_speech_provider_catalog_exposes_builtin_alltalk():
         provider.provider_id
         for provider in providers
     ] == [
-        "alltalk"
+        "alltalk",
+        "qwen",
     ]
 
     provider = providers[0]

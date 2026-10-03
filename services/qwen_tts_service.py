@@ -1,9 +1,10 @@
 """
-External CUDA-enabled Qwen runtime speech service.
+External Qwen runtime speech service.
 
 This process is intentionally separate from the main Companion AI runtime.
-It owns qwen_tts, PyTorch/CUDA, the resident runtime model, canonical Qwen
-voice assets, full-ICL prompt reconstruction, and WAV encoding.
+It owns qwen_tts, its PyTorch compute backend, the resident runtime model,
+canonical Qwen voice assets, full-ICL prompt reconstruction, and WAV
+encoding.
 
 Ordinary synthesis does not perform VoiceDesign or provisioning.
 """
@@ -26,6 +27,22 @@ DEFAULT_MODEL_ID = (
 )
 
 DEFAULT_ATTENTION = "sdpa"
+
+DEFAULT_DEVICE = "auto"
+
+DEFAULT_DTYPE = "auto"
+
+SUPPORTED_DTYPES = frozenset(
+    {
+        "auto",
+        "bfloat16",
+        "bf16",
+        "float16",
+        "fp16",
+        "float32",
+        "fp32",
+    }
+)
 
 VOICE_ID_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
@@ -616,16 +633,134 @@ def parse_runtime_request(
     }
 
 
+def resolve_model_device(
+    device,
+    *,
+    cuda_available,
+):
+    """
+    Resolve a service deployment device without making CUDA mandatory.
+
+    "auto" prefers CUDA when the installed PyTorch runtime exposes it and
+    otherwise falls back to CPU. Explicit non-CUDA device strings are passed
+    through so other PyTorch backends can be qualified independently.
+    """
+
+    if not isinstance(
+        cuda_available,
+        bool,
+    ):
+        raise TypeError(
+            "cuda_available must be a boolean"
+        )
+
+    if not isinstance(
+        device,
+        str,
+    ):
+        raise TypeError(
+            "device must be a string"
+        )
+
+    device = device.strip()
+
+    if not device:
+        raise ValueError(
+            "device is required"
+        )
+
+    if device == "auto":
+        return (
+            "cuda:0"
+            if cuda_available
+            else "cpu"
+        )
+
+    if (
+        device == "cuda"
+        or device.startswith(
+            "cuda:"
+        )
+    ):
+        if not cuda_available:
+            raise RuntimeError(
+                "CUDA device was requested but "
+                "the installed PyTorch runtime "
+                "does not expose CUDA"
+            )
+
+    return device
+
+
+def resolve_model_dtype(
+    dtype,
+    *,
+    device,
+):
+    """
+    Resolve model precision for the selected deployment device.
+
+    CUDA defaults to bfloat16. CPU defaults to float32 for broad compatibility.
+    Explicit dtype choices remain available for deployments that have been
+    qualified separately.
+    """
+
+    if not isinstance(
+        dtype,
+        str,
+    ):
+        raise TypeError(
+            "dtype must be a string"
+        )
+
+    dtype = dtype.strip().lower()
+
+    if dtype not in SUPPORTED_DTYPES:
+        raise ValueError(
+            "dtype must be one of: "
+            + ", ".join(
+                sorted(
+                    SUPPORTED_DTYPES
+                )
+            )
+        )
+
+    if dtype == "auto":
+        if (
+            device == "cuda"
+            or device.startswith(
+                "cuda:"
+            )
+        ):
+            return "bfloat16"
+
+        return "float32"
+
+    aliases = {
+        "bf16": "bfloat16",
+        "fp16": "float16",
+        "fp32": "float32",
+    }
+
+    return aliases.get(
+        dtype,
+        dtype,
+    )
+
+
 def load_qwen_runtime_model(
     model_path,
     *,
     attention=DEFAULT_ATTENTION,
+    device=DEFAULT_DEVICE,
+    dtype=DEFAULT_DTYPE,
 ):
     """
-    Load the CUDA resident Qwen Base model.
+    Load the resident Qwen Base model on the configured PyTorch device.
 
     Imports deliberately occur here so importing this service module for unit
-    tests does not require qwen_tts or CUDA in the main Companion AI venv.
+    tests does not require qwen_tts or a GPU-enabled PyTorch installation in
+    the main Companion AI venv.
     """
 
     import torch
@@ -633,15 +768,33 @@ def load_qwen_runtime_model(
         Qwen3TTSModel,
     )
 
-    if not torch.cuda.is_available():
-        raise RuntimeError(
-            "CUDA is required for the Qwen "
-            "runtime speech service"
+    resolved_device = (
+        resolve_model_device(
+            device,
+            cuda_available=(
+                torch.cuda.is_available()
+            ),
         )
+    )
+
+    resolved_dtype = (
+        resolve_model_dtype(
+            dtype,
+            device=resolved_device,
+        )
+    )
+
+    torch_dtypes = {
+        "bfloat16": torch.bfloat16,
+        "float16": torch.float16,
+        "float32": torch.float32,
+    }
 
     kwargs = {
-        "device_map": "cuda:0",
-        "dtype": torch.bfloat16,
+        "device_map": resolved_device,
+        "dtype": torch_dtypes[
+            resolved_dtype
+        ],
     }
 
     if attention is not None:
@@ -1036,8 +1189,8 @@ def create_app(
 def _parser():
     parser = ArgumentParser(
         description=(
-            "Run the external CUDA-enabled "
-            "Qwen runtime speech service."
+            "Run the external Qwen runtime "
+            "speech service."
         )
     )
 
@@ -1067,6 +1220,29 @@ def _parser():
         help=(
             "Root containing canonical Qwen "
             "voice asset directories."
+        ),
+    )
+
+    parser.add_argument(
+        "--device",
+        default=DEFAULT_DEVICE,
+        help=(
+            "PyTorch model device. 'auto' "
+            "prefers CUDA when available and "
+            "otherwise uses CPU."
+        ),
+    )
+
+    parser.add_argument(
+        "--dtype",
+        default=DEFAULT_DTYPE,
+        choices=sorted(
+            SUPPORTED_DTYPES
+        ),
+        help=(
+            "Model dtype. 'auto' uses "
+            "bfloat16 on CUDA and float32 "
+            "otherwise."
         ),
     )
 
@@ -1132,6 +1308,18 @@ def main():
     )
 
     print(
+        "Device:",
+        args.device,
+        flush=True,
+    )
+
+    print(
+        "Dtype:",
+        args.dtype,
+        flush=True,
+    )
+
+    print(
         "Attention:",
         args.attention,
         flush=True,
@@ -1142,6 +1330,8 @@ def main():
         attention=(
             args.attention
         ),
+        device=args.device,
+        dtype=args.dtype,
     )
 
     service = QwenRuntimeService(

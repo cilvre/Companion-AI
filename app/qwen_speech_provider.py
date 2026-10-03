@@ -162,8 +162,8 @@ class QwenSpeechProvider:
     """
     Runtime HTTP adapter for an external Qwen speech service.
 
-    Companion AI intentionally does not import qwen_tts or CUDA PyTorch here.
-    The Qwen service owns the GPU-enabled model process.
+    Companion AI intentionally does not import qwen_tts or model-runtime PyTorch here.
+    The Qwen service owns the hardware-specific model process.
 
     The companion supplies canonical voice identity through
     SpeechSynthesisRequest. Application settings supply the service endpoint

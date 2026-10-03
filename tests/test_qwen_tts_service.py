@@ -12,6 +12,8 @@ from services.qwen_tts_service import (
     QwenVoiceAssetStore,
     create_app,
     parse_runtime_request,
+    resolve_model_device,
+    resolve_model_dtype,
 )
 
 
@@ -731,4 +733,91 @@ def test_fastapi_app_owns_expected_routes(
     assert (
         "/api/synthesize"
         in routes
+    )
+
+
+def test_auto_model_device_prefers_cuda_when_available():
+    assert (
+        resolve_model_device(
+            "auto",
+            cuda_available=True,
+        )
+        == "cuda:0"
+    )
+
+
+def test_auto_model_device_falls_back_to_cpu():
+    assert (
+        resolve_model_device(
+            "auto",
+            cuda_available=False,
+        )
+        == "cpu"
+    )
+
+
+def test_explicit_cpu_device_does_not_require_cuda():
+    assert (
+        resolve_model_device(
+            "cpu",
+            cuda_available=False,
+        )
+        == "cpu"
+    )
+
+
+def test_explicit_cuda_device_requires_available_cuda():
+    with pytest.raises(
+        RuntimeError,
+        match="CUDA device was requested",
+    ):
+        resolve_model_device(
+            "cuda:0",
+            cuda_available=False,
+        )
+
+
+def test_auto_dtype_uses_bfloat16_for_cuda():
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cuda:0",
+        )
+        == "bfloat16"
+    )
+
+
+def test_auto_dtype_uses_float32_for_cpu():
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cpu",
+        )
+        == "float32"
+    )
+
+
+def test_dtype_aliases_are_normalized():
+    assert (
+        resolve_model_dtype(
+            "bf16",
+            device="cpu",
+        )
+        == "bfloat16"
+    )
+
+    assert (
+        resolve_model_dtype(
+            "fp16",
+            device="cpu",
+        )
+        == "float16"
+    )
+
+    assert (
+        resolve_model_dtype(
+            "fp32",
+            device="cpu",
+        )
+        == "float32"
     )
