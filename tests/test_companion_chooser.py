@@ -7661,3 +7661,228 @@ def test_chooser_preflight_hardware_api_fails_closed_without_factory(
         thread.join(
             timeout=2
         )
+
+
+def test_system_setup_recommendations_use_declared_topology_and_hardware(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.builtin_speech_provider_catalog import (
+        BuiltinSpeechProviderCatalog,
+    )
+    from app.compute_resources import (
+        ComputeResourceSnapshot,
+        SystemMemorySnapshot,
+    )
+    from app.resource_fitment import (
+        LocalHardwareSnapshot,
+    )
+
+    gib = (
+        1024
+        * 1024
+        * 1024
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    store.update(
+        model_provider={
+            "provider_id": "lmstudio",
+            "deployment": "local",
+            "endpoint_url": (
+                "http://127.0.0.1:1234"
+            ),
+        },
+        speech_provider={
+            "provider_id": "qwen",
+            "deployment": "local",
+            "endpoint_url": (
+                "http://127.0.0.1:9000/"
+                "api/synthesize"
+            ),
+        },
+    )
+
+    def hardware_snapshot():
+        return LocalHardwareSnapshot(
+            system_memory=(
+                SystemMemorySnapshot(
+                    total_ram_bytes=(
+                        32 * gib
+                    ),
+                    available_ram_bytes=(
+                        24 * gib
+                    ),
+                )
+            ),
+            accelerators=(
+                ComputeResourceSnapshot(
+                    resource_id=(
+                        "nvidia:GPU-test"
+                    ),
+                    display_name=(
+                        "Example GPU"
+                    ),
+                    total_vram_bytes=(
+                        8 * gib
+                    ),
+                    used_vram_bytes=(
+                        4 * gib
+                    ),
+                    free_vram_bytes=(
+                        4 * gib
+                    ),
+                ),
+            ),
+        )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            speech_provider_catalog=(
+                BuiltinSpeechProviderCatalog()
+            ),
+            hardware_snapshot_factory=(
+                hardware_snapshot
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/system/recommendations",
+        )
+
+        values = {
+            item["component_id"]: item
+            for item
+            in payload[
+                "recommendations"
+            ]
+        }
+
+        assert (
+            values[
+                "model_provider"
+            ][
+                "status"
+            ]
+            == "local_profile_unavailable"
+        )
+
+        speech = values[
+            "speech_provider"
+        ]
+
+        assert (
+            speech["status"]
+            == "fitment_available"
+        )
+
+        assert (
+            speech[
+                "fitment_results"
+            ][0][
+                "classification"
+            ]
+            == (
+                "capacity_fit_headroom_low"
+            )
+        )
+
+        assert (
+            speech[
+                "fitment_results"
+            ][0][
+                "available_memory_bytes"
+            ]
+            == 4 * gib
+        )
+
+        assert any(
+            "CPU"
+            in note
+            for note
+            in speech["notes"]
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_system_setup_contains_performance_suggestions_panel(
+    tmp_path,
+):
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        with urlopen(
+            server_url(
+                server,
+                "/settings",
+            ),
+            timeout=2,
+        ) as response:
+            html = (
+                response
+                .read()
+                .decode("utf-8")
+            )
+
+        assert (
+            "Performance suggestions"
+            in html
+        )
+
+        assert (
+            'id="performance-recommendations"'
+            in html
+        )
+
+        assert (
+            'id="refresh-recommendations"'
+            in html
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )

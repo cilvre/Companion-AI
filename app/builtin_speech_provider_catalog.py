@@ -4,6 +4,15 @@ from app.speech_provider_catalog import (
 from app.speech_provider_selection import (
     SpeechProviderSelection,
 )
+from app.resource_fitment import (
+    ACCELERATOR_MEMORY,
+    WorkloadFitmentMode,
+    WorkloadFitmentRequirement,
+)
+
+
+_GIB = 1024 * 1024 * 1024
+_MIB = 1024 * 1024
 
 
 class BuiltinSpeechProviderCatalog:
@@ -69,6 +78,53 @@ class BuiltinSpeechProviderCatalog:
                             },
                         },
                     )
+                ),
+                runtime_fitment=(
+                    WorkloadFitmentRequirement(
+                        workload_id=(
+                            "speech:qwen:"
+                            "Qwen3-TTS-12Hz-"
+                            "0.6B-Base"
+                        ),
+                        modes=(
+                            WorkloadFitmentMode(
+                                mode_id=(
+                                    "nvidia_gpu"
+                                ),
+                                resource_kind=(
+                                    ACCELERATOR_MEMORY
+                                ),
+                                required_memory_bytes=(
+                                    4
+                                    * _GIB
+                                ),
+                                safety_margin_bytes=(
+                                    512
+                                    * _MIB
+                                ),
+                                supported_backends=(
+                                    "nvidia",
+                                ),
+                            ),
+                        ),
+                    )
+                ),
+                advisory_notes=(
+                    (
+                        "Qwen CPU execution is "
+                        "available through the "
+                        "external service, but "
+                        "CPU RAM and performance "
+                        "have not yet been "
+                        "characterized for "
+                        "fitment."
+                    ),
+                    (
+                        "The NVIDIA estimate is "
+                        "a conservative advisory "
+                        "runtime profile, not a "
+                        "memory reservation."
+                    ),
                 ),
             ),
         )

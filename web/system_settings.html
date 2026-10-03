@@ -449,6 +449,62 @@
         hidden
       ></div>
     </section>
+
+    <section
+      id="performance-recommendations-card"
+      class="settings-card"
+    >
+      <div class="settings-card-heading">
+        <div>
+          <h2>Performance suggestions</h2>
+          <p>
+            Advisory guidance based on the locations you
+            declared, provider-characterized workloads, and
+            the hardware currently reported by this machine.
+          </p>
+        </div>
+
+        <span
+          class="settings-section-icon"
+          aria-hidden="true"
+        >
+          ◎
+        </span>
+      </div>
+
+      <div
+        id="performance-recommendations"
+        aria-live="polite"
+      >
+        <p class="settings-help">
+          Recommendations have not been checked yet.
+        </p>
+      </div>
+
+      <div class="settings-actions">
+        <button
+          id="refresh-recommendations"
+          class="secondary-button"
+          type="button"
+        >
+          Refresh suggestions
+        </button>
+
+        <span
+          id="recommendations-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <div
+        id="recommendations-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+    </section>
   </main>
 
   <script src="/settings.js"></script>

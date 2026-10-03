@@ -105,6 +105,23 @@ const hardwareError = document.querySelector(
 );
 
 
+const performanceRecommendations = document.querySelector(
+  "#performance-recommendations"
+);
+
+const refreshRecommendationsButton = document.querySelector(
+  "#refresh-recommendations"
+);
+
+const recommendationsStatus = document.querySelector(
+  "#recommendations-status"
+);
+
+const recommendationsError = document.querySelector(
+  "#recommendations-error"
+);
+
+
 let discoveredModels = [];
 let savedCreatorModel = null;
 let savedChatModel = null;
@@ -134,6 +151,17 @@ async function fetchJSON(
     throw new Error(
       payload.error
       || `Request failed (${response.status})`
+    );
+  }
+
+  if (
+    url === "/api/settings"
+    && options.method === "POST"
+  ) {
+    queueMicrotask(
+      () => {
+        refreshPerformanceRecommendationsSoft();
+      }
     );
   }
 
@@ -306,6 +334,264 @@ async function refreshHardware() {
   renderHardwareSnapshot(
     payload.hardware
   );
+}
+
+
+function fitmentClassificationLabel(
+  classification
+) {
+  const labels = {
+    fits_now: (
+      "Fits current headroom"
+    ),
+    capacity_fit_headroom_low: (
+      "Capacity fits, current headroom is tight"
+    ),
+    insufficient_capacity: (
+      "Detected capacity is below estimate"
+    ),
+    unknown: (
+      "Fitment unavailable"
+    ),
+  };
+
+  return (
+    labels[classification]
+    || classification
+    || "Unknown"
+  );
+}
+
+
+function recommendationStatusLabel(status) {
+  const labels = {
+    not_configured: "Not configured",
+    deployment_unspecified: (
+      "Location not declared"
+    ),
+    remote_not_evaluated: (
+      "Remote · local hardware not evaluated"
+    ),
+    local_profile_unavailable: (
+      "Local · fitment profile unavailable"
+    ),
+    fitment_available: (
+      "Local · fitment available"
+    ),
+  };
+
+  return (
+    labels[status]
+    || status
+    || "Unknown"
+  );
+}
+
+
+function renderPerformanceRecommendations(
+  recommendations
+) {
+  performanceRecommendations.replaceChildren();
+
+  if (
+    !Array.isArray(recommendations)
+    || !recommendations.length
+  ) {
+    const message = document.createElement(
+      "p"
+    );
+
+    message.className = "settings-help";
+    message.textContent = (
+      "No performance suggestions are available."
+    );
+
+    performanceRecommendations.appendChild(
+      message
+    );
+
+    return;
+  }
+
+  recommendations.forEach(
+    (recommendation) => {
+      const section = document.createElement(
+        "div"
+      );
+
+      section.className = "settings-field";
+
+      const heading = document.createElement(
+        "strong"
+      );
+
+      heading.textContent = (
+        recommendation.title
+      );
+
+      section.appendChild(
+        heading
+      );
+
+      const status = document.createElement(
+        "p"
+      );
+
+      status.className = "settings-help";
+      status.textContent = (
+        recommendationStatusLabel(
+          recommendation.status
+        )
+      );
+
+      section.appendChild(
+        status
+      );
+
+      const message = document.createElement(
+        "p"
+      );
+
+      message.className = "settings-help";
+      message.textContent = (
+        recommendation.message
+      );
+
+      section.appendChild(
+        message
+      );
+
+      const results = (
+        Array.isArray(
+          recommendation.fitment_results
+        )
+          ? recommendation.fitment_results
+          : []
+      );
+
+      results.forEach(
+        (result) => {
+          const resultLine = document.createElement(
+            "p"
+          );
+
+          resultLine.className = "settings-help";
+
+          const required = (
+            result.required_memory_bytes
+            + result.safety_margin_bytes
+          );
+
+          const resource = (
+            result.resource_display_name
+            || result.resource_id
+            || "Compatible resource"
+          );
+
+          let detail = (
+            `${fitmentClassificationLabel(
+              result.classification
+            )}: ${resource}. `
+            + `Estimated headroom `
+            + `${formatBytes(required)}.`
+          );
+
+          if (
+            result.available_memory_bytes
+            !== null
+            && result.available_memory_bytes
+            !== undefined
+          ) {
+            detail += (
+              " Currently available "
+              + `${formatBytes(
+                result.available_memory_bytes
+              )}.`
+            );
+          }
+
+          resultLine.textContent = detail;
+
+          section.appendChild(
+            resultLine
+          );
+        }
+      );
+
+      const notes = (
+        Array.isArray(
+          recommendation.notes
+        )
+          ? recommendation.notes
+          : []
+      );
+
+      notes.forEach(
+        (note) => {
+          const noteLine = document.createElement(
+            "p"
+          );
+
+          noteLine.className = "settings-help";
+          noteLine.textContent = note;
+
+          section.appendChild(
+            noteLine
+          );
+        }
+      );
+
+      performanceRecommendations.appendChild(
+        section
+      );
+    }
+  );
+}
+
+
+async function refreshPerformanceRecommendations() {
+  clearError(
+    recommendationsError
+  );
+
+  recommendationsStatus.textContent = "";
+
+  const payload = await fetchJSON(
+    "/api/system/recommendations"
+  );
+
+  if (
+    !Array.isArray(
+      payload.recommendations
+    )
+  ) {
+    throw new Error(
+      "Invalid performance recommendation response."
+    );
+  }
+
+  renderPerformanceRecommendations(
+    payload.recommendations
+  );
+}
+
+
+async function refreshPerformanceRecommendationsSoft() {
+  try {
+    await refreshPerformanceRecommendations();
+
+    recommendationsStatus.textContent = (
+      "Suggestions refreshed."
+    );
+
+  } catch (error) {
+    showError(
+      recommendationsError,
+      error.message
+      || "Performance suggestions "
+      + "could not be refreshed."
+    );
+  }
 }
 
 
@@ -794,6 +1080,8 @@ async function loadSystemSetup() {
     );
   }
 
+  await refreshPerformanceRecommendationsSoft();
+
   try {
     await refreshModels();
 
@@ -1176,6 +1464,33 @@ refreshHardwareButton.addEventListener(
 
     } finally {
       refreshHardwareButton.disabled = false;
+    }
+  }
+);
+
+
+refreshRecommendationsButton.addEventListener(
+  "click",
+  async () => {
+    refreshRecommendationsButton.disabled = true;
+
+    try {
+      await refreshPerformanceRecommendations();
+
+      recommendationsStatus.textContent = (
+        "Suggestions refreshed."
+      );
+
+    } catch (error) {
+      showError(
+        recommendationsError,
+        error.message
+        || "Performance suggestions "
+        + "could not be refreshed."
+      );
+
+    } finally {
+      refreshRecommendationsButton.disabled = false;
     }
   }
 );

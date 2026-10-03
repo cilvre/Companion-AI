@@ -11,6 +11,9 @@ from app.settings_scope import (
 from app.resource_fitment import (
     LocalHardwareSnapshot,
 )
+from app.system_fitment import (
+    build_system_fitment_recommendations,
+)
 from app.speech_provider_catalog import (
     SpeechProviderCatalogUnavailable,
 )
@@ -3921,6 +3924,88 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _serve_preflight_recommendations(
+        self,
+    ):
+        """
+        Return advisory fitment for the current System Setup selections.
+
+        Recommendations are based only on explicitly declared deployment,
+        provider-published workload profiles, and local host telemetry.
+        """
+
+        factory = getattr(
+            self.server,
+            "hardware_snapshot_factory",
+            None,
+        )
+
+        try:
+            hardware = (
+                factory()
+                if factory is not None
+                else LocalHardwareSnapshot()
+            )
+
+            if not isinstance(
+                hardware,
+                LocalHardwareSnapshot,
+            ):
+                raise TypeError(
+                    "Local hardware telemetry "
+                    "returned an invalid snapshot"
+                )
+
+            catalog = getattr(
+                self.server,
+                "speech_provider_catalog",
+                None,
+            )
+
+            providers = (
+                tuple(
+                    catalog.list_providers()
+                )
+                if catalog is not None
+                else ()
+            )
+
+            recommendations = (
+                build_system_fitment_recommendations(
+                    self.server
+                    .application_settings
+                    .state(),
+                    hardware,
+                    providers,
+                )
+            )
+
+        except (
+            OSError,
+            SpeechProviderCatalogUnavailable,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        self._send_json(
+            {
+                "recommendations": [
+                    asdict(
+                        recommendation
+                    )
+                    for recommendation
+                    in recommendations
+                ],
+            }
+        )
+
+
     def _serve_preflight_hardware(
         self,
     ):
@@ -4140,6 +4225,16 @@ class CompanionChooserRequestHandler(
             == "/api/system/hardware"
         ):
             self._serve_preflight_hardware()
+            return
+
+        if (
+            preflight_path
+            == "/api/system/recommendations"
+        ):
+            (
+                self
+                ._serve_preflight_recommendations()
+            )
             return
 
         parsed = urlparse(

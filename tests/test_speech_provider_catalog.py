@@ -231,3 +231,94 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
     assert "python" not in config
     assert "command" not in config
     assert "process" not in config
+
+
+def test_qwen_catalog_publishes_characterized_runtime_fitment():
+    from app.resource_fitment import (
+        ACCELERATOR_MEMORY,
+    )
+
+    provider = next(
+        provider
+        for provider
+        in BuiltinSpeechProviderCatalog()
+        .list_providers()
+        if provider.provider_id
+        == "qwen"
+    )
+
+    profile = provider.runtime_fitment
+
+    assert profile is not None
+
+    assert (
+        profile.workload_id
+        == (
+            "speech:qwen:"
+            "Qwen3-TTS-12Hz-0.6B-Base"
+        )
+    )
+
+    assert len(
+        profile.modes
+    ) == 1
+
+    mode = profile.modes[0]
+
+    assert mode.mode_id == "nvidia_gpu"
+
+    assert (
+        mode.resource_kind
+        == ACCELERATOR_MEMORY
+    )
+
+    assert (
+        mode.required_memory_bytes
+        == (
+            4
+            * 1024
+            * 1024
+            * 1024
+        )
+    )
+
+    assert (
+        mode.safety_margin_bytes
+        == (
+            512
+            * 1024
+            * 1024
+        )
+    )
+
+    assert (
+        mode.supported_backends
+        == (
+            "nvidia",
+        )
+    )
+
+    assert provider.advisory_notes
+
+    assert any(
+        "CPU"
+        in note
+        and "not yet"
+        in note
+        for note
+        in provider.advisory_notes
+    )
+
+
+def test_alltalk_catalog_does_not_guess_runtime_fitment():
+    provider = next(
+        provider
+        for provider
+        in BuiltinSpeechProviderCatalog()
+        .list_providers()
+        if provider.provider_id
+        == "alltalk"
+    )
+
+    assert provider.runtime_fitment is None
+    assert provider.advisory_notes == ()

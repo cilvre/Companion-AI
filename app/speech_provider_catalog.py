@@ -7,6 +7,9 @@ from typing import (
 from app.speech_provider_selection import (
     SpeechProviderSelection,
 )
+from app.resource_fitment import (
+    WorkloadFitmentRequirement,
+)
 
 
 def _required_text(
@@ -44,6 +47,12 @@ class AvailableSpeechProvider:
     Settings UI may offer when the provider is first selected. It is not
     automatically activated merely because the provider appears here.
 
+    runtime_fitment optionally describes a provider-characterized runtime
+    workload for advisory local hardware comparison. It is never treated as
+    an allocation or as authority to load, unload, move, or stop resources.
+
+    advisory_notes may explain supported but uncharacterized alternatives.
+
     "Available" means Companion AI knows how to configure the implementation;
     it does not imply that an external service is currently running or ready.
     """
@@ -53,6 +62,14 @@ class AvailableSpeechProvider:
     description: str
     endpoint_required: bool
     default_selection: SpeechProviderSelection
+    runtime_fitment: (
+        WorkloadFitmentRequirement
+        | None
+    ) = None
+    advisory_notes: tuple[
+        str,
+        ...,
+    ] = ()
 
     def __post_init__(
         self,
@@ -129,6 +146,66 @@ class AvailableSpeechProvider:
             self,
             "default_selection",
             selection,
+        )
+
+
+        if (
+            self.runtime_fitment is not None
+            and not isinstance(
+                self.runtime_fitment,
+                WorkloadFitmentRequirement,
+            )
+        ):
+            raise TypeError(
+                "runtime_fitment must be a "
+                "WorkloadFitmentRequirement "
+                "or None"
+            )
+
+        if isinstance(
+            self.advisory_notes,
+            (
+                str,
+                bytes,
+            ),
+        ):
+            raise TypeError(
+                "advisory_notes must be "
+                "an iterable of strings"
+            )
+
+        try:
+            notes = tuple(
+                _required_text(
+                    note,
+                    field_name="advisory_note",
+                )
+                for note
+                in self.advisory_notes
+            )
+        except TypeError as exc:
+            raise TypeError(
+                "advisory_notes must be "
+                "an iterable of strings"
+            ) from exc
+
+        if (
+            len(notes)
+            != len(
+                set(
+                    notes
+                )
+            )
+        ):
+            raise ValueError(
+                "advisory_notes must not "
+                "contain duplicates"
+            )
+
+        object.__setattr__(
+            self,
+            "advisory_notes",
+            notes,
         )
 
 
