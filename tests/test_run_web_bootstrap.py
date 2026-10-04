@@ -1317,15 +1317,17 @@ def test_local_hardware_snapshot_is_best_effort(
             )
 
     class FakeGpuMonitor:
-        def snapshot(
+        def snapshots(
             self,
         ):
-            return ComputeResourceSnapshot(
-                resource_id="nvidia:test",
-                display_name="Test GPU",
-                total_vram_bytes=8000,
-                used_vram_bytes=3000,
-                free_vram_bytes=5000,
+            return (
+                ComputeResourceSnapshot(
+                    resource_id="nvidia:test",
+                    display_name="Test GPU",
+                    total_vram_bytes=8000,
+                    used_vram_bytes=3000,
+                    free_vram_bytes=5000,
+                ),
             )
 
     monkeypatch.setattr(
@@ -1362,6 +1364,76 @@ def test_local_hardware_snapshot_is_best_effort(
     )
 
 
+
+def test_local_hardware_snapshot_preserves_multiple_accelerators(
+    monkeypatch,
+):
+    from app.compute_resources import (
+        ComputeResourceSnapshot,
+        SystemMemorySnapshot,
+    )
+
+    class FakeMemoryMonitor:
+        def snapshot(
+            self,
+        ):
+            return SystemMemorySnapshot(
+                total_ram_bytes=32000,
+                available_ram_bytes=24000,
+            )
+
+    class FakeGpuMonitor:
+        def snapshots(
+            self,
+        ):
+            return (
+                ComputeResourceSnapshot(
+                    resource_id=(
+                        "nvidia:GPU-a"
+                    ),
+                    display_name="First GPU",
+                    total_vram_bytes=8000,
+                    used_vram_bytes=3000,
+                    free_vram_bytes=5000,
+                ),
+                ComputeResourceSnapshot(
+                    resource_id=(
+                        "nvidia:GPU-b"
+                    ),
+                    display_name="Second GPU",
+                    total_vram_bytes=16000,
+                    used_vram_bytes=2000,
+                    free_vram_bytes=14000,
+                ),
+            )
+
+    monkeypatch.setattr(
+        run_web,
+        "ProcMeminfoSystemMemoryMonitor",
+        FakeMemoryMonitor,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "NvidiaSmiResourceMonitor",
+        FakeGpuMonitor,
+    )
+
+    snapshot = (
+        run_web
+        ._create_local_hardware_snapshot()
+    )
+
+    assert [
+        resource.resource_id
+        for resource
+        in snapshot.accelerators
+    ] == [
+        "nvidia:GPU-a",
+        "nvidia:GPU-b",
+    ]
+
+
 def test_local_hardware_snapshot_tolerates_missing_telemetry(
     monkeypatch,
 ):
@@ -1379,7 +1451,7 @@ def test_local_hardware_snapshot_tolerates_missing_telemetry(
             )
 
     class MissingGpuMonitor:
-        def snapshot(
+        def snapshots(
             self,
         ):
             raise ComputeResourceUnavailable(
@@ -1477,3 +1549,97 @@ def test_speech_workload_state_resolver_rejects_unknown_provider():
                 "other-provider"
             )
         )
+
+
+def test_local_hardware_snapshot_preserves_detected_accelerators(
+    monkeypatch,
+):
+    from app.compute_resources import (
+        ComputeResourceUnavailable,
+        DetectedAccelerator,
+        SystemMemoryUnavailable,
+    )
+
+    class FakeDiscovery:
+        def discover(
+            self,
+        ):
+            return (
+                DetectedAccelerator(
+                    backend="intel",
+                    pci_address=(
+                        "0000:00:02.0"
+                    ),
+                    display_name=(
+                        "Intel GPU 0xa788"
+                    ),
+                    vendor_id="0x8086",
+                    device_id="0xa788",
+                    driver="i915",
+                ),
+                DetectedAccelerator(
+                    backend="nvidia",
+                    pci_address=(
+                        "0000:01:00.0"
+                    ),
+                    display_name=(
+                        "NVIDIA GPU 0x28b8"
+                    ),
+                    vendor_id="0x10de",
+                    device_id="0x28b8",
+                    driver="nvidia",
+                ),
+            )
+
+    class MissingMemoryMonitor:
+        def snapshot(
+            self,
+        ):
+            raise SystemMemoryUnavailable(
+                "missing"
+            )
+
+    class MissingGpuMonitor:
+        def snapshots(
+            self,
+        ):
+            raise ComputeResourceUnavailable(
+                "missing"
+            )
+
+    monkeypatch.setattr(
+        run_web,
+        "LinuxPciAcceleratorDiscovery",
+        FakeDiscovery,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "ProcMeminfoSystemMemoryMonitor",
+        MissingMemoryMonitor,
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "NvidiaSmiResourceMonitor",
+        MissingGpuMonitor,
+    )
+
+    snapshot = (
+        run_web
+        ._create_local_hardware_snapshot()
+    )
+
+    assert [
+        resource.backend
+        for resource
+        in snapshot.detected_accelerators
+    ] == [
+        "intel",
+        "nvidia",
+    ]
+
+    assert (
+        snapshot.accelerators
+        == ()
+    )

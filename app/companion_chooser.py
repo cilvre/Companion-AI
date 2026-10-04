@@ -4238,6 +4238,14 @@ class CompanionChooserRequestHandler(
                     "system_memory": (
                         system_memory
                     ),
+                    "detected_accelerators": [
+                        asdict(resource)
+                        for resource
+                        in (
+                            snapshot
+                            .detected_accelerators
+                        )
+                    ],
                     "accelerators": [
                         asdict(resource)
                         for resource

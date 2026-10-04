@@ -7462,6 +7462,7 @@ def test_chooser_preflight_hardware_api_uses_injected_local_snapshot(
 ):
     from app.compute_resources import (
         ComputeResourceSnapshot,
+        DetectedAccelerator,
         SystemMemorySnapshot,
     )
     from app.resource_fitment import (
@@ -7491,6 +7492,20 @@ def test_chooser_preflight_hardware_api_uses_injected_local_snapshot(
                         * 1024
                     ),
                 )
+            ),
+            detected_accelerators=(
+                DetectedAccelerator(
+                    backend="nvidia",
+                    pci_address=(
+                        "0000:01:00.0"
+                    ),
+                    display_name=(
+                        "NVIDIA GPU 0x28b8"
+                    ),
+                    vendor_id="0x10de",
+                    device_id="0x28b8",
+                    driver="nvidia",
+                ),
             ),
             accelerators=(
                 ComputeResourceSnapshot(
@@ -7567,6 +7582,20 @@ def test_chooser_preflight_hardware_api_uses_injected_local_snapshot(
                         * 1024
                     ),
                 },
+                "detected_accelerators": [
+                    {
+                        "backend": "nvidia",
+                        "pci_address": (
+                            "0000:01:00.0"
+                        ),
+                        "display_name": (
+                            "NVIDIA GPU 0x28b8"
+                        ),
+                        "vendor_id": "0x10de",
+                        "device_id": "0x28b8",
+                        "driver": "nvidia",
+                    },
+                ],
                 "accelerators": [
                     {
                         "resource_id": (

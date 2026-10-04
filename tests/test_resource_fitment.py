@@ -517,3 +517,52 @@ def test_system_ram_mode_cannot_claim_accelerator_backend():
                 "nvidia",
             ),
         )
+
+
+def test_local_hardware_preserves_detected_accelerator_topology():
+    from app.compute_resources import (
+        DetectedAccelerator,
+    )
+
+    value = LocalHardwareSnapshot(
+        detected_accelerators=(
+            DetectedAccelerator(
+                backend="intel",
+                pci_address=(
+                    "0000:00:02.0"
+                ),
+                display_name=(
+                    "Intel GPU 0xa788"
+                ),
+                vendor_id="0x8086",
+                device_id="0xa788",
+                driver="i915",
+            ),
+            DetectedAccelerator(
+                backend="nvidia",
+                pci_address=(
+                    "0000:01:00.0"
+                ),
+                display_name=(
+                    "NVIDIA GPU 0x28b8"
+                ),
+                vendor_id="0x10de",
+                device_id="0x28b8",
+                driver="nvidia",
+            ),
+        ),
+    )
+
+    assert [
+        resource.backend
+        for resource
+        in value.detected_accelerators
+    ] == [
+        "intel",
+        "nvidia",
+    ]
+
+    assert (
+        value.accelerators
+        == ()
+    )

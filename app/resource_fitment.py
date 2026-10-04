@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from app.compute_resources import (
     ComputeResourceSnapshot,
+    DetectedAccelerator,
     SystemMemorySnapshot,
 )
 
@@ -139,6 +140,10 @@ class LocalHardwareSnapshot:
         SystemMemorySnapshot
         | None
     ) = None
+    detected_accelerators: tuple[
+        DetectedAccelerator,
+        ...,
+    ] = ()
     accelerators: tuple[
         ComputeResourceSnapshot,
         ...,
@@ -158,6 +163,55 @@ class LocalHardwareSnapshot:
                 "system_memory must be a "
                 "SystemMemorySnapshot or None"
             )
+
+        try:
+            detected_accelerators = tuple(
+                self.detected_accelerators
+            )
+        except TypeError as exc:
+            raise TypeError(
+                "detected_accelerators must "
+                "be iterable"
+            ) from exc
+
+        for resource in (
+            detected_accelerators
+        ):
+            if not isinstance(
+                resource,
+                DetectedAccelerator,
+            ):
+                raise TypeError(
+                    "detected_accelerators must "
+                    "contain only "
+                    "DetectedAccelerator values"
+                )
+
+        pci_addresses = [
+            resource.pci_address
+            for resource
+            in detected_accelerators
+        ]
+
+        if (
+            len(pci_addresses)
+            != len(
+                set(
+                    pci_addresses
+                )
+            )
+        ):
+            raise ValueError(
+                "detected accelerator "
+                "pci_address values must "
+                "be unique"
+            )
+
+        object.__setattr__(
+            self,
+            "detected_accelerators",
+            detected_accelerators,
+        )
 
         try:
             accelerators = tuple(

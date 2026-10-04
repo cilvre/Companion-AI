@@ -35,6 +35,39 @@ def _required_text(
     return value
 
 
+def _optional_text(
+    value,
+    *,
+    field_name,
+):
+    if value is None:
+        return None
+
+    return _required_text(
+        value,
+        field_name=field_name,
+    )
+
+
+_PCI_ACCELERATOR_BACKENDS = {
+    "0x10de": "nvidia",
+    "0x1002": "amd",
+    "0x8086": "intel",
+}
+
+_BACKEND_DISPLAY_NAMES = {
+    "nvidia": "NVIDIA",
+    "amd": "AMD",
+    "intel": "Intel",
+}
+
+
+class AcceleratorDiscoveryUnavailable(
+    RuntimeError,
+):
+    pass
+
+
 @dataclass(frozen=True)
 class ComputeResourceSnapshot:
     """
@@ -117,6 +150,230 @@ class ComputeResourceSnapshot:
                 "free_vram_bytes cannot exceed "
                 "total_vram_bytes"
             )
+
+
+@dataclass(frozen=True)
+class DetectedAccelerator:
+    """
+    One accelerator discovered from host hardware topology.
+
+    Detection does not imply that usable accelerator-memory telemetry is
+    available. Memory-fitment decisions continue to use only
+    ComputeResourceSnapshot values.
+    """
+
+    backend: str
+    pci_address: str
+    display_name: str
+    vendor_id: str
+    device_id: str
+    driver: str | None = None
+
+    def __post_init__(
+        self,
+    ):
+        backend = _required_text(
+            self.backend,
+            field_name="backend",
+        ).lower()
+
+        object.__setattr__(
+            self,
+            "backend",
+            backend,
+        )
+
+        object.__setattr__(
+            self,
+            "pci_address",
+            _required_text(
+                self.pci_address,
+                field_name="pci_address",
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "display_name",
+            _required_text(
+                self.display_name,
+                field_name="display_name",
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "vendor_id",
+            _required_text(
+                self.vendor_id,
+                field_name="vendor_id",
+            ).lower(),
+        )
+
+        object.__setattr__(
+            self,
+            "device_id",
+            _required_text(
+                self.device_id,
+                field_name="device_id",
+            ).lower(),
+        )
+
+        object.__setattr__(
+            self,
+            "driver",
+            _optional_text(
+                self.driver,
+                field_name="driver",
+            ),
+        )
+
+
+class LinuxPciAcceleratorDiscovery:
+    """
+    Discover NVIDIA, AMD, and Intel display/3D controllers from Linux sysfs.
+
+    This reports topology only. It does not infer dedicated memory, shared
+    memory, provider ownership, workload residency, or process usage.
+    """
+
+    def __init__(
+        self,
+        root="/sys/bus/pci/devices",
+    ):
+        self.root = Path(
+            root
+        )
+
+    def discover(
+        self,
+    ) -> tuple[
+        DetectedAccelerator,
+        ...,
+    ]:
+        try:
+            devices = tuple(
+                sorted(
+                    self.root.iterdir(),
+                    key=lambda value: (
+                        value.name
+                    ),
+                )
+            )
+        except OSError as exc:
+            raise AcceleratorDiscoveryUnavailable(
+                "PCI accelerator discovery "
+                "is unavailable"
+            ) from exc
+
+        discovered = []
+
+        for device in devices:
+            try:
+                vendor_id = (
+                    device.joinpath(
+                        "vendor"
+                    )
+                    .read_text(
+                        encoding="utf-8"
+                    )
+                    .strip()
+                    .lower()
+                )
+
+                device_id = (
+                    device.joinpath(
+                        "device"
+                    )
+                    .read_text(
+                        encoding="utf-8"
+                    )
+                    .strip()
+                    .lower()
+                )
+
+                class_code = (
+                    device.joinpath(
+                        "class"
+                    )
+                    .read_text(
+                        encoding="utf-8"
+                    )
+                    .strip()
+                    .lower()
+                )
+
+            except (
+                OSError,
+                UnicodeError,
+            ):
+                continue
+
+            backend = (
+                _PCI_ACCELERATOR_BACKENDS
+                .get(
+                    vendor_id
+                )
+            )
+
+            if backend is None:
+                continue
+
+            if not class_code.startswith(
+                "0x03"
+            ):
+                continue
+
+            driver = None
+
+            try:
+                driver_path = (
+                    device.joinpath(
+                        "driver"
+                    )
+                    .resolve(
+                        strict=True
+                    )
+                )
+
+                driver = (
+                    driver_path.name
+                )
+
+            except (
+                OSError,
+                RuntimeError,
+            ):
+                pass
+
+            display_vendor = (
+                _BACKEND_DISPLAY_NAMES
+                .get(
+                    backend,
+                    backend.upper(),
+                )
+            )
+
+            discovered.append(
+                DetectedAccelerator(
+                    backend=backend,
+                    pci_address=(
+                        device.name
+                    ),
+                    display_name=(
+                        display_vendor
+                        + " GPU "
+                        + device_id
+                    ),
+                    vendor_id=vendor_id,
+                    device_id=device_id,
+                    driver=driver,
+                )
+            )
+
+        return tuple(
+            discovered
+        )
 
 
 @dataclass(frozen=True)
@@ -402,9 +659,9 @@ class NvidiaSmiResourceMonitor:
 
         self._run = run
 
-    def snapshot(
+    def _rows(
         self,
-    ) -> ComputeResourceSnapshot:
+    ):
         command = [
             "nvidia-smi",
             (
@@ -486,34 +743,14 @@ class NvidiaSmiResourceMonitor:
                 "No NVIDIA GPUs were reported"
             )
 
-        if self.gpu_identifier is None:
-            if len(rows) != 1:
-                raise ComputeResourceUnavailable(
-                    "Multiple NVIDIA GPUs are present; "
-                    "a GPU index or UUID must be selected"
-                )
+        return tuple(
+            rows
+        )
 
-            selected = rows[0]
-
-        else:
-            matches = [
-                row
-                for row in rows
-                if self.gpu_identifier
-                in {
-                    row[0],
-                    row[1],
-                }
-            ]
-
-            if len(matches) != 1:
-                raise ComputeResourceUnavailable(
-                    "Configured NVIDIA GPU was not "
-                    "reported exactly once"
-                )
-
-            selected = matches[0]
-
+    @staticmethod
+    def _snapshot_from_row(
+        row,
+    ):
         (
             _index,
             uuid,
@@ -521,7 +758,7 @@ class NvidiaSmiResourceMonitor:
             total_mib,
             used_mib,
             free_mib,
-        ) = selected
+        ) = row
 
         return ComputeResourceSnapshot(
             resource_id=(
@@ -542,3 +779,69 @@ class NvidiaSmiResourceMonitor:
                 * _MIB
             ),
         )
+
+    def snapshots(
+        self,
+    ) -> tuple[
+        ComputeResourceSnapshot,
+        ...,
+    ]:
+        """
+        Return every NVIDIA resource covered by this monitor.
+
+        Without a selector this is the complete local NVIDIA inventory.
+        With an explicit index or UUID it contains exactly that resource.
+        """
+
+        rows = self._rows()
+
+        if self.gpu_identifier is None:
+            selected = rows
+
+        else:
+            selected = tuple(
+                row
+                for row in rows
+                if self.gpu_identifier
+                in {
+                    row[0],
+                    row[1],
+                }
+            )
+
+            if len(selected) != 1:
+                raise ComputeResourceUnavailable(
+                    "Configured NVIDIA GPU was not "
+                    "reported exactly once"
+                )
+
+        return tuple(
+            self._snapshot_from_row(
+                row
+            )
+            for row in selected
+        )
+
+    def snapshot(
+        self,
+    ) -> ComputeResourceSnapshot:
+        """
+        Return exactly one NVIDIA resource.
+
+        This preserves the original singular-monitor contract. Multi-GPU
+        hosts must still supply a selector when the caller asks for one
+        singular snapshot.
+        """
+
+        snapshots = self.snapshots()
+
+        if (
+            self.gpu_identifier is None
+            and len(snapshots) != 1
+        ):
+            raise ComputeResourceUnavailable(
+                "Multiple NVIDIA GPUs are present; "
+                "a GPU index or UUID must be selected"
+            )
+
+        return snapshots[0]

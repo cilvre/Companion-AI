@@ -15,7 +15,9 @@ from app.application_settings import (
     APPLICATION_SETTINGS,
 )
 from app.compute_resources import (
+    AcceleratorDiscoveryUnavailable,
     ComputeResourceUnavailable,
+    LinuxPciAcceleratorDiscovery,
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
     SystemMemoryUnavailable,
@@ -505,7 +507,16 @@ def _create_local_hardware_snapshot():
     """
 
     system_memory = None
+    detected_accelerators = ()
     accelerators = ()
+
+    try:
+        detected_accelerators = (
+            LinuxPciAcceleratorDiscovery()
+            .discover()
+        )
+    except AcceleratorDiscoveryUnavailable:
+        pass
 
     try:
         system_memory = (
@@ -516,19 +527,18 @@ def _create_local_hardware_snapshot():
         pass
 
     try:
-        accelerator = (
+        accelerators = (
             NvidiaSmiResourceMonitor()
-            .snapshot()
+            .snapshots()
         )
     except ComputeResourceUnavailable:
         pass
-    else:
-        accelerators = (
-            accelerator,
-        )
 
     return LocalHardwareSnapshot(
         system_memory=system_memory,
+        detected_accelerators=(
+            detected_accelerators
+        ),
         accelerators=accelerators,
     )
 
