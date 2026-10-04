@@ -416,21 +416,55 @@ class QwenSpeechWorkloadStateResolver:
                 ),
             )
 
+        resource_id = health.get(
+            "resource_id"
+        )
+
+        if (
+            not isinstance(
+                resource_id,
+                str,
+            )
+            or not resource_id.strip()
+        ):
+            resource_id = None
+        else:
+            resource_id = (
+                resource_id.strip()
+            )
+
+        notes = [
+            (
+                "Qwen provider health "
+                "proves the configured "
+                "runtime model is resident."
+            ),
+        ]
+
+        if resource_id is None:
+            notes.append(
+                (
+                    "Qwen provider health does "
+                    "not report an exact "
+                    "compute-resource identity."
+                )
+            )
+        else:
+            notes.append(
+                (
+                    "Qwen provider health "
+                    "reports exact compute "
+                    "resource "
+                    + resource_id
+                    + "."
+                )
+            )
+
         return SpeechWorkloadState(
             workload_id=workload_id,
             residency=RESIDENT,
-            resource_id=None,
-            notes=(
-                (
-                    "Qwen provider health "
-                    "proves the configured "
-                    "runtime model is resident."
-                ),
-                (
-                    "The current Qwen health "
-                    "contract does not report "
-                    "an exact compute-resource "
-                    "identity."
-                ),
+            resource_id=resource_id,
+            notes=tuple(
+                notes
             ),
         )

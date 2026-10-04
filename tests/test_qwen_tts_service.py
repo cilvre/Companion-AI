@@ -701,6 +701,9 @@ def test_runtime_health_exposes_resident_identity(
         "provider_id": "qwen",
         "model": MODEL_ID,
         "attention": "sdpa",
+        "device": None,
+        "dtype": None,
+        "resource_id": None,
         "cached_voices": 0,
     }
 
@@ -821,3 +824,146 @@ def test_dtype_aliases_are_normalized():
         )
         == "float32"
     )
+
+
+def test_cuda_resource_identity_matches_hardware_uuid_format():
+    from types import SimpleNamespace
+
+    from services.qwen_tts_service import (
+        resolve_model_resource_id,
+    )
+
+    calls = []
+
+    def get_device_properties(
+        index,
+    ):
+        calls.append(
+            index
+        )
+
+        return SimpleNamespace(
+            uuid=(
+                "a5e829c5-e27b-7c89-"
+                "5ebc-bc209e64c989"
+            ),
+        )
+
+    value = resolve_model_resource_id(
+        "cuda:0",
+        cuda_available=True,
+        get_device_properties=(
+            get_device_properties
+        ),
+    )
+
+    assert value == (
+        "nvidia:"
+        "GPU-a5e829c5-e27b-7c89-"
+        "5ebc-bc209e64c989"
+    )
+
+    assert calls == [
+        0,
+    ]
+
+
+def test_cuda_resource_identity_preserves_gpu_uuid_prefix():
+    from types import SimpleNamespace
+
+    from services.qwen_tts_service import (
+        resolve_model_resource_id,
+    )
+
+    value = resolve_model_resource_id(
+        "cuda:2",
+        cuda_available=True,
+        get_device_properties=(
+            lambda index: (
+                SimpleNamespace(
+                    uuid="GPU-example"
+                )
+                if index == 2
+                else None
+            )
+        ),
+    )
+
+    assert value == (
+        "nvidia:GPU-example"
+    )
+
+
+def test_unindexed_cuda_resource_identity_uses_current_device():
+    from types import SimpleNamespace
+
+    from services.qwen_tts_service import (
+        resolve_model_resource_id,
+    )
+
+    value = resolve_model_resource_id(
+        "cuda",
+        cuda_available=True,
+        current_device=(
+            lambda: 3
+        ),
+        get_device_properties=(
+            lambda index: (
+                SimpleNamespace(
+                    uuid="device-three"
+                )
+                if index == 3
+                else None
+            )
+        ),
+    )
+
+    assert value == (
+        "nvidia:GPU-device-three"
+    )
+
+
+def test_cpu_resource_identity_remains_unresolved():
+    from services.qwen_tts_service import (
+        resolve_model_resource_id,
+    )
+
+    value = resolve_model_resource_id(
+        "cpu",
+        cuda_available=False,
+    )
+
+    assert value is None
+
+
+def test_runtime_health_exposes_exact_compute_resource_when_known(
+    tmp_path,
+):
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    value.resource_id = (
+        "nvidia:GPU-example"
+    )
+
+    value.device = "cuda:0"
+    value.dtype = "bfloat16"
+
+    health = (
+        value.health_payload()
+    )
+
+    assert health[
+        "resource_id"
+    ] == "nvidia:GPU-example"
+
+    assert health[
+        "device"
+    ] == "cuda:0"
+
+    assert health[
+        "dtype"
+    ] == "bfloat16"

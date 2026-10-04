@@ -388,3 +388,96 @@ def test_qwen_attention_can_be_unspecified_for_residency_match():
         state.residency
         == RESIDENT
     )
+
+
+def test_matching_qwen_health_preserves_exact_resource_identity():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        return FakeResponse(
+            {
+                "ready": True,
+                "provider_id": "qwen",
+                "model": MODEL_ID,
+                "attention": "sdpa",
+                "device": "cuda:0",
+                "dtype": "bfloat16",
+                "resource_id": (
+                    "nvidia:GPU-example"
+                ),
+                "cached_voices": 0,
+            }
+        )
+
+    state = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect(
+            qwen_selection(),
+            qwen_descriptor(),
+        )
+    )
+
+    assert (
+        state.residency
+        == RESIDENT
+    )
+
+    assert state.resource_id == (
+        "nvidia:GPU-example"
+    )
+
+    assert any(
+        "exact compute resource"
+        in note
+        for note
+        in state.notes
+    )
+
+
+def test_matching_qwen_health_with_invalid_resource_identity_stays_resident():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        return FakeResponse(
+            {
+                "ready": True,
+                "provider_id": "qwen",
+                "model": MODEL_ID,
+                "attention": "sdpa",
+                "resource_id": "",
+            }
+        )
+
+    state = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect(
+            qwen_selection(),
+            qwen_descriptor(),
+        )
+    )
+
+    assert (
+        state.residency
+        == RESIDENT
+    )
+
+    assert state.resource_id is None
+
+    assert any(
+        "does not report"
+        in note
+        for note
+        in state.notes
+    )

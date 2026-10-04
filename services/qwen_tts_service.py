@@ -748,6 +748,128 @@ def resolve_model_dtype(
     )
 
 
+def resolve_model_resource_id(
+    device,
+    *,
+    cuda_available,
+    current_device=None,
+    get_device_properties=None,
+):
+    """
+    Resolve the stable compute-resource identity for a Qwen deployment.
+
+    CUDA identity is read from PyTorch's own CUDA runtime after deployment
+    device resolution. The UUID is normalized to the same provider-neutral
+    resource_id convention used by Companion AI hardware telemetry.
+
+    Non-CUDA backends return None until they have an equally stable,
+    explicitly characterized resource identity.
+    """
+
+    resolved_device = (
+        resolve_model_device(
+            device,
+            cuda_available=(
+                cuda_available
+            ),
+        )
+    )
+
+    if not (
+        resolved_device == "cuda"
+        or resolved_device.startswith(
+            "cuda:"
+        )
+    ):
+        return None
+
+    if not callable(
+        get_device_properties
+    ):
+        raise TypeError(
+            "get_device_properties must be "
+            "callable for CUDA resource identity"
+        )
+
+    if resolved_device == "cuda":
+        if not callable(
+            current_device
+        ):
+            raise TypeError(
+                "current_device must be callable "
+                "for an unindexed CUDA device"
+            )
+
+        try:
+            index = int(
+                current_device()
+            )
+        except (
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ):
+            return None
+
+    else:
+        raw_index = (
+            resolved_device
+            .partition(":")[2]
+        )
+
+        try:
+            index = int(
+                raw_index
+            )
+        except ValueError:
+            return None
+
+        if index < 0:
+            return None
+
+    try:
+        properties = (
+            get_device_properties(
+                index
+            )
+        )
+    except (
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ):
+        return None
+
+    uuid = getattr(
+        properties,
+        "uuid",
+        None,
+    )
+
+    if uuid is None:
+        return None
+
+    uuid = str(
+        uuid
+    ).strip()
+
+    if not uuid:
+        return None
+
+    if not uuid.startswith(
+        "GPU-"
+    ):
+        uuid = (
+            "GPU-"
+            + uuid
+        )
+
+    return (
+        "nvidia:"
+        + uuid
+    )
+
+
 def load_qwen_runtime_model(
     model_path,
     *,
@@ -886,6 +1008,9 @@ class QwenRuntimeService:
         attention,
         voice_store,
         wav_encoder=encode_wav_bytes,
+        device=None,
+        dtype=None,
+        resource_id=None,
     ):
         if model is None:
             raise TypeError(
@@ -902,6 +1027,33 @@ class QwenRuntimeService:
         self.attention = _required_text(
             attention,
             field_name="attention",
+        )
+
+        self.device = (
+            None
+            if device is None
+            else _required_text(
+                device,
+                field_name="device",
+            )
+        )
+
+        self.dtype = (
+            None
+            if dtype is None
+            else _required_text(
+                dtype,
+                field_name="dtype",
+            )
+        )
+
+        self.resource_id = (
+            None
+            if resource_id is None
+            else _required_text(
+                resource_id,
+                field_name="resource_id",
+            )
         )
 
         if not isinstance(
@@ -1097,6 +1249,11 @@ class QwenRuntimeService:
             "provider_id": "qwen",
             "model": self.model_id,
             "attention": self.attention,
+            "device": self.device,
+            "dtype": self.dtype,
+            "resource_id": (
+                self.resource_id
+            ),
             "cached_voices": (
                 self.cached_voice_count
             ),
@@ -1307,15 +1464,63 @@ def main():
         flush=True,
     )
 
+    import torch
+
+    cuda_available = (
+        torch.cuda.is_available()
+    )
+
+    resolved_device = (
+        resolve_model_device(
+            args.device,
+            cuda_available=(
+                cuda_available
+            ),
+        )
+    )
+
+    resolved_dtype = (
+        resolve_model_dtype(
+            args.dtype,
+            device=resolved_device,
+        )
+    )
+
+    resource_id = (
+        resolve_model_resource_id(
+            resolved_device,
+            cuda_available=(
+                cuda_available
+            ),
+            current_device=(
+                torch.cuda.current_device
+            ),
+            get_device_properties=(
+                torch.cuda
+                .get_device_properties
+            ),
+        )
+    )
+
     print(
         "Device:",
-        args.device,
+        resolved_device,
         flush=True,
     )
 
     print(
         "Dtype:",
-        args.dtype,
+        resolved_dtype,
+        flush=True,
+    )
+
+    print(
+        "Resource:",
+        (
+            resource_id
+            if resource_id is not None
+            else "unresolved"
+        ),
         flush=True,
     )
 
@@ -1330,14 +1535,17 @@ def main():
         attention=(
             args.attention
         ),
-        device=args.device,
-        dtype=args.dtype,
+        device=resolved_device,
+        dtype=resolved_dtype,
     )
 
     service = QwenRuntimeService(
         model=model,
         model_id=args.model_id,
         attention=args.attention,
+        device=resolved_device,
+        dtype=resolved_dtype,
+        resource_id=resource_id,
         voice_store=(
             QwenVoiceAssetStore(
                 args.voice_root
