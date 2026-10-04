@@ -61,6 +61,11 @@ from app.creator.flow import (
 from app.creator.resource_lifecycle import (
     CreatorResourceLifecycle,
 )
+from app.creator.voice_candidates import (
+    CreatorVoiceCandidateListing,
+    CreatorVoiceCandidateSource,
+    CreatorVoiceCandidateSourceUnavailable,
+)
 from app.creator.section_revision import (
     SectionInputSnapshot,
     confirm_section_revision,
@@ -1945,6 +1950,7 @@ class CompanionChooserState:
         voice_catalog=None,
         creator_resource_lifecycle=None,
         creator_voice_auditioner=None,
+        creator_voice_candidate_source=None,
     ):
         if (
             model_info is not None
@@ -1979,6 +1985,19 @@ class CompanionChooserState:
             raise TypeError(
                 "creator_voice_auditioner must implement "
                 "CreatorVoiceAuditioner or be None"
+            )
+
+        if (
+            creator_voice_candidate_source is not None
+            and not isinstance(
+                creator_voice_candidate_source,
+                CreatorVoiceCandidateSource,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_candidate_source must "
+                "implement CreatorVoiceCandidateSource "
+                "or be None"
             )
 
         ordered = sorted(
@@ -2020,6 +2039,10 @@ class CompanionChooserState:
 
         self._creator_voice_auditioner = (
             creator_voice_auditioner
+        )
+
+        self._creator_voice_candidate_source = (
+            creator_voice_candidate_source
         )
 
         self._creator_state = (
@@ -2149,6 +2172,198 @@ class CompanionChooserState:
             choices
         )
 
+    def available_creator_voice_candidates(
+        self,
+    ):
+        """
+        Return temporary generated Voice Setup candidates without accepting
+        or persisting any of them.
+        """
+
+        session = (
+            self._creator_state
+            .session()
+        )
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        if (
+            session is None
+            or review is None
+            or session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator voice setup is not "
+                "ready for candidates"
+            )
+
+        source = (
+            self
+            ._creator_voice_candidate_source
+        )
+
+        if source is None:
+            raise (
+                CreatorVoiceCandidateSourceUnavailable(
+                    "Creator voice candidate source "
+                    "is not configured"
+                )
+            )
+
+        candidates = tuple(
+            source.list_candidates()
+        )
+
+        seen = set()
+
+        for listing in candidates:
+            if not isinstance(
+                listing,
+                CreatorVoiceCandidateListing,
+            ):
+                raise TypeError(
+                    "creator voice candidate source "
+                    "must return "
+                    "CreatorVoiceCandidateListing "
+                    "values"
+                )
+
+            candidate = (
+                listing.candidate
+            )
+
+            key = (
+                candidate.provider_id,
+                candidate.candidate_id,
+                candidate.kind.value,
+            )
+
+            if key in seen:
+                raise ValueError(
+                    "creator voice candidate source "
+                    "returned duplicate candidates"
+                )
+
+            seen.add(
+                key
+            )
+
+        return tuple(
+            sorted(
+                candidates,
+                key=lambda listing: (
+                    listing.label.casefold(),
+                    listing.candidate.candidate_id,
+                ),
+            )
+        )
+
+    @staticmethod
+    def _creator_voice_candidate_choice_id(
+        listing,
+    ):
+        if not isinstance(
+            listing,
+            CreatorVoiceCandidateListing,
+        ):
+            raise TypeError(
+                "listing must be a "
+                "CreatorVoiceCandidateListing"
+            )
+
+        candidate = (
+            listing.candidate
+        )
+
+        digest = sha256(
+            (
+                candidate.provider_id
+                + "\0"
+                + candidate.kind.value
+                + "\0"
+                + candidate.candidate_id
+            ).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:24]
+
+        return (
+            "candidate-"
+            + digest
+        )
+
+    def _creator_voice_candidate_choices(
+        self,
+    ):
+        choices = []
+        seen = set()
+
+        for listing in (
+            self.available_creator_voice_candidates()
+        ):
+            choice_id = (
+                self
+                ._creator_voice_candidate_choice_id(
+                    listing
+                )
+            )
+
+            if choice_id in seen:
+                raise ValueError(
+                    "Creator voice candidates produced "
+                    "an ambiguous browser id"
+                )
+
+            seen.add(
+                choice_id
+            )
+
+            choices.append(
+                (
+                    choice_id,
+                    listing,
+                )
+            )
+
+        return tuple(
+            choices
+        )
+
+    def serialized_creator_voice_candidates(
+        self,
+    ):
+        """
+        Browser-safe temporary candidate inventory.
+
+        Provider identifiers and provider-owned candidate identifiers stay
+        behind opaque browser ids.
+        """
+
+        return [
+            {
+                "id": choice_id,
+                "label": listing.label,
+                "kind": (
+                    listing
+                    .candidate
+                    .kind
+                    .value
+                ),
+            }
+            for (
+                choice_id,
+                listing,
+            )
+            in (
+                self
+                ._creator_voice_candidate_choices()
+            )
+        ]
+
     def serialized_creator_voices(
         self,
     ):
@@ -2247,7 +2462,124 @@ class CompanionChooserState:
 
         request = (
             CreatorVoiceAuditionRequest(
-                voice=matches[0],
+                target=matches[0],
+                text=(
+                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+                ),
+            )
+        )
+
+        try:
+            result = (
+                auditioner.audition(
+                    request
+                )
+            )
+        except CreatorVoiceAuditionUnavailable:
+            raise
+        except Exception as exc:
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice audition failed"
+            ) from exc
+
+        if not isinstance(
+            result,
+            CreatorVoiceAuditionResult,
+        ):
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice auditioner returned "
+                "an invalid result"
+            )
+
+        return result
+
+    def audition_creator_voice_candidate(
+        self,
+        choice_id,
+    ):
+        """
+        Audition one temporary generated candidate without accepting it.
+
+        Browser-facing candidate ids remain opaque. The provider-owned
+        CreatorVoiceCandidate is recovered through the same candidate source
+        used for browser listing.
+
+        This method performs no creator-state mutation and no draft save.
+        """
+
+        if (
+            not isinstance(
+                choice_id,
+                str,
+            )
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "candidate_id is required"
+            )
+
+        session = (
+            self._creator_state
+            .session()
+        )
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        if (
+            session is None
+            or review is None
+            or session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator voice setup is not "
+                "ready for audition"
+            )
+
+        auditioner = (
+            self._creator_voice_auditioner
+        )
+
+        if auditioner is None:
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice audition is "
+                "not configured"
+            )
+
+        choice_id = (
+            choice_id.strip()
+        )
+
+        matches = [
+            listing.candidate
+            for (
+                candidate_id,
+                listing,
+            )
+            in (
+                self
+                ._creator_voice_candidate_choices()
+            )
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(
+                choice_id
+            )
+
+        if len(matches) != 1:
+            raise ValueError(
+                "Voice candidate audition "
+                "choice is ambiguous"
+            )
+
+        request = (
+            CreatorVoiceAuditionRequest(
+                target=matches[0],
                 text=(
                     DEFAULT_CREATOR_VOICE_AUDITION_TEXT
                 ),
@@ -3696,6 +4028,98 @@ class CompanionChooserRequestHandler(
             ),
         )
 
+    def _handle_creator_voice_candidate_audition(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "candidate_id",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator voice candidate "
+                "audition field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        candidate_id = payload.get(
+            "candidate_id"
+        )
+
+        if (
+            not isinstance(
+                candidate_id,
+                str,
+            )
+            or not candidate_id.strip()
+        ):
+            self._send_json_error(
+                "candidate_id is required",
+                status=400,
+            )
+            return
+
+        try:
+            result = (
+                self.chooser_state
+                .audition_creator_voice_candidate(
+                    candidate_id
+                )
+            )
+        except (
+            CreatorVoiceCandidateSourceUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except CreatorVoiceAuditionUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except KeyError:
+            self._send_json_error(
+                "Voice candidate not found",
+                status=404,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_bytes(
+            result.audio,
+            content_type=(
+                result.media_type
+            ),
+        )
+
     def _handle_creator_voice_defer(
         self,
     ):
@@ -4730,6 +5154,47 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/creator/voice-candidates"
+        ):
+            try:
+                candidates = (
+                    self.chooser_state
+                    .serialized_creator_voice_candidates()
+                )
+            except (
+                CreatorVoiceCandidateSourceUnavailable
+            ) as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=503,
+                )
+                return
+            except RuntimeError as exc:
+                self._send_json_error(
+                    str(exc),
+                    status=409,
+                )
+                return
+            except (
+                TypeError,
+                ValueError,
+            ):
+                self._send_json_error(
+                    "Creator voice candidate source "
+                    "returned invalid data",
+                    status=500,
+                )
+                return
+
+            self._send_json(
+                {
+                    "candidates": candidates,
+                }
+            )
+            return
+
+        if (
+            parsed.path
             == "/api/creator/voices"
         ):
             try:
@@ -5129,6 +5594,16 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/creator/voice-candidates/audition"
+        ):
+            (
+                self
+                ._handle_creator_voice_candidate_audition()
+            )
+            return
+
+        if (
+            parsed.path
             == "/api/creator/voice/defer"
         ):
             self._handle_creator_voice_defer()
@@ -5231,6 +5706,7 @@ def create_companion_chooser_server(
     voice_catalog=None,
     creator_resource_lifecycle=None,
     creator_voice_auditioner=None,
+    creator_voice_candidate_source=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -5254,6 +5730,9 @@ def create_companion_chooser_server(
         ),
         creator_voice_auditioner=(
             creator_voice_auditioner
+        ),
+        creator_voice_candidate_source=(
+            creator_voice_candidate_source
         ),
     )
 

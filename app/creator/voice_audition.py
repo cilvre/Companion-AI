@@ -4,6 +4,9 @@ from typing import (
     runtime_checkable,
 )
 
+from app.creator.voice_identity import (
+    CreatorVoiceCandidate,
+)
 from app.voice_catalog import (
     AvailableVoice,
 )
@@ -40,28 +43,37 @@ def _required_text(
 @dataclass(frozen=True)
 class CreatorVoiceAuditionRequest:
     """
-    Read-only request to audition one provider-discovered voice candidate.
+    Read-only request to audition one creator-time voice target.
 
-    AvailableVoice carries provider-owned identity behind the creator's opaque
-    browser choice id. The text is supplied by Companion AI rather than by
-    the browser so audition does not become a general-purpose speech API.
+    target may be either an installed provider-discovered AvailableVoice or a
+    temporary CreatorVoiceCandidate produced by design/clone capabilities.
+
+    The text is supplied by Companion AI rather than by the browser so
+    audition does not become a general-purpose speech API.
 
     This request does not imply voice acceptance, canonical persistence,
     provisioning, or companion creation.
     """
 
-    voice: AvailableVoice
+    target: (
+        AvailableVoice
+        | CreatorVoiceCandidate
+    )
     text: str
 
     def __post_init__(
         self,
     ):
         if not isinstance(
-            self.voice,
-            AvailableVoice,
+            self.target,
+            (
+                AvailableVoice,
+                CreatorVoiceCandidate,
+            ),
         ):
             raise TypeError(
-                "voice must be an AvailableVoice"
+                "target must be an AvailableVoice "
+                "or CreatorVoiceCandidate"
             )
 
         object.__setattr__(
@@ -155,8 +167,11 @@ class CreatorVoiceAuditioner(
     """
     Operational provider-neutral creator voice audition capability.
 
-    Discovery remains owned by VoiceCatalog. This contract receives an
-    already-resolved AvailableVoice and performs temporary preview work only.
+    Installed discovery remains owned by VoiceCatalog. Generated candidate
+    discovery remains owned by CreatorVoiceCandidateSource.
+
+    This contract receives one already-resolved installed voice or temporary
+    generated candidate and performs preview work only.
 
     Implementations must not persist creator acceptance, canonical voice
     identity, delivery provisioning state, or companion state.
