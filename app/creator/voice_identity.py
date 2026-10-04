@@ -110,23 +110,24 @@ class CreatorVoiceCandidate:
 @dataclass(frozen=True)
 class CanonicalVoiceIdentity:
     """
-    Durable identity of the voice accepted as part of one companion.
+    Application-owned identity of the voice explicitly accepted as canon.
 
-    provider_id and voice_id identify the provider-owned canonical asset used
-    by normal runtime speech. The source fields record which temporary
-    candidate the user accepted.
+    canonical_voice_id belongs to Companion AI. It exists as soon as the
+    user accepts one temporary creator candidate and is deliberately not a
+    provider runtime voice id, generated filename, filesystem path, model
+    name, delivery profile, or provisioning artifact.
 
-    This contract deliberately does not prescribe the provider's physical
-    representation. For Qwen, the corresponding provider asset may contain a
-    reference waveform and exact transcript. Another future provider may use
-    a different durable representation.
+    The source fields preserve provenance for the temporary provider-owned
+    candidate that was accepted. They do not make provider identity the
+    canonical identity.
 
-    Canonical identity is therefore not a display label, generated filename,
-    VoiceDesign model name, or runtime delivery profile.
+    Provider materialization and delivery provisioning are separate later
+    states that may fail or be retried without invalidating this accepted
+    canonical identity.
     """
 
-    provider_id: str
-    voice_id: str
+    canonical_voice_id: str
+    source_provider_id: str
     source_candidate_id: str
     source_kind: CreatorVoiceCandidateKind
 
@@ -134,8 +135,8 @@ class CanonicalVoiceIdentity:
         self,
     ):
         for field_name in (
-            "provider_id",
-            "voice_id",
+            "canonical_voice_id",
+            "source_provider_id",
             "source_candidate_id",
         ):
             object.__setattr__(
@@ -176,14 +177,14 @@ class CanonicalVoiceIdentity:
         cls,
         candidate,
         *,
-        voice_id,
+        canonical_voice_id,
     ):
         """
-        Construct canonical identity from one explicitly accepted candidate.
+        Create durable application identity for one explicitly accepted
+        temporary candidate.
 
-        This is a pure identity transition. Provider materialization must
-        succeed before callers persist the returned canonical identity as
-        accepted companion state.
+        This transition is pure and requires no provider materialization,
+        runtime asset, provisioning result, or delivery profile.
         """
 
         if not isinstance(
@@ -196,10 +197,12 @@ class CanonicalVoiceIdentity:
             )
 
         return cls(
-            provider_id=(
+            canonical_voice_id=(
+                canonical_voice_id
+            ),
+            source_provider_id=(
                 candidate.provider_id
             ),
-            voice_id=voice_id,
             source_candidate_id=(
                 candidate.candidate_id
             ),
