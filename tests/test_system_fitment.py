@@ -88,6 +88,8 @@ def providers():
 
 def speech_state(
     residency,
+    *,
+    resource_id=None,
 ):
     return SpeechWorkloadState(
         workload_id=(
@@ -95,6 +97,7 @@ def speech_state(
             "Qwen3-TTS-12Hz-0.6B-Base"
         ),
         residency=residency,
+        resource_id=resource_id,
     )
 
 
@@ -1156,6 +1159,112 @@ def test_resident_local_speech_workload_is_not_double_charged():
     )
 
 
+
+def test_resident_local_speech_measured_resource_is_identified():
+    settings = ApplicationSettings(
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            speech_workload_state=(
+                speech_state(
+                    RESIDENT,
+                    resource_id=(
+                        "nvidia:GPU-test"
+                    ),
+                )
+            ),
+        ),
+        "speech_provider",
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "included in current "
+        "accelerator-memory telemetry"
+        in value.message
+    )
+
+    assert any(
+        "nvidia:GPU-test"
+        in note
+        and "Test GPU"
+        in note
+        for note
+        in value.notes
+    )
+
+
+def test_resident_local_speech_unmeasured_resource_avoids_telemetry_claim():
+    settings = ApplicationSettings(
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            speech_workload_state=(
+                speech_state(
+                    RESIDENT,
+                    resource_id=(
+                        "nvidia:GPU-other"
+                    ),
+                )
+            ),
+        ),
+        "speech_provider",
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "not represented in current "
+        "accelerator-memory telemetry"
+        in value.message
+    )
+
+    assert any(
+        "nvidia:GPU-other"
+        in note
+        and "No per-resource telemetry "
+        "claim is made."
+        in note
+        for note
+        in value.notes
+    )
+
+
 def test_local_speech_with_unknown_residency_is_not_charged_to_free_memory():
     settings = ApplicationSettings(
         speech_provider=(
@@ -1697,6 +1806,126 @@ def test_companion_runtime_resident_speech_is_not_added_again():
     assert (
         result.classification
         == FITS_NOW
+    )
+
+
+
+def test_companion_runtime_resident_speech_reports_measured_resource():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "chat-resource"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    chat = model_selection(
+        "chat-model"
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id="lmstudio",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                chat_model=chat,
+                speech_provider=(
+                    SpeechProviderSelection(
+                        provider_id="qwen",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://127.0.0.1:9000/"
+                            "api/synthesize"
+                        ),
+                    )
+                ),
+            ),
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=3,
+            ),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="chat-model",
+                    display_name="Chat Model",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+            speech_workload_state=(
+                speech_state(
+                    RESIDENT,
+                    resource_id=(
+                        "nvidia:GPU-test"
+                    ),
+                )
+            ),
+        ),
+        "companion_runtime",
+    )
+
+    assert (
+        value.fitment_results[0]
+        .required_memory_bytes
+        == 2 * GIB
+    )
+
+    assert any(
+        "Speech is resident on "
+        "measured resource "
+        "nvidia:GPU-test"
+        in note
+        for note
+        in value.notes
+    )
+
+    assert any(
+        "not added to free-memory "
+        "demand again"
+        in note
+        for note
+        in value.notes
     )
 
 

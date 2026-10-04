@@ -979,6 +979,54 @@ def _provider_by_id(
     return matches[0]
 
 
+
+def _resident_resource_telemetry_status(
+    workload_state,
+    hardware,
+):
+    """
+    Relate provider-proven resident placement to measured host telemetry.
+
+    Residency and telemetry coverage are separate facts. A resident workload
+    remains resident even when its exact resource is unknown or its resource
+    is outside the current accelerator-memory snapshot.
+    """
+
+    resource_id = (
+        workload_state.resource_id
+    )
+
+    if resource_id is None:
+        return (
+            "placement_unknown",
+            None,
+        )
+
+    resource = next(
+        (
+            candidate
+            for candidate
+            in hardware.accelerators
+            if (
+                candidate.resource_id
+                == resource_id
+            )
+        ),
+        None,
+    )
+
+    if resource is None:
+        return (
+            "resource_unmeasured",
+            None,
+        )
+
+    return (
+        "resource_measured",
+        resource,
+    )
+
+
 def _speech_recommendation(
     settings,
     hardware,
@@ -1140,38 +1188,93 @@ def _speech_recommendation(
         workload_state.residency
         == RESIDENT
     ):
+        (
+            placement_status,
+            placement_resource,
+        ) = (
+            _resident_resource_telemetry_status(
+                workload_state,
+                hardware,
+            )
+        )
+
         if (
-            workload_state.resource_id
-            is None
+            placement_status
+            == "placement_unknown"
         ):
             notes.append(
                 "The resident workload's exact "
                 "compute-resource placement is "
                 "not known, so no per-resource "
-                "co-residency claim is made."
+                "telemetry claim is made."
             )
+
+            message = (
+                "Provider state reports the "
+                "characterized local speech "
+                "workload is already resident. "
+                "Exact compute-resource placement "
+                "is unknown, so Companion AI "
+                "makes no per-resource telemetry "
+                "claim and does not add the full "
+                "runtime profile as new demand."
+            )
+
+        elif (
+            placement_status
+            == "resource_measured"
+        ):
+            notes.append(
+                "Provider state reports resident "
+                "resource "
+                f"{workload_state.resource_id} "
+                f"({placement_resource.display_name}); "
+                "current accelerator-memory "
+                "telemetry includes that resource."
+            )
+
+            message = (
+                "Provider state reports the "
+                "characterized local speech "
+                "workload is already resident. "
+                "Its reported compute resource "
+                "is included in current "
+                "accelerator-memory telemetry, so "
+                "Companion AI does not add the "
+                "full runtime profile to current "
+                "free memory again."
+            )
+
         else:
             notes.append(
                 "Provider state reports resident "
                 "resource "
-                f"{workload_state.resource_id}."
+                f"{workload_state.resource_id}, "
+                "but that resource is not "
+                "represented in current "
+                "accelerator-memory telemetry. "
+                "No per-resource telemetry claim "
+                "is made."
+            )
+
+            message = (
+                "Provider state reports the "
+                "characterized local speech "
+                "workload is already resident. "
+                "Its reported compute resource "
+                "is not represented in current "
+                "accelerator-memory telemetry, so "
+                "Companion AI makes no "
+                "per-resource telemetry claim "
+                "and does not add the full "
+                "runtime profile as new demand."
             )
 
         return SystemFitmentRecommendation(
             component_id="speech_provider",
             title="Speech provider",
             status="fitment_available",
-            message=(
-                "Provider state reports the "
-                "characterized local speech "
-                "workload is already resident. "
-                "Its existing memory use is "
-                "already reflected in current "
-                "host telemetry, so Companion AI "
-                "does not add the full runtime "
-                "profile to current free memory "
-                "again."
-            ),
+            message=message,
             notes=tuple(
                 dict.fromkeys(
                     notes
@@ -1517,6 +1620,54 @@ def _companion_runtime_recommendation(
                 notes.extend(
                     speech_workload_state.notes
                 )
+
+                (
+                    placement_status,
+                    placement_resource,
+                ) = (
+                    _resident_resource_telemetry_status(
+                        speech_workload_state,
+                        hardware,
+                    )
+                )
+
+                if (
+                    placement_status
+                    == "placement_unknown"
+                ):
+                    notes.append(
+                        "Speech is resident, but "
+                        "its exact compute-resource "
+                        "placement is unknown. No "
+                        "per-resource telemetry "
+                        "claim is made."
+                    )
+
+                elif (
+                    placement_status
+                    == "resource_measured"
+                ):
+                    notes.append(
+                        "Speech is resident on "
+                        "measured resource "
+                        f"{speech_workload_state.resource_id} "
+                        f"({placement_resource.display_name}); "
+                        "current accelerator-memory "
+                        "telemetry includes that "
+                        "resource."
+                    )
+
+                else:
+                    notes.append(
+                        "Speech is resident on "
+                        "resource "
+                        f"{speech_workload_state.resource_id}, "
+                        "but that resource is not "
+                        "represented in current "
+                        "accelerator-memory telemetry. "
+                        "No per-resource telemetry "
+                        "claim is made."
+                    )
 
                 notes.append(
                     "Speech is already resident, "
