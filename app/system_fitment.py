@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 
+from app.concurrent_fitment import (
+    compose_concurrent_fitment,
+)
 from app.model_catalog import (
     AvailableModel,
 )
@@ -434,12 +437,336 @@ def _gib_text(
     )
 
 
+_MODEL_RESIDENT = "resident"
+_MODEL_HYPOTHETICAL = "hypothetical"
+_MODEL_UNCERTAIN = "uncertain"
+_MODEL_NO_ACCELERATOR_DEMAND = (
+    "no_accelerator_demand"
+)
+
+
+@dataclass(frozen=True)
+class _ModelSelectionAssessment:
+    outcome: str
+    messages: tuple[str, ...]
+    estimate: ModelWorkloadEstimate | None = None
+
+
+def _assess_model_selection_uncached(
+    selection,
+    models,
+    model_workload_estimator,
+):
+    matches = (
+        _matching_discovered_models(
+            models,
+            selection,
+        )
+    )
+
+    if len(matches) == 0:
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "could not be matched to "
+                    "provider discovery, so its "
+                    "memory fitment was not guessed."
+                ),
+            ),
+        )
+
+    if len(matches) > 1:
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "matched multiple provider "
+                    "discovery entries, so Companion "
+                    "AI will not guess which workload "
+                    "identity should be evaluated."
+                ),
+            ),
+        )
+
+    model = matches[0]
+
+    if (
+        model.loaded_instance_count
+        > 0
+    ):
+        if (
+            _selection_is_provably_resident(
+                selection,
+                model,
+            )
+        ):
+            return _ModelSelectionAssessment(
+                outcome=_MODEL_RESIDENT,
+                messages=(
+                    (
+                        "is already resident as "
+                        "the exact saved provider "
+                        "instance/configuration. Its "
+                        "memory footprint is already "
+                        "reflected in current hardware "
+                        "usage and is not charged "
+                        "against free VRAM again."
+                    ),
+                ),
+            )
+
+        if (
+            model.loaded_instance_count
+            == 1
+        ):
+            return _ModelSelectionAssessment(
+                outcome=_MODEL_UNCERTAIN,
+                messages=(
+                    (
+                        "has one loaded provider "
+                        "instance, but the saved "
+                        "instance/configuration does "
+                        "not exactly prove that it is "
+                        "the selected resident "
+                        "workload. Current free VRAM "
+                        "may already include some or "
+                        "all of its footprint, so no "
+                        "additional-headroom "
+                        "classification is made."
+                    ),
+                ),
+            )
+
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "has multiple loaded provider "
+                    "instances. Companion AI will not "
+                    "guess which instance corresponds "
+                    "to the saved selection, so no "
+                    "additional-headroom "
+                    "classification is made."
+                ),
+            ),
+        )
+
+    try:
+        estimate = (
+            model_workload_estimator
+            .estimate(
+                selection
+            )
+        )
+    except (
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "could not be characterized "
+                    "by the provider estimator: "
+                    + str(
+                        exc
+                    )
+                ),
+            ),
+        )
+
+    if not isinstance(
+        estimate,
+        ModelWorkloadEstimate,
+    ):
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "returned an invalid provider "
+                    "workload estimate, so its "
+                    "fitment was not guessed."
+                ),
+            ),
+        )
+
+    if not _estimate_matches_selection(
+        estimate,
+        selection,
+    ):
+        return _ModelSelectionAssessment(
+            outcome=_MODEL_UNCERTAIN,
+            messages=(
+                (
+                    "returned a provider estimate "
+                    "for a different workload "
+                    "identity, so it was ignored."
+                ),
+            ),
+        )
+
+    messages = [
+        (
+            "is not currently loaded. Its "
+            "provider estimate is therefore "
+            "treated as additional accelerator "
+            "demand against current free "
+            "headroom."
+        ),
+        (
+            "provider-reported total memory "
+            "estimate is "
+            + _gib_text(
+                estimate
+                .estimated_total_memory_bytes
+            )
+            + ". This value is informational; "
+            "Companion AI does not infer host RAM "
+            "usage by subtracting accelerator "
+            "memory."
+        ),
+    ]
+
+    if (
+        estimate.confidence
+        is not None
+    ):
+        messages.append(
+            (
+                "provider estimate confidence: "
+                + estimate.confidence
+                + "."
+            )
+        )
+
+    if (
+        estimate
+        .estimated_accelerator_memory_bytes
+        == 0
+    ):
+        messages.append(
+            (
+                "reports no accelerator memory "
+                "requirement, so no accelerator "
+                "headroom classification is "
+                "needed."
+            )
+        )
+
+        return _ModelSelectionAssessment(
+            outcome=(
+                _MODEL_NO_ACCELERATOR_DEMAND
+            ),
+            messages=tuple(
+                messages
+            ),
+            estimate=estimate,
+        )
+
+    return _ModelSelectionAssessment(
+        outcome=_MODEL_HYPOTHETICAL,
+        messages=tuple(
+            messages
+        ),
+        estimate=estimate,
+    )
+
+
+def _assess_model_selection(
+    selection,
+    models,
+    model_workload_estimator,
+    *,
+    cache=None,
+):
+    if cache is not None:
+        for (
+            cached_selection,
+            cached_assessment,
+        ) in cache:
+            if (
+                cached_selection
+                == selection
+            ):
+                return (
+                    cached_assessment
+                )
+
+    assessment = (
+        _assess_model_selection_uncached(
+            selection,
+            models,
+            model_workload_estimator,
+        )
+    )
+
+    if cache is not None:
+        cache.append(
+            (
+                selection,
+                assessment,
+            )
+        )
+
+    return assessment
+
+
+def _model_requirement_from_assessment(
+    roles,
+    selection,
+    assessment,
+):
+    if (
+        assessment.outcome
+        != _MODEL_HYPOTHETICAL
+    ):
+        return None
+
+    estimate = (
+        assessment.estimate
+    )
+
+    if estimate is None:
+        raise RuntimeError(
+            "Hypothetical model assessment "
+            "requires an estimate"
+        )
+
+    return WorkloadFitmentRequirement(
+        workload_id=(
+            _model_workload_id(
+                roles,
+                selection,
+            )
+        ),
+        modes=(
+            WorkloadFitmentMode(
+                mode_id=(
+                    "provider_estimated_"
+                    "accelerator"
+                ),
+                resource_kind=(
+                    ACCELERATOR_MEMORY
+                ),
+                required_memory_bytes=(
+                    estimate
+                    .estimated_accelerator_memory_bytes
+                ),
+                safety_margin_bytes=0,
+            ),
+        ),
+    )
+
+
 def _model_recommendation(
     settings,
     hardware,
     *,
     discovered_models=None,
     model_workload_estimator=None,
+    model_assessment_cache=None,
 ):
     selection = getattr(
         settings,
@@ -567,215 +894,35 @@ def _model_recommendation(
             + model_selection.model_key
         )
 
-        matches = (
-            _matching_discovered_models(
-                models,
+        assessment = (
+            _assess_model_selection(
                 model_selection,
+                models,
+                model_workload_estimator,
+                cache=(
+                    model_assessment_cache
+                ),
             )
         )
 
-        if len(matches) == 0:
-            notes.append(
-                label
-                + " could not be matched to "
-                "provider discovery, so its "
-                "memory fitment was not guessed."
-            )
-
-            continue
-
-        if len(matches) > 1:
-            notes.append(
-                label
-                + " matched multiple provider "
-                "discovery entries, so Companion "
-                "AI will not guess which workload "
-                "identity should be evaluated."
-            )
-
-            continue
-
-        model = matches[0]
-
-        if (
-            model.loaded_instance_count
-            > 0
-        ):
-            if (
-                _selection_is_provably_resident(
-                    model_selection,
-                    model,
-                )
-            ):
-                notes.append(
-                    label
-                    + " is already resident as "
-                    "the exact saved provider "
-                    "instance/configuration. Its "
-                    "memory footprint is already "
-                    "reflected in current hardware "
-                    "usage and is not charged "
-                    "against free VRAM again."
-                )
-
-                continue
-
-            if (
-                model.loaded_instance_count
-                == 1
-            ):
-                notes.append(
-                    label
-                    + " has one loaded provider "
-                    "instance, but the saved "
-                    "instance/configuration does "
-                    "not exactly prove that it is "
-                    "the selected resident "
-                    "workload. Current free VRAM "
-                    "may already include some or "
-                    "all of its footprint, so no "
-                    "additional-headroom "
-                    "classification is made."
-                )
-
-                continue
-
-            notes.append(
-                label
-                + " has multiple loaded provider "
-                "instances. Companion AI will not "
-                "guess which instance corresponds "
-                "to the saved selection, so no "
-                "additional-headroom "
-                "classification is made."
-            )
-
-            continue
-
-        try:
-            estimate = (
-                model_workload_estimator
-                .estimate(
-                    model_selection
-                )
-            )
-        except (
-            TypeError,
-            ValueError,
-            RuntimeError,
-        ) as exc:
-            notes.append(
-                label
-                + " could not be characterized "
-                "by the provider estimator: "
-                + str(
-                    exc
-                )
-            )
-
-            continue
-
-        if not isinstance(
-            estimate,
-            ModelWorkloadEstimate,
-        ):
-            notes.append(
-                label
-                + " returned an invalid provider "
-                "workload estimate, so its "
-                "fitment was not guessed."
-            )
-
-            continue
-
-        if not _estimate_matches_selection(
-            estimate,
-            model_selection,
-        ):
-            notes.append(
-                label
-                + " returned a provider estimate "
-                "for a different workload "
-                "identity, so it was ignored."
-            )
-
-            continue
-
-        notes.append(
+        notes.extend(
             label
-            + " is not currently loaded. Its "
-            "provider estimate is therefore "
-            "treated as additional accelerator "
-            "demand against current free "
-            "headroom."
+            + " "
+            + message
+            for message
+            in assessment.messages
         )
-
-        notes.append(
-            label
-            + " provider-reported total memory "
-            "estimate is "
-            + _gib_text(
-                estimate
-                .estimated_total_memory_bytes
-            )
-            + ". This value is informational; "
-            "Companion AI does not infer host RAM "
-            "usage by subtracting accelerator "
-            "memory."
-        )
-
-        if (
-            estimate.confidence
-            is not None
-        ):
-            notes.append(
-                label
-                + " provider estimate confidence: "
-                + estimate.confidence
-                + "."
-            )
-
-        accelerator_bytes = (
-            estimate
-            .estimated_accelerator_memory_bytes
-        )
-
-        if accelerator_bytes == 0:
-            notes.append(
-                label
-                + " reports no accelerator memory "
-                "requirement, so no accelerator "
-                "headroom classification is "
-                "needed."
-            )
-
-            continue
 
         requirement = (
-            WorkloadFitmentRequirement(
-                workload_id=(
-                    _model_workload_id(
-                        roles,
-                        model_selection,
-                    )
-                ),
-                modes=(
-                    WorkloadFitmentMode(
-                        mode_id=(
-                            "provider_estimated_"
-                            "accelerator"
-                        ),
-                        resource_kind=(
-                            ACCELERATOR_MEMORY
-                        ),
-                        required_memory_bytes=(
-                            accelerator_bytes
-                        ),
-                        safety_margin_bytes=0,
-                    ),
-                ),
+            _model_requirement_from_assessment(
+                roles,
+                model_selection,
+                assessment,
             )
         )
+
+        if requirement is None:
+            continue
 
         results.extend(
             advise_workload_fitment(
@@ -1094,6 +1241,481 @@ def _speech_recommendation(
 
 
 
+def _companion_runtime_recommendation(
+    settings,
+    hardware,
+    providers,
+    *,
+    discovered_models=None,
+    model_workload_estimator=None,
+    speech_workload_state=None,
+    model_assessment_cache=None,
+):
+    chat_selection = getattr(
+        settings,
+        "chat_model",
+        None,
+    )
+
+    speech_selection = getattr(
+        settings,
+        "speech_provider",
+        None,
+    )
+
+    if (
+        chat_selection is None
+        and speech_selection is None
+    ):
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status="not_configured",
+            message=(
+                "No Chat or speech runtime "
+                "workload is configured."
+            ),
+            notes=(
+                (
+                    "Creator is not part of the "
+                    "companion runtime phase."
+                ),
+            ),
+        )
+
+    notes = [
+        (
+            "Companion runtime includes Chat "
+            "and Speech only. Creator is not "
+            "part of this phase."
+        ),
+    ]
+
+    requirements = []
+    uncertain = []
+    unspecified = []
+    has_local = False
+    has_remote = False
+
+    if chat_selection is not None:
+        model_provider = getattr(
+            settings,
+            "model_provider",
+            None,
+        )
+
+        if (
+            model_provider is None
+            or model_provider.deployment
+            is None
+        ):
+            unspecified.append(
+                "Chat"
+            )
+
+        elif (
+            model_provider.deployment
+            == "remote"
+        ):
+            has_remote = True
+
+            notes.append(
+                "Chat is declared remote and "
+                "adds no local runtime demand."
+            )
+
+        else:
+            has_local = True
+
+            if (
+                discovered_models is None
+                or model_workload_estimator
+                is None
+            ):
+                uncertain.append(
+                    "Chat"
+                )
+
+                notes.append(
+                    "Chat local residency or "
+                    "provider resource estimation "
+                    "is unavailable."
+                )
+
+            else:
+                models = (
+                    _validate_discovered_models(
+                        discovered_models
+                    )
+                )
+
+                if not isinstance(
+                    model_workload_estimator,
+                    ModelWorkloadEstimator,
+                ):
+                    raise TypeError(
+                        "model_workload_estimator "
+                        "must implement "
+                        "ModelWorkloadEstimator"
+                    )
+
+                assessment = (
+                    _assess_model_selection(
+                        chat_selection,
+                        models,
+                        model_workload_estimator,
+                        cache=(
+                            model_assessment_cache
+                        ),
+                    )
+                )
+
+                label = (
+                    "Chat: "
+                    + chat_selection.model_key
+                )
+
+                notes.extend(
+                    label
+                    + " "
+                    + message
+                    for message
+                    in assessment.messages
+                )
+
+                if (
+                    assessment.outcome
+                    == _MODEL_UNCERTAIN
+                ):
+                    uncertain.append(
+                        "Chat"
+                    )
+
+                else:
+                    requirement = (
+                        _model_requirement_from_assessment(
+                            (
+                                "Chat",
+                            ),
+                            chat_selection,
+                            assessment,
+                        )
+                    )
+
+                    if (
+                        requirement
+                        is not None
+                    ):
+                        requirements.append(
+                            requirement
+                        )
+
+    if speech_selection is not None:
+        if (
+            speech_selection.deployment
+            is None
+        ):
+            unspecified.append(
+                "Speech"
+            )
+
+        elif (
+            speech_selection.deployment
+            == "remote"
+        ):
+            has_remote = True
+
+            notes.append(
+                "Speech is declared remote and "
+                "adds no local runtime demand."
+            )
+
+        else:
+            has_local = True
+
+            descriptor = _provider_by_id(
+                providers,
+                speech_selection.provider_id,
+            )
+
+            if (
+                descriptor is None
+                or descriptor.runtime_fitment
+                is None
+            ):
+                uncertain.append(
+                    "Speech"
+                )
+
+                notes.append(
+                    "Speech does not publish a "
+                    "characterized local runtime "
+                    "memory profile."
+                )
+
+            elif (
+                speech_workload_state
+                is None
+            ):
+                uncertain.append(
+                    "Speech"
+                )
+
+                notes.append(
+                    "Speech workload residency "
+                    "could not be verified."
+                )
+
+            elif not isinstance(
+                speech_workload_state,
+                SpeechWorkloadState,
+            ):
+                raise TypeError(
+                    "speech workload state must "
+                    "be a SpeechWorkloadState "
+                    "or None"
+                )
+
+            elif (
+                speech_workload_state
+                .workload_id
+                != descriptor
+                .runtime_fitment
+                .workload_id
+            ):
+                uncertain.append(
+                    "Speech"
+                )
+
+                notes.append(
+                    "Speech workload state "
+                    "identity does not match the "
+                    "characterized runtime "
+                    "workload."
+                )
+
+            elif (
+                speech_workload_state
+                .residency
+                == SPEECH_RESIDENCY_UNKNOWN
+            ):
+                uncertain.append(
+                    "Speech"
+                )
+
+                notes.extend(
+                    speech_workload_state.notes
+                )
+
+            elif (
+                speech_workload_state
+                .residency
+                == RESIDENT
+            ):
+                notes.extend(
+                    speech_workload_state.notes
+                )
+
+                notes.append(
+                    "Speech is already resident, "
+                    "so its current memory use is "
+                    "not added to free-memory "
+                    "demand again."
+                )
+
+            elif (
+                speech_workload_state
+                .residency
+                == NOT_RESIDENT
+            ):
+                notes.extend(
+                    speech_workload_state.notes
+                )
+
+                requirements.append(
+                    descriptor.runtime_fitment
+                )
+
+                notes.append(
+                    "Speech is not resident, so "
+                    "its characterized runtime "
+                    "profile is additional local "
+                    "demand."
+                )
+
+            else:
+                raise ValueError(
+                    "Unsupported speech workload "
+                    "residency state"
+                )
+
+    if unspecified:
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status=(
+                "deployment_unspecified"
+            ),
+            message=(
+                "Runtime fitment cannot be "
+                "combined until deployment "
+                "location is declared for: "
+                + ", ".join(
+                    unspecified
+                )
+                + "."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if uncertain:
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status=(
+                "local_profile_unavailable"
+            ),
+            message=(
+                "A confident combined local "
+                "runtime fitment cannot be "
+                "reported because workload "
+                "residency or characterization "
+                "is uncertain for: "
+                + ", ".join(
+                    uncertain
+                )
+                + "."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if (
+        not has_local
+        and has_remote
+    ):
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status="remote_not_evaluated",
+            message=(
+                "All configured Chat and Speech "
+                "runtime workloads are declared "
+                "remote, so they add no local "
+                "RAM or VRAM demand."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    if not requirements:
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status="fitment_available",
+            message=(
+                "No additional characterized "
+                "local memory demand is required "
+                "for the configured companion "
+                "runtime workloads."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    composition = (
+        compose_concurrent_fitment(
+            "phase:companion_runtime",
+            tuple(
+                requirements
+            ),
+        )
+    )
+
+    if (
+        not composition.complete
+        or composition.requirement
+        is None
+    ):
+        notes.append(
+            "Some concurrent runtime mode "
+            "combinations require different "
+            "resource kinds or incompatible "
+            "accelerator backends. Cross-resource "
+            "phase composition is not guessed."
+        )
+
+        return SystemFitmentRecommendation(
+            component_id=(
+                "companion_runtime"
+            ),
+            title="Companion runtime",
+            status=(
+                "local_profile_unavailable"
+            ),
+            message=(
+                "The configured local runtime "
+                "workloads cannot yet be "
+                "represented as one complete "
+                "concurrent fitment scenario."
+            ),
+            notes=tuple(
+                dict.fromkeys(
+                    notes
+                )
+            ),
+        )
+
+    results = advise_workload_fitment(
+        composition.requirement,
+        hardware,
+    )
+
+    return SystemFitmentRecommendation(
+        component_id=(
+            "companion_runtime"
+        ),
+        title="Companion runtime",
+        status="fitment_available",
+        message=(
+            "Additional local Chat and Speech "
+            "runtime demands that may need to "
+            "coexist are evaluated together. "
+            "Already-resident and remote "
+            "workloads are not charged again."
+        ),
+        fitment_results=results,
+        notes=tuple(
+            dict.fromkeys(
+                notes
+            )
+        ),
+    )
+
+
 def build_system_fitment_recommendations(
     settings,
     hardware,
@@ -1151,6 +1773,8 @@ def build_system_fitment_recommendations(
                 "AvailableSpeechProvider values"
             )
 
+    model_assessment_cache = []
+
     return (
         _model_recommendation(
             settings,
@@ -1161,6 +1785,9 @@ def build_system_fitment_recommendations(
             model_workload_estimator=(
                 model_workload_estimator
             ),
+            model_assessment_cache=(
+                model_assessment_cache
+            ),
         ),
         _speech_recommendation(
             settings,
@@ -1168,6 +1795,23 @@ def build_system_fitment_recommendations(
             providers,
             workload_state=(
                 speech_workload_state
+            ),
+        ),
+        _companion_runtime_recommendation(
+            settings,
+            hardware,
+            providers,
+            discovered_models=(
+                discovered_models
+            ),
+            model_workload_estimator=(
+                model_workload_estimator
+            ),
+            speech_workload_state=(
+                speech_workload_state
+            ),
+            model_assessment_cache=(
+                model_assessment_cache
             ),
         ),
     )

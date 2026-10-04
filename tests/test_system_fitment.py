@@ -1250,3 +1250,494 @@ def test_mismatched_speech_workload_state_is_not_used_for_fitment():
         for note
         in value.notes
     )
+
+
+def test_companion_runtime_combines_hypothetical_chat_and_speech():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    calls = []
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            calls.append(
+                selection.model_key
+            )
+
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "chat-resource"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    chat = model_selection(
+        "chat-model"
+    )
+
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="lmstudio",
+                deployment="local",
+                endpoint_url=(
+                    "http://models.test:1234"
+                ),
+            )
+        ),
+        chat_model=chat,
+        speech_provider=(
+            SpeechProviderSelection(
+                provider_id="qwen",
+                deployment="local",
+                endpoint_url=(
+                    "http://127.0.0.1:9000/"
+                    "api/synthesize"
+                ),
+            )
+        ),
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=6,
+            ),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="chat-model",
+                    display_name="Chat Model",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+            speech_workload_state=(
+                speech_state(
+                    NOT_RESIDENT
+                )
+            ),
+        ),
+        "companion_runtime",
+    )
+
+    assert calls == [
+        "chat-model",
+    ]
+
+    assert (
+        value.status
+        == "fitment_available"
+    )
+
+    assert len(
+        value.fitment_results
+    ) == 1
+
+    result = (
+        value.fitment_results[0]
+    )
+
+    assert (
+        result.workload_id
+        == "phase:companion_runtime"
+    )
+
+    assert (
+        result.required_memory_bytes
+        == 6 * GIB
+    )
+
+    assert (
+        result.safety_margin_bytes
+        == 512 * 1024 * 1024
+    )
+
+    assert (
+        result.classification
+        == CAPACITY_FIT_HEADROOM_LOW
+    )
+
+
+def test_companion_runtime_does_not_double_estimate_chat():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    calls = []
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            calls.append(
+                selection.model_key
+            )
+
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "chat-resource"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    chat = model_selection(
+        "chat-model"
+    )
+
+    values = (
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id="lmstudio",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                chat_model=chat,
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="chat-model",
+                    display_name="Chat Model",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        )
+    )
+
+    assert calls == [
+        "chat-model",
+    ]
+
+    assert (
+        recommendation_for(
+            values,
+            "model_provider",
+        ).fitment_results
+    )
+
+    assert (
+        recommendation_for(
+            values,
+            "companion_runtime",
+        ).fitment_results
+    )
+
+
+def test_companion_runtime_unknown_speech_blocks_confident_aggregate():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "chat-resource"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    chat = model_selection(
+        "chat-model"
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id="lmstudio",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                chat_model=chat,
+                speech_provider=(
+                    SpeechProviderSelection(
+                        provider_id="qwen",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://127.0.0.1:9000/"
+                            "api/synthesize"
+                        ),
+                    )
+                ),
+            ),
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="chat-model",
+                    display_name="Chat Model",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+        ),
+        "companion_runtime",
+    )
+
+    assert (
+        value.status
+        == "local_profile_unavailable"
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert (
+        "Speech"
+        in value.message
+    )
+
+
+def test_companion_runtime_resident_speech_is_not_added_again():
+    from app.model_catalog import (
+        AvailableModel,
+    )
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "chat-resource"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    chat = model_selection(
+        "chat-model"
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id="lmstudio",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                chat_model=chat,
+                speech_provider=(
+                    SpeechProviderSelection(
+                        provider_id="qwen",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://127.0.0.1:9000/"
+                            "api/synthesize"
+                        ),
+                    )
+                ),
+            ),
+            hardware(
+                gpu_total_gib=8,
+                gpu_free_gib=3,
+            ),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="lmstudio",
+                    endpoint_url=(
+                        "http://models.test:1234"
+                    ),
+                    model_key="chat-model",
+                    display_name="Chat Model",
+                    loaded=False,
+                    loaded_instance_count=0,
+                ),
+            ),
+            model_workload_estimator=(
+                Estimator()
+            ),
+            speech_workload_state=(
+                speech_state(
+                    RESIDENT
+                )
+            ),
+        ),
+        "companion_runtime",
+    )
+
+    result = (
+        value.fitment_results[0]
+    )
+
+    assert (
+        result.required_memory_bytes
+        == 2 * GIB
+    )
+
+    assert (
+        result.safety_margin_bytes
+        == 0
+    )
+
+    assert (
+        result.classification
+        == FITS_NOW
+    )
+
+
+def test_companion_runtime_excludes_creator_workload():
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            ApplicationSettings(
+                model_provider=(
+                    ModelProviderSelection(
+                        provider_id="lmstudio",
+                        deployment="local",
+                        endpoint_url=(
+                            "http://models.test:1234"
+                        ),
+                    )
+                ),
+                creator_model=(
+                    model_selection(
+                        "creator-model"
+                    )
+                ),
+            ),
+            hardware(),
+            providers(),
+        ),
+        "companion_runtime",
+    )
+
+    assert (
+        value.status
+        == "not_configured"
+    )
+
+    assert (
+        value.fitment_results
+        == ()
+    )
+
+    assert any(
+        "Creator"
+        in note
+        for note
+        in value.notes
+    )

@@ -7880,6 +7880,37 @@ def test_system_setup_recommendations_use_declared_topology_and_hardware(
             in speech["notes"]
         )
 
+        runtime = values[
+            "companion_runtime"
+        ]
+
+        assert (
+            runtime["status"]
+            == "fitment_available"
+        )
+
+        assert (
+            runtime[
+                "fitment_results"
+            ][0][
+                "classification"
+            ]
+            == (
+                "capacity_fit_headroom_low"
+            )
+        )
+
+        assert (
+            runtime[
+                "fitment_results"
+            ][0][
+                "workload_id"
+            ]
+            == (
+                "phase:companion_runtime"
+            )
+        )
+
         assert resolver_calls == [
             "qwen",
         ]
