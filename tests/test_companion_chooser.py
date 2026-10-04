@@ -15,6 +15,10 @@ from app.companion import CompanionProfile
 from app.voice_catalog import (
     AvailableVoice,
 )
+from app.creator.voice_audition import (
+    CreatorVoiceAuditionResult,
+    DEFAULT_CREATOR_VOICE_AUDITION_TEXT,
+)
 from app.creator.voice_selection import (
     ExistingVoiceSelection,
 )
@@ -4678,6 +4682,520 @@ def test_browser_creator_selects_existing_voice_by_opaque_id(
             .voice_selection
             == review.voice_selection
         )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_audition_is_read_only(
+    tmp_path,
+):
+    class FakeVoiceCatalog:
+        def list_voices(
+            self,
+        ):
+            return (
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="warm-voice.wav",
+                    display_name="Warm Voice",
+                ),
+            )
+
+    class FakeVoiceAuditioner:
+        def __init__(
+            self,
+        ):
+            self.calls = []
+
+        def audition(
+            self,
+            request,
+        ):
+            self.calls.append(
+                request
+            )
+
+            return CreatorVoiceAuditionResult(
+                audio=(
+                    b"RIFF"
+                    b"\x04\x00\x00\x00"
+                    b"WAVE"
+                ),
+                media_type="audio/wav",
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    auditioner = (
+        FakeVoiceAuditioner()
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            voice_catalog=(
+                FakeVoiceCatalog()
+            ),
+            creator_voice_auditioner=(
+                auditioner
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "voice_setup"
+        )
+
+        draft_id = (
+            creator_state.draft_id()
+        )
+
+        before = store.load(
+            draft_id
+        )
+
+        assert (
+            before.review_voice_selection
+            is None
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        choice = (
+            catalog[
+                "voices"
+            ][0]
+        )
+
+        request = Request(
+            server_url(
+                server,
+                "/api/creator/voices/audition",
+            ),
+            data=json.dumps(
+                {
+                    "voice_id": (
+                        choice[
+                            "id"
+                        ]
+                    ),
+                }
+            ).encode(
+                "utf-8"
+            ),
+            headers={
+                "Content-Type": (
+                    "application/json"
+                ),
+            },
+            method="POST",
+        )
+
+        with urlopen(
+            request,
+            timeout=2,
+        ) as response:
+            assert (
+                response.headers
+                .get_content_type()
+                == "audio/wav"
+            )
+
+            assert (
+                response.headers[
+                    "Cache-Control"
+                ]
+                == "no-store"
+            )
+
+            audio = response.read()
+
+        assert audio == (
+            b"RIFF"
+            b"\x04\x00\x00\x00"
+            b"WAVE"
+        )
+
+        assert len(
+            auditioner.calls
+        ) == 1
+
+        audition = (
+            auditioner.calls[0]
+        )
+
+        assert audition.voice == (
+            AvailableVoice(
+                provider_id=(
+                    "speech-provider"
+                ),
+                voice_id=(
+                    "warm-voice.wav"
+                ),
+                display_name=(
+                    "Warm Voice"
+                ),
+            )
+        )
+
+        assert audition.text == (
+            DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        )
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            is None
+        )
+
+        after = store.load(
+            draft_id
+        )
+
+        assert (
+            after.review_voice_selection
+            is None
+        )
+
+        assert (
+            after.updated_at
+            == before.updated_at
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voices/audition",
+                {
+                    "voice_id": (
+                        "voice-does-not-exist"
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+        assert len(
+            auditioner.calls
+        ) == 1
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            is None
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_audition_fails_closed_without_capability(
+    tmp_path,
+):
+    class FakeVoiceCatalog:
+        def list_voices(
+            self,
+        ):
+            return (
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="warm-voice.wav",
+                    display_name="Warm Voice",
+                ),
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            voice_catalog=(
+                FakeVoiceCatalog()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        choice_id = (
+            catalog[
+                "voices"
+            ][0][
+                "id"
+            ]
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voices/audition",
+                {
+                    "voice_id": (
+                        choice_id
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            is None
+        )
+
+        saved = store.load(
+            creator_state.draft_id()
+        )
+
+        assert (
+            saved.review_voice_selection
+            is None
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_audition_requires_voice_setup(
+    tmp_path,
+):
+    class FakeVoiceCatalog:
+        def list_voices(
+            self,
+        ):
+            return (
+                AvailableVoice(
+                    provider_id="speech-provider",
+                    voice_id="warm-voice.wav",
+                    display_name="Warm Voice",
+                ),
+            )
+
+    class FakeVoiceAuditioner:
+        def audition(
+            self,
+            request,
+        ):
+            return CreatorVoiceAuditionResult(
+                audio=b"preview",
+                media_type="audio/wav",
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=(
+                chooser.CreatorDraftStore(
+                    tmp_path
+                    / "creator-drafts"
+                )
+            ),
+            voice_catalog=(
+                FakeVoiceCatalog()
+            ),
+            creator_voice_auditioner=(
+                FakeVoiceAuditioner()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voices",
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voices/audition",
+                {
+                    "voice_id": (
+                        catalog[
+                            "voices"
+                        ][0][
+                            "id"
+                        ]
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .session()
+            .current_stage
+            .id
+            == "review"
+        )
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            is None
+        )
+
     finally:
         server.shutdown()
         server.server_close()

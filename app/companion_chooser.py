@@ -88,6 +88,13 @@ from app.creator.voice_selection import (
     ExistingVoiceSelection,
     VoiceSelection,
 )
+from app.creator.voice_audition import (
+    CreatorVoiceAuditionRequest,
+    CreatorVoiceAuditionResult,
+    CreatorVoiceAuditioner,
+    CreatorVoiceAuditionUnavailable,
+    DEFAULT_CREATOR_VOICE_AUDITION_TEXT,
+)
 from app.creator.session import (
     CreationSession,
 )
@@ -1937,6 +1944,7 @@ class CompanionChooserState:
         draft_store=None,
         voice_catalog=None,
         creator_resource_lifecycle=None,
+        creator_voice_auditioner=None,
     ):
         if (
             model_info is not None
@@ -1959,6 +1967,18 @@ class CompanionChooserState:
             raise TypeError(
                 "voice_catalog must implement "
                 "VoiceCatalog or be None"
+            )
+
+        if (
+            creator_voice_auditioner is not None
+            and not isinstance(
+                creator_voice_auditioner,
+                CreatorVoiceAuditioner,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_auditioner must implement "
+                "CreatorVoiceAuditioner or be None"
             )
 
         ordered = sorted(
@@ -1996,6 +2016,10 @@ class CompanionChooserState:
         self._draft_store = draft_store
         self._voice_catalog = (
             voice_catalog
+        )
+
+        self._creator_voice_auditioner = (
+            creator_voice_auditioner
         )
 
         self._creator_state = (
@@ -2141,6 +2165,118 @@ class CompanionChooserState:
             )
             in self._creator_voice_choices()
         ]
+
+    def audition_creator_voice(
+        self,
+        choice_id,
+    ):
+        """
+        Audition one available creator voice without accepting it.
+
+        Browser-facing choice ids remain opaque. The exact AvailableVoice is
+        resolved through the same catalog inventory used for selection.
+
+        This method performs no creator-state mutation and no draft save.
+        """
+
+        if (
+            not isinstance(
+                choice_id,
+                str,
+            )
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "voice_id is required"
+            )
+
+        session = (
+            self._creator_state
+            .session()
+        )
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        if (
+            session is None
+            or review is None
+            or session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator voice setup is not "
+                "ready for audition"
+            )
+
+        auditioner = (
+            self._creator_voice_auditioner
+        )
+
+        if auditioner is None:
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice audition is "
+                "not configured"
+            )
+
+        choice_id = (
+            choice_id.strip()
+        )
+
+        matches = [
+            voice
+            for (
+                candidate_id,
+                voice,
+            )
+            in self._creator_voice_choices()
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(
+                choice_id
+            )
+
+        if len(matches) != 1:
+            raise ValueError(
+                "Voice audition choice is ambiguous"
+            )
+
+        request = (
+            CreatorVoiceAuditionRequest(
+                voice=matches[0],
+                text=(
+                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+                ),
+            )
+        )
+
+        try:
+            result = (
+                auditioner.audition(
+                    request
+                )
+            )
+        except CreatorVoiceAuditionUnavailable:
+            raise
+        except Exception as exc:
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice audition failed"
+            ) from exc
+
+        if not isinstance(
+            result,
+            CreatorVoiceAuditionResult,
+        ):
+            raise CreatorVoiceAuditionUnavailable(
+                "Creator voice auditioner returned "
+                "an invalid result"
+            )
+
+        return result
 
     def serialized_creator_voice_selection(
         self,
@@ -3469,6 +3605,95 @@ class CompanionChooserRequestHandler(
                     .serialized_state()
                 ),
             }
+        )
+
+    def _handle_creator_voice_audition(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "voice_id",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator voice audition field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        voice_id = payload.get(
+            "voice_id"
+        )
+
+        if (
+            not isinstance(
+                voice_id,
+                str,
+            )
+            or not voice_id.strip()
+        ):
+            self._send_json_error(
+                "voice_id is required",
+                status=400,
+            )
+            return
+
+        try:
+            result = (
+                self.chooser_state
+                .audition_creator_voice(
+                    voice_id
+                )
+            )
+        except VoiceCatalogUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except CreatorVoiceAuditionUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except KeyError:
+            self._send_json_error(
+                "Voice not found",
+                status=404,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_bytes(
+            result.audio,
+            content_type=(
+                result.media_type
+            ),
         )
 
     def _handle_creator_voice_defer(
@@ -4897,6 +5122,13 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/creator/voices/audition"
+        ):
+            self._handle_creator_voice_audition()
+            return
+
+        if (
+            parsed.path
             == "/api/creator/voice/defer"
         ):
             self._handle_creator_voice_defer()
@@ -4998,6 +5230,7 @@ def create_companion_chooser_server(
     draft_store=None,
     voice_catalog=None,
     creator_resource_lifecycle=None,
+    creator_voice_auditioner=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -5018,6 +5251,9 @@ def create_companion_chooser_server(
         voice_catalog=voice_catalog,
         creator_resource_lifecycle=(
             creator_resource_lifecycle
+        ),
+        creator_voice_auditioner=(
+            creator_voice_auditioner
         ),
     )
 
