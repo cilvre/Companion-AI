@@ -1,0 +1,521 @@
+from copy import deepcopy
+
+import requests
+
+from app.creator.voice_candidate_storage import (
+    CreatorVoiceCandidateStorageError,
+    CreatorVoiceCandidateStore,
+)
+from app.creator.voice_design import (
+    CreatorVoiceDesignRequest,
+    CreatorVoiceDesignResult,
+    CreatorVoiceDesignUnavailable,
+)
+from app.creator.voice_identity import (
+    CreatorVoiceCandidateKind,
+)
+
+
+_DEFAULT_TIMEOUT_SECONDS = 180.0
+
+_VOICE_DESIGN_CONFIG_FIELDS = frozenset(
+    {
+        "endpoint_url",
+        "model",
+        "attention",
+        "generation",
+        "timeout_seconds",
+    }
+)
+
+
+def _required_text(
+    value,
+    *,
+    field_name,
+):
+    if not isinstance(
+        value,
+        str,
+    ):
+        raise TypeError(
+            f"{field_name} must be a string"
+        )
+
+    value = value.strip()
+
+    if not value:
+        raise ValueError(
+            f"{field_name} is required"
+        )
+
+    return value
+
+
+def _voice_design_config(
+    config,
+):
+    """
+    Extract only Qwen configuration owned by creator-time VoiceDesign.
+
+    The separate VoiceDesign endpoint is explicit. It is never inferred from
+    the ordinary runtime synthesis endpoint because the two service roles may
+    have different deployment locations, processes, or hardware.
+
+    runtime and provisioning configuration remain outside this adapter.
+    """
+
+    if config is None:
+        config = {}
+
+    if not isinstance(
+        config,
+        dict,
+    ):
+        raise TypeError(
+            "config must be an object or null"
+        )
+
+    voice_design = config.get(
+        "voice_design"
+    )
+
+    if not isinstance(
+        voice_design,
+        dict,
+    ):
+        raise ValueError(
+            "config.voice_design must be "
+            "an object"
+        )
+
+    voice_design = deepcopy(
+        voice_design
+    )
+
+    unknown = (
+        set(voice_design)
+        - _VOICE_DESIGN_CONFIG_FIELDS
+    )
+
+    if unknown:
+        raise ValueError(
+            "Unsupported config.voice_design "
+            "field: "
+            + ", ".join(
+                sorted(
+                    unknown
+                )
+            )
+        )
+
+    if "endpoint_url" not in voice_design:
+        raise ValueError(
+            "config.voice_design.endpoint_url "
+            "is required"
+        )
+
+    endpoint_url = _required_text(
+        voice_design[
+            "endpoint_url"
+        ],
+        field_name=(
+            "config.voice_design.endpoint_url"
+        ),
+    )
+
+    if "model" not in voice_design:
+        raise ValueError(
+            "config.voice_design.model "
+            "is required"
+        )
+
+    model = _required_text(
+        voice_design[
+            "model"
+        ],
+        field_name=(
+            "config.voice_design.model"
+        ),
+    )
+
+    attention = voice_design.get(
+        "attention"
+    )
+
+    if attention is not None:
+        attention = _required_text(
+            attention,
+            field_name=(
+                "config.voice_design.attention"
+            ),
+        )
+
+    generation = voice_design.get(
+        "generation",
+        {},
+    )
+
+    if not isinstance(
+        generation,
+        dict,
+    ):
+        raise TypeError(
+            "config.voice_design.generation "
+            "must be an object"
+        )
+
+    generation = deepcopy(
+        generation
+    )
+
+    timeout_seconds = (
+        voice_design.get(
+            "timeout_seconds",
+            _DEFAULT_TIMEOUT_SECONDS,
+        )
+    )
+
+    if (
+        isinstance(
+            timeout_seconds,
+            bool,
+        )
+        or not isinstance(
+            timeout_seconds,
+            (
+                int,
+                float,
+            ),
+        )
+    ):
+        raise TypeError(
+            "config.voice_design.timeout_seconds "
+            "must be a number"
+        )
+
+    timeout_seconds = float(
+        timeout_seconds
+    )
+
+    if timeout_seconds <= 0:
+        raise ValueError(
+            "config.voice_design.timeout_seconds "
+            "must be positive"
+        )
+
+    return {
+        "endpoint_url": endpoint_url,
+        "model": model,
+        "attention": attention,
+        "generation": generation,
+        "timeout_seconds": timeout_seconds,
+    }
+
+
+def _response_audio(
+    response,
+):
+    try:
+        content = response.content
+    except AttributeError as exc:
+        raise CreatorVoiceDesignUnavailable(
+            "Qwen VoiceDesign returned an "
+            "invalid response"
+        ) from exc
+
+    if not isinstance(
+        content,
+        (
+            bytes,
+            bytearray,
+        ),
+    ):
+        raise CreatorVoiceDesignUnavailable(
+            "Qwen VoiceDesign returned invalid "
+            "audio data"
+        )
+
+    content = bytes(
+        content
+    )
+
+    if (
+        len(content) < 12
+        or content[:4] != b"RIFF"
+        or content[8:12] != b"WAVE"
+    ):
+        raise CreatorVoiceDesignUnavailable(
+            "Qwen VoiceDesign did not return "
+            "WAV audio"
+        )
+
+    return content
+
+
+def _raise_for_response_error(
+    response,
+):
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        detail = ""
+
+        try:
+            detail = (
+                response.text
+                .strip()
+            )
+        except (
+            AttributeError,
+            TypeError,
+        ):
+            pass
+
+        message = (
+            "Qwen VoiceDesign request failed: "
+            f"{exc}"
+        )
+
+        if detail:
+            message += (
+                f" Response: {detail[:1000]}"
+            )
+
+        raise CreatorVoiceDesignUnavailable(
+            message
+        ) from exc
+
+
+class QwenCreatorVoiceDesignGenerator:
+    """
+    Creator-time adapter for the external Qwen VoiceDesign service.
+
+    The provider-neutral request contains only user Voice Setup intent. This
+    adapter owns Qwen transport/model configuration and resolves the currently
+    active creator draft through an injected callable.
+
+    Generated WAV audio is immediately stored as a draft-owned temporary
+    CreatorVoiceCandidate. Generation does not accept that candidate as
+    canonical, provision runtime delivery, or mutate creator resolution.
+    """
+
+    provider_id = "qwen"
+
+    def __init__(
+        self,
+        *,
+        config,
+        candidate_store,
+        draft_id_provider,
+        post=None,
+    ):
+        if not isinstance(
+            candidate_store,
+            CreatorVoiceCandidateStore,
+        ):
+            raise TypeError(
+                "candidate_store must be a "
+                "CreatorVoiceCandidateStore"
+            )
+
+        if not callable(
+            draft_id_provider
+        ):
+            raise TypeError(
+                "draft_id_provider must be callable"
+            )
+
+        if (
+            post is not None
+            and not callable(
+                post
+            )
+        ):
+            raise TypeError(
+                "post must be callable"
+            )
+
+        self._config = (
+            _voice_design_config(
+                config
+            )
+        )
+
+        self._candidate_store = (
+            candidate_store
+        )
+
+        self._draft_id_provider = (
+            draft_id_provider
+        )
+
+        self._post = (
+            requests.post
+            if post is None
+            else post
+        )
+
+    @property
+    def voice_design_config(
+        self,
+    ):
+        return deepcopy(
+            self._config
+        )
+
+    @property
+    def candidate_store(
+        self,
+    ):
+        return self._candidate_store
+
+    def _active_draft_id(
+        self,
+    ):
+        try:
+            draft_id = (
+                self._draft_id_provider()
+            )
+        except Exception as exc:
+            raise CreatorVoiceDesignUnavailable(
+                "Active creator draft could "
+                "not be resolved"
+            ) from exc
+
+        if (
+            not isinstance(
+                draft_id,
+                str,
+            )
+            or not draft_id.strip()
+        ):
+            raise CreatorVoiceDesignUnavailable(
+                "Voice Design requires an "
+                "active creator draft"
+            )
+
+        return draft_id.strip()
+
+    def generate_candidates(
+        self,
+        request: CreatorVoiceDesignRequest,
+    ) -> CreatorVoiceDesignResult:
+        if not isinstance(
+            request,
+            CreatorVoiceDesignRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "CreatorVoiceDesignRequest"
+            )
+
+        draft_id = (
+            self._active_draft_id()
+        )
+
+        config = (
+            self._config
+        )
+
+        payload = {
+            "text": (
+                request.preview_text
+            ),
+            "instruct": (
+                request.description
+            ),
+            "language": (
+                request.language
+            ),
+            "voice_design": {
+                "model": (
+                    config[
+                        "model"
+                    ]
+                ),
+                "attention": (
+                    config[
+                        "attention"
+                    ]
+                ),
+                "generation": (
+                    deepcopy(
+                        config[
+                            "generation"
+                        ]
+                    )
+                ),
+            },
+        }
+
+        try:
+            response = self._post(
+                config[
+                    "endpoint_url"
+                ],
+                json=payload,
+                timeout=(
+                    config[
+                        "timeout_seconds"
+                    ]
+                ),
+            )
+        except requests.RequestException as exc:
+            raise CreatorVoiceDesignUnavailable(
+                "Qwen VoiceDesign service "
+                "could not be reached"
+            ) from exc
+
+        _raise_for_response_error(
+            response
+        )
+
+        audio = _response_audio(
+            response
+        )
+
+        try:
+            stored = (
+                self
+                ._candidate_store
+                .save_wav(
+                    draft_id,
+                    provider_id=(
+                        self.provider_id
+                    ),
+                    kind=(
+                        CreatorVoiceCandidateKind
+                        .DESIGNED
+                    ),
+                    label=(
+                        "Designed voice preview"
+                    ),
+                    content=audio,
+                    reference_text=(
+                        request.preview_text
+                    ),
+                    language=(
+                        request.language
+                    ),
+                    media_type=(
+                        "audio/wav"
+                    ),
+                )
+            )
+
+        except (
+            OSError,
+            ValueError,
+            CreatorVoiceCandidateStorageError,
+        ) as exc:
+            raise CreatorVoiceDesignUnavailable(
+                "Generated Voice Design "
+                "candidate could not be stored"
+            ) from exc
+
+        return CreatorVoiceDesignResult(
+            candidates=(
+                stored.listing,
+            )
+        )

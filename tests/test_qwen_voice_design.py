@@ -1,0 +1,831 @@
+from io import BytesIO
+import wave
+
+import pytest
+import requests
+
+from app.companion_chooser import (
+    CompanionCreatorWebState,
+)
+from app.creator.creator_draft_storage import (
+    CreatorDraftStore,
+)
+from app.creator.voice_candidate_storage import (
+    CreatorVoiceCandidateStore,
+)
+from app.creator.voice_design import (
+    CreatorVoiceDesignGenerator,
+    CreatorVoiceDesignRequest,
+    CreatorVoiceDesignUnavailable,
+    DEFAULT_CREATOR_VOICE_DESIGN_TEXT,
+)
+from app.creator.voice_identity import (
+    CreatorVoiceCandidateKind,
+)
+from app.qwen_voice_design import (
+    QwenCreatorVoiceDesignGenerator,
+)
+
+
+MODEL_ID = (
+    "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+)
+
+
+def wav_bytes():
+    output = BytesIO()
+
+    with wave.open(
+        output,
+        "wb",
+    ) as wav:
+        wav.setnchannels(
+            1
+        )
+
+        wav.setsampwidth(
+            2
+        )
+
+        wav.setframerate(
+            24000
+        )
+
+        wav.writeframes(
+            b"\x00\x00"
+            * 240
+        )
+
+    return output.getvalue()
+
+
+VALID_WAV = wav_bytes()
+
+
+class FakeResponse:
+    def __init__(
+        self,
+        *,
+        content=VALID_WAV,
+        status_code=200,
+        text="",
+    ):
+        self.content = content
+        self.status_code = (
+            status_code
+        )
+        self.text = text
+
+    def raise_for_status(
+        self,
+    ):
+        if self.status_code >= 400:
+            raise requests.HTTPError(
+                f"{self.status_code} "
+                "Server Error"
+            )
+
+
+def config():
+    return {
+        "runtime": {
+            "model": (
+                "Qwen/"
+                "Qwen3-TTS-12Hz-0.6B-Base"
+            ),
+        },
+        "voice_design": {
+            "endpoint_url": (
+                "http://qwen-design.test/"
+                "api/voice-design"
+            ),
+            "model": MODEL_ID,
+            "attention": "sdpa",
+            "generation": {
+                "do_sample": True,
+                "temperature": 0.75,
+            },
+            "timeout_seconds": 240,
+        },
+        "provisioning": {
+            "model": (
+                "Qwen/"
+                "Qwen3-TTS-12Hz-1.7B-Base"
+            ),
+        },
+    }
+
+
+def request():
+    return CreatorVoiceDesignRequest(
+        description=(
+            "Warm, natural adult voice "
+            "with calm conversational "
+            "delivery."
+        ),
+        preview_text=(
+            DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        ),
+        language="English",
+    )
+
+
+def environment(
+    tmp_path,
+    *,
+    post=None,
+    supplied_config=None,
+):
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    creator = CompanionCreatorWebState(
+        None,
+        draft_store=draft_store,
+    )
+
+    creator.start()
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            draft_store
+        )
+    )
+
+    generator = (
+        QwenCreatorVoiceDesignGenerator(
+            config=(
+                config()
+                if supplied_config
+                is None
+                else supplied_config
+            ),
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                creator.draft_id
+            ),
+            post=post,
+        )
+    )
+
+    return (
+        generator,
+        creator,
+        candidate_store,
+    )
+
+
+def test_qwen_design_generator_implements_provider_neutral_contract(
+    tmp_path,
+):
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert isinstance(
+        generator,
+        CreatorVoiceDesignGenerator,
+    )
+
+
+def test_qwen_design_requires_explicit_separate_endpoint(
+    tmp_path,
+):
+    value = config()
+
+    del value[
+        "voice_design"
+    ][
+        "endpoint_url"
+    ]
+
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "voice_design.endpoint_url"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_does_not_infer_endpoint_from_runtime_configuration(
+    tmp_path,
+):
+    value = {
+        "runtime": {
+            "model": "runtime-model",
+            "endpoint_url": (
+                "http://runtime.test/"
+                "api/synthesize"
+            ),
+        },
+        "voice_design": {
+            "model": MODEL_ID,
+        },
+    }
+
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "voice_design.endpoint_url"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_copies_provider_configuration(
+    tmp_path,
+):
+    supplied = config()
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=supplied,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    supplied[
+        "voice_design"
+    ][
+        "generation"
+    ][
+        "temperature"
+    ] = 0.1
+
+    assert (
+        generator
+        .voice_design_config[
+            "generation"
+        ][
+            "temperature"
+        ]
+        == 0.75
+    )
+
+
+def test_qwen_design_posts_only_voice_design_contract_and_stores_candidate(
+    tmp_path,
+):
+    captured = {}
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured[
+            "url"
+        ] = url
+
+        captured[
+            "json"
+        ] = json
+
+        captured[
+            "timeout"
+        ] = timeout
+
+        return FakeResponse()
+
+    (
+        generator,
+        creator,
+        candidate_store,
+    ) = environment(
+        tmp_path,
+        post=fake_post,
+    )
+
+    result = (
+        generator
+        .generate_candidates(
+            request()
+        )
+    )
+
+    assert captured[
+        "url"
+    ] == (
+        "http://qwen-design.test/"
+        "api/voice-design"
+    )
+
+    assert captured[
+        "timeout"
+    ] == 240.0
+
+    assert captured[
+        "json"
+    ] == {
+        "text": (
+            DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        ),
+        "instruct": (
+            "Warm, natural adult voice "
+            "with calm conversational "
+            "delivery."
+        ),
+        "language": "English",
+        "voice_design": {
+            "model": MODEL_ID,
+            "attention": "sdpa",
+            "generation": {
+                "do_sample": True,
+                "temperature": 0.75,
+            },
+        },
+    }
+
+    assert (
+        "runtime"
+        not in captured[
+            "json"
+        ]
+    )
+
+    assert (
+        "provisioning"
+        not in captured[
+            "json"
+        ]
+    )
+
+    assert len(
+        result.candidates
+    ) == 1
+
+    listing = (
+        result.candidates[0]
+    )
+
+    candidate = (
+        listing.candidate
+    )
+
+    assert (
+        candidate.provider_id
+        == "qwen"
+    )
+
+    assert (
+        candidate.kind
+        is CreatorVoiceCandidateKind.DESIGNED
+    )
+
+    assert (
+        listing.label
+        == "Designed voice preview"
+    )
+
+    draft_id = (
+        creator.draft_id()
+    )
+
+    assert draft_id is not None
+
+    restored = (
+        candidate_store.load(
+            draft_id,
+            candidate.candidate_id,
+        )
+    )
+
+    assert (
+        restored.listing
+        == listing
+    )
+
+    assert (
+        restored.audio_path
+        .read_bytes()
+        == VALID_WAV
+    )
+
+    assert (
+        restored.reference_text
+        == (
+            DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        )
+    )
+
+    assert (
+        restored.language
+        == "English"
+    )
+
+
+def test_qwen_design_uses_current_draft_at_generation_time(
+    tmp_path,
+):
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    first = CompanionCreatorWebState(
+        None,
+        draft_store=draft_store,
+    )
+
+    first.start()
+
+    first_id = first.draft_id()
+
+    second = CompanionCreatorWebState(
+        None,
+        draft_store=draft_store,
+    )
+
+    second.start()
+
+    second_id = second.draft_id()
+
+    active = {
+        "draft_id": second_id,
+    }
+
+    store = CreatorVoiceCandidateStore(
+        draft_store
+    )
+
+    generator = (
+        QwenCreatorVoiceDesignGenerator(
+            config=config(),
+            candidate_store=store,
+            draft_id_provider=(
+                lambda: active[
+                    "draft_id"
+                ]
+            ),
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    result = generator.generate_candidates(
+        request()
+    )
+
+    candidate_id = (
+        result
+        .candidates[0]
+        .candidate
+        .candidate_id
+    )
+
+    assert first_id is not None
+    assert second_id is not None
+
+    assert store.list(
+        first_id
+    ) == ()
+
+    assert (
+        store.load(
+            second_id,
+            candidate_id,
+        )
+        .listing
+        == result.candidates[0]
+    )
+
+
+def test_qwen_design_requires_active_creator_draft(
+    tmp_path,
+):
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    calls = []
+
+    generator = (
+        QwenCreatorVoiceDesignGenerator(
+            config=config(),
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+            post=(
+                lambda *args, **kwargs: (
+                    calls.append(
+                        (
+                            args,
+                            kwargs,
+                        )
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceDesignUnavailable,
+        match="active creator draft",
+    ):
+        generator.generate_candidates(
+            request()
+        )
+
+    assert calls == []
+
+
+def test_qwen_design_wraps_transport_failure(
+    tmp_path,
+):
+    def broken_post(
+        *args,
+        **kwargs,
+    ):
+        raise requests.ConnectionError(
+            "offline"
+        )
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            post=broken_post,
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceDesignUnavailable,
+        match="could not be reached",
+    ):
+        generator.generate_candidates(
+            request()
+        )
+
+
+def test_qwen_design_includes_service_error_body(
+    tmp_path,
+):
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse(
+                        status_code=503,
+                        text=(
+                            '{"detail":'
+                            '"gpu failure"}'
+                        ),
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceDesignUnavailable,
+        match="gpu failure",
+    ):
+        generator.generate_candidates(
+            request()
+        )
+
+
+def test_qwen_design_rejects_non_wav_response(
+    tmp_path,
+):
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse(
+                        content=(
+                            b'{"status":"ok"}'
+                        )
+                    )
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceDesignUnavailable,
+        match="WAV audio",
+    ):
+        generator.generate_candidates(
+            request()
+        )
+
+
+def test_qwen_design_rejects_non_request(
+    tmp_path,
+):
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="CreatorVoiceDesignRequest",
+    ):
+        generator.generate_candidates(
+            "voice request"
+        )
+
+
+def test_qwen_design_rejects_invalid_post(
+    tmp_path,
+):
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="post",
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=config(),
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+            post="not-callable",
+        )
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "model",
+        "endpoint_url",
+    ),
+)
+def test_qwen_design_requires_provider_identity_fields(
+    tmp_path,
+    field_name,
+):
+    value = config()
+
+    del value[
+        "voice_design"
+    ][
+        field_name
+    ]
+
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=field_name,
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_rejects_unknown_voice_design_config(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "runtime"
+    ] = {
+        "model": "wrong-boundary",
+    }
+
+    draft_store = CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported",
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    draft_store
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_ignores_other_provider_config_sections(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "runtime"
+    ] = "owned elsewhere"
+
+    value[
+        "provisioning"
+    ] = [
+        "owned",
+        "elsewhere",
+    ]
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=value,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "model"
+        ]
+        == MODEL_ID
+    )
