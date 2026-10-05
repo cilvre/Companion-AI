@@ -93,6 +93,13 @@ from app.creator.voice_selection import (
     ExistingVoiceSelection,
     VoiceSelection,
 )
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
+from app.creator.voice_workspace import (
+    CreatorVoiceSetupFlow,
+    CreatorVoiceSetupWorkspace,
+)
 from app.creator.voice_audition import (
     CreatorVoiceAuditionRequest,
     CreatorVoiceAuditionResult,
@@ -385,6 +392,12 @@ class CompanionCreatorWebState:
         self._session_token = None
         self._consecutive_synthesis_failures = 0
         self._review = None
+        self._voice_setup_workspace = (
+            CreatorVoiceSetupWorkspace()
+        )
+        self._voice_setup_resolution = (
+            CreatorVoiceSetupResolution()
+        )
 
         self._reset_resource_release_state_locked()
 
@@ -626,6 +639,12 @@ class CompanionCreatorWebState:
                 self
                 ._consecutive_synthesis_failures
             ),
+            voice_setup_workspace=(
+                self._voice_setup_workspace
+            ),
+            voice_setup_resolution=(
+                self._voice_setup_resolution
+            ),
             review=self._review,
         )
 
@@ -717,6 +736,12 @@ class CompanionCreatorWebState:
                 self._session_token = None
                 self._consecutive_synthesis_failures = 0
                 self._review = None
+                self._voice_setup_workspace = (
+                    CreatorVoiceSetupWorkspace()
+                )
+                self._voice_setup_resolution = (
+                    CreatorVoiceSetupResolution()
+                )
 
                 self._draft_id = None
                 self._draft_created_at = None
@@ -855,6 +880,12 @@ class CompanionCreatorWebState:
             )
             self._consecutive_synthesis_failures = 0
             self._review = None
+            self._voice_setup_workspace = (
+                CreatorVoiceSetupWorkspace()
+            )
+            self._voice_setup_resolution = (
+                CreatorVoiceSetupResolution()
+            )
 
             self._reset_resource_release_state_locked()
 
@@ -985,6 +1016,12 @@ class CompanionCreatorWebState:
             )
 
             self._review = review
+            self._voice_setup_workspace = (
+                draft.voice_setup_workspace
+            )
+            self._voice_setup_resolution = (
+                draft.voice_setup_resolution
+            )
 
             self._reset_resource_release_state_locked()
 
@@ -1694,6 +1731,9 @@ class CompanionCreatorWebState:
                         )
                     ),
                 },
+                "voice_setup": (
+                    self._serialize_voice_setup_locked()
+                ),
             }
 
     def update_review_synthesis(
@@ -1795,17 +1835,158 @@ class CompanionCreatorWebState:
 
         return snapshot
 
+    def voice_setup_workspace(
+        self,
+    ):
+        with self._lock:
+            return (
+                self
+                ._voice_setup_workspace
+            )
+
+    def voice_setup_resolution(
+        self,
+    ):
+        with self._lock:
+            return (
+                self
+                ._voice_setup_resolution
+            )
+
+    def _require_voice_setup_locked(
+        self,
+    ):
+        if self._review is None:
+            raise RuntimeError(
+                "Companion review is not ready"
+            )
+
+        if (
+            self._session is None
+            or self._session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator voice setup is not ready"
+            )
+
+    def set_voice_setup_flow(
+        self,
+        flow,
+    ):
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            if flow is not None:
+                try:
+                    flow = (
+                        CreatorVoiceSetupFlow(
+                            flow
+                        )
+                    )
+                except (
+                    TypeError,
+                    ValueError,
+                ) as exc:
+                    raise ValueError(
+                        "flow must be design, "
+                        "clone, or null"
+                    ) from exc
+
+            self._voice_setup_workspace = (
+                CreatorVoiceSetupWorkspace(
+                    active_flow=flow,
+                    clone=(
+                        self
+                        ._voice_setup_workspace
+                        .clone
+                    ),
+                )
+            )
+
+            self._autosave_locked()
+
+            return (
+                self
+                ._voice_setup_workspace
+            )
+
+    def resolve_voice_setup(
+        self,
+        resolution,
+    ):
+        if not isinstance(
+            resolution,
+            CreatorVoiceSetupResolution,
+        ):
+            raise TypeError(
+                "resolution must be a "
+                "CreatorVoiceSetupResolution"
+            )
+
+        if not resolution.resolved:
+            raise ValueError(
+                "Voice Setup resolution must "
+                "be resolved"
+            )
+
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            self._voice_setup_resolution = (
+                resolution
+            )
+
+            self._autosave_locked()
+
+            return (
+                self
+                ._voice_setup_resolution
+            )
+
+    def _serialize_voice_setup_locked(
+        self,
+    ):
+        resolution = (
+            self
+            ._voice_setup_resolution
+        )
+
+        return {
+            "workspace": (
+                self
+                ._voice_setup_workspace
+                .to_mapping()
+            ),
+            "resolution": {
+                "resolved": (
+                    resolution.resolved
+                ),
+                "has_voice": (
+                    resolution.has_voice
+                ),
+                "disposition": (
+                    resolution
+                    .disposition
+                    .value
+                    if resolution
+                    .disposition
+                    is not None
+                    else None
+                ),
+            },
+        }
+
     def update_review_voice_selection(
         self,
         voice_selection,
     ):
         """
-        Save an explicit Voice Setup choice.
+        Reject the retired live VoiceSelection mutation path.
 
-        Persistence is immediate through the normal creator autosave path.
-        Resource handoff is intentionally not triggered by saving a choice;
-        a concrete voice workload will request resources when it actually
-        needs them.
+        Legacy VoiceSelection values remain readable only for schema-2
+        migration. Current creator state is owned by
+        CreatorVoiceSetupWorkspace and CreatorVoiceSetupResolution.
         """
 
         if not isinstance(
@@ -1818,41 +1999,18 @@ class CompanionCreatorWebState:
             )
 
         with self._lock:
-            if self._session is None:
-                raise RuntimeError(
-                    "Companion creator has not "
-                    "been started"
-                )
+            self._require_voice_setup_locked()
 
-            if (
-                self._review is None
-                or self._session.current_stage.id
-                != "voice_setup"
-            ):
-                raise RuntimeError(
-                    "Creator voice setup is not ready"
-                )
-
-            self._review = (
-                self._review
-                .with_voice_selection(
-                    voice_selection
-                )
-            )
-
-            self._autosave_locked()
-
-            review = self._review
-
-
-
-        return review
+        raise RuntimeError(
+            "Legacy creator voice selection is no longer "
+            "supported; use Voice Setup resolution"
+        )
 
     def mark_creation_succeeded(
         self,
     ):
         """
-        Complete review and the final creation stage after persistence.
+        Complete Voice Setup and the final creation stage after persistence.
 
         This method performs no companion filesystem persistence itself.
         The caller must cross create_companion() successfully first.
@@ -1868,8 +2026,9 @@ class CompanionCreatorWebState:
                 )
 
             if not (
-                self._review
-                .voice_setup_resolved
+                self
+                ._voice_setup_resolution
+                .resolved
             ):
                 raise ValueError(
                     "Voice Setup must be completed "
@@ -2740,21 +2899,51 @@ class CompanionChooserState:
         self,
     ):
         """
-        Explicitly finish Voice Setup without configuring speech yet.
+        Resolve Voice Setup as intentionally deferred.
 
-        This persists DeferredVoiceSelection rather than None so resumed
-        drafts can distinguish "Not now" from an unfinished decision.
+        Deferred means the user chose "Not now". It is distinct from both
+        unresolved Voice Setup and an affirmative no-voice choice.
         """
 
-        selection = (
-            DeferredVoiceSelection()
+        resolution = (
+            CreatorVoiceSetupResolution
+            .deferred()
         )
 
-        self._creator_state.update_review_voice_selection(
-            selection
+        self._creator_state.resolve_voice_setup(
+            resolution
         )
 
-        return selection
+        return resolution
+
+    def choose_no_creator_voice(
+        self,
+    ):
+        """
+        Resolve Voice Setup with an affirmative no-speech choice.
+        """
+
+        resolution = (
+            CreatorVoiceSetupResolution
+            .no_voice()
+        )
+
+        self._creator_state.resolve_voice_setup(
+            resolution
+        )
+
+        return resolution
+
+    def set_creator_voice_setup_flow(
+        self,
+        flow,
+    ):
+        return (
+            self._creator_state
+            .set_voice_setup_flow(
+                flow
+            )
+        )
 
     def _register_created_companion_locked(
         self,
@@ -2882,18 +3071,25 @@ class CompanionChooserState:
                     "ready for creation"
                 )
 
-            if not review.voice_setup_resolved:
+            voice_resolution = (
+                self._creator_state
+                .voice_setup_resolution()
+            )
+
+            if not voice_resolution.resolved:
                 raise ValueError(
-                    "Choose a voice or choose Not now "
+                    "Complete Voice Setup, choose "
+                    "Not now, or choose No voice "
                     "before creating the companion"
                 )
 
             seed = finalize_creation_review(
-                review
+                review,
+                voice_resolution=(
+                    voice_resolution
+                ),
             )
 
-            # create_companion() owns collision checks, filesystem writes,
-            # memory initialization, seed-memory writes, and rollback.
             companion = create_companion(
                 seed
             )
@@ -2907,8 +3103,6 @@ class CompanionChooserState:
                     "return a CompanionProfile"
                 )
 
-            # Record successful persistence before any later cleanup step so
-            # repeated requests cannot create a second companion.
             self._register_created_companion_locked(
                 companion
             )

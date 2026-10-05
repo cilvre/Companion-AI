@@ -52,9 +52,18 @@ from app.creator.voice_selection import (
     VoiceCloneSample,
     VoiceSelection,
 )
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
+from app.creator.voice_workspace import (
+    CreatorVoiceSetupWorkspace,
+)
 
 
-CREATOR_DRAFT_SCHEMA_VERSION = 2
+CREATOR_DRAFT_SCHEMA_VERSION = 3
 
 _STAGE_IDS = tuple(
     stage.id
@@ -1496,6 +1505,119 @@ def _voice_selection_from_mapping(
     )
 
 
+def _voice_setup_resolution_to_mapping(
+    value,
+):
+    if not isinstance(
+        value,
+        CreatorVoiceSetupResolution,
+    ):
+        raise TypeError(
+            "voice setup resolution must be a "
+            "CreatorVoiceSetupResolution"
+        )
+
+    canonical = (
+        value.canonical_voice
+    )
+
+    return {
+        "canonical_voice": (
+            None
+            if canonical is None
+            else {
+                "canonical_voice_id": (
+                    canonical
+                    .canonical_voice_id
+                ),
+                "source_provider_id": (
+                    canonical
+                    .source_provider_id
+                ),
+                "source_candidate_id": (
+                    canonical
+                    .source_candidate_id
+                ),
+                "source_kind": (
+                    canonical
+                    .source_kind
+                    .value
+                ),
+            }
+        ),
+        "disposition": (
+            value.disposition.value
+            if value.disposition
+            is not None
+            else None
+        ),
+    }
+
+
+def _voice_setup_resolution_from_mapping(
+    value,
+):
+    _require_exact_keys(
+        value,
+        {
+            "canonical_voice",
+            "disposition",
+        },
+        label=(
+            "creator voice setup resolution"
+        ),
+    )
+
+    canonical_value = value[
+        "canonical_voice"
+    ]
+
+    canonical = None
+
+    if canonical_value is not None:
+        _require_exact_keys(
+            canonical_value,
+            {
+                "canonical_voice_id",
+                "source_provider_id",
+                "source_candidate_id",
+                "source_kind",
+            },
+            label=(
+                "creator canonical voice"
+            ),
+        )
+
+        canonical = CanonicalVoiceIdentity(
+            canonical_voice_id=(
+                canonical_value[
+                    "canonical_voice_id"
+                ]
+            ),
+            source_provider_id=(
+                canonical_value[
+                    "source_provider_id"
+                ]
+            ),
+            source_candidate_id=(
+                canonical_value[
+                    "source_candidate_id"
+                ]
+            ),
+            source_kind=(
+                canonical_value[
+                    "source_kind"
+                ]
+            ),
+        )
+
+    return CreatorVoiceSetupResolution(
+        canonical_voice=canonical,
+        disposition=value[
+            "disposition"
+        ],
+    )
+
 @dataclass(
     frozen=True,
 )
@@ -1534,10 +1656,20 @@ class CreatorDraft:
 
     review_synthesis_edited: bool = False
 
+    # Transitional compatibility surface for legacy callers only.
+    # Schema 3 never serializes this field.
     review_voice_selection: (
         VoiceSelection
         | None
     ) = None
+
+    voice_setup_workspace: (
+        CreatorVoiceSetupWorkspace
+    ) = CreatorVoiceSetupWorkspace()
+
+    voice_setup_resolution: (
+        CreatorVoiceSetupResolution
+    ) = CreatorVoiceSetupResolution()
 
     schema_version: int = (
         CREATOR_DRAFT_SCHEMA_VERSION
@@ -1729,6 +1861,24 @@ class CreatorDraft:
                 "review synthesis"
             )
 
+        if not isinstance(
+            self.voice_setup_workspace,
+            CreatorVoiceSetupWorkspace,
+        ):
+            raise TypeError(
+                "voice_setup_workspace must be a "
+                "CreatorVoiceSetupWorkspace"
+            )
+
+        if not isinstance(
+            self.voice_setup_resolution,
+            CreatorVoiceSetupResolution,
+        ):
+            raise TypeError(
+                "voice_setup_resolution must be a "
+                "CreatorVoiceSetupResolution"
+            )
+
         session_answers = (
             self.session
             .answer_mapping()
@@ -1879,6 +2029,8 @@ class CreatorDraft:
         synthesis_state,
         consecutive_synthesis_failures=0,
         review=None,
+        voice_setup_workspace=None,
+        voice_setup_resolution=None,
     ):
         """
         Capture restart-safe state from the current in-memory creator.
@@ -1912,6 +2064,16 @@ class CreatorDraft:
             raise TypeError(
                 "review must be a "
                 "CompanionCreationReview or None"
+            )
+
+        if voice_setup_workspace is None:
+            voice_setup_workspace = (
+                CreatorVoiceSetupWorkspace()
+            )
+
+        if voice_setup_resolution is None:
+            voice_setup_resolution = (
+                CreatorVoiceSetupResolution()
             )
 
         session_state = (
@@ -1964,10 +2126,12 @@ class CreatorDraft:
                 if review is not None
                 else False
             ),
-            review_voice_selection=(
-                review.voice_selection
-                if review is not None
-                else None
+            review_voice_selection=None,
+            voice_setup_workspace=(
+                voice_setup_workspace
+            ),
+            voice_setup_resolution=(
+                voice_setup_resolution
             ),
         )
 
@@ -2026,14 +2190,21 @@ class CreatorDraft:
                         self
                         .review_synthesis_edited
                     ),
-                    "voice_selection": (
-                        _voice_selection_to_mapping(
-                            self
-                            .review_voice_selection
-                        )
-                    ),
                 }
             ),
+            "voice_setup": {
+                "workspace": (
+                    self
+                    .voice_setup_workspace
+                    .to_mapping()
+                ),
+                "resolution": (
+                    _voice_setup_resolution_to_mapping(
+                        self
+                        .voice_setup_resolution
+                    )
+                ),
+            },
         }
 
     @classmethod
@@ -2041,22 +2212,19 @@ class CreatorDraft:
         cls,
         value,
     ):
-        _require_exact_keys(
+        if not isinstance(
             value,
-            {
-                "schema_version",
-                "draft_id",
-                "created_at",
-                "updated_at",
-                "display_name",
-                "session",
-                "revisions",
-                "synthesis",
-                "consecutive_synthesis_failures",
-                "review",
-            },
-            label="creator draft",
-        )
+            Mapping,
+        ):
+            raise TypeError(
+                "creator draft must be an object"
+            )
+
+        if "schema_version" not in value:
+            raise ValueError(
+                "creator draft is missing field: "
+                "schema_version"
+            )
 
         schema_version = value[
             "schema_version"
@@ -2074,6 +2242,7 @@ class CreatorDraft:
             or schema_version
             not in {
                 1,
+                2,
                 CREATOR_DRAFT_SCHEMA_VERSION,
             }
         ):
@@ -2081,6 +2250,33 @@ class CreatorDraft:
                 "unsupported creator draft "
                 "schema_version"
             )
+
+        expected_fields = {
+            "schema_version",
+            "draft_id",
+            "created_at",
+            "updated_at",
+            "display_name",
+            "session",
+            "revisions",
+            "synthesis",
+            "consecutive_synthesis_failures",
+            "review",
+        }
+
+        if (
+            schema_version
+            == CREATOR_DRAFT_SCHEMA_VERSION
+        ):
+            expected_fields.add(
+                "voice_setup"
+            )
+
+        _require_exact_keys(
+            value,
+            expected_fields,
+            label="creator draft",
+        )
 
         revision_values = value[
             "revisions"
@@ -2109,7 +2305,7 @@ class CreatorDraft:
 
         review_synthesis = None
         review_synthesis_edited = False
-        review_voice_selection = None
+        legacy_voice_selection = None
 
         if review_value is not None:
             if schema_version == 1:
@@ -2117,11 +2313,16 @@ class CreatorDraft:
                     "synthesis",
                     "synthesis_edited",
                 }
-            else:
+            elif schema_version == 2:
                 expected_review_fields = {
                     "synthesis",
                     "synthesis_edited",
                     "voice_selection",
+                }
+            else:
+                expected_review_fields = {
+                    "synthesis",
+                    "synthesis_edited",
                 }
 
             _require_exact_keys(
@@ -2183,17 +2384,67 @@ class CreatorDraft:
                 ]
             )
 
-            if (
-                schema_version
-                == CREATOR_DRAFT_SCHEMA_VERSION
-            ):
-                review_voice_selection = (
+            if schema_version == 2:
+                legacy_voice_selection = (
                     _voice_selection_from_mapping(
                         review_value[
                             "voice_selection"
                         ]
                     )
                 )
+
+        voice_setup_workspace = (
+            CreatorVoiceSetupWorkspace()
+        )
+
+        voice_setup_resolution = (
+            CreatorVoiceSetupResolution()
+        )
+
+        if (
+            schema_version
+            == CREATOR_DRAFT_SCHEMA_VERSION
+        ):
+            voice_setup_value = value[
+                "voice_setup"
+            ]
+
+            _require_exact_keys(
+                voice_setup_value,
+                {
+                    "workspace",
+                    "resolution",
+                },
+                label=(
+                    "creator voice setup"
+                ),
+            )
+
+            voice_setup_workspace = (
+                CreatorVoiceSetupWorkspace
+                .from_mapping(
+                    voice_setup_value[
+                        "workspace"
+                    ]
+                )
+            )
+
+            voice_setup_resolution = (
+                _voice_setup_resolution_from_mapping(
+                    voice_setup_value[
+                        "resolution"
+                    ]
+                )
+            )
+
+        elif isinstance(
+            legacy_voice_selection,
+            DeferredVoiceSelection,
+        ):
+            voice_setup_resolution = (
+                CreatorVoiceSetupResolution
+                .deferred()
+            )
 
         return cls(
             draft_id=value[
@@ -2247,8 +2498,12 @@ class CreatorDraft:
             review_synthesis_edited=(
                 review_synthesis_edited
             ),
-            review_voice_selection=(
-                review_voice_selection
+            review_voice_selection=None,
+            voice_setup_workspace=(
+                voice_setup_workspace
+            ),
+            voice_setup_resolution=(
+                voice_setup_resolution
             ),
             schema_version=(
                 CREATOR_DRAFT_SCHEMA_VERSION

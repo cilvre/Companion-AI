@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import (
     datetime,
     timezone,
@@ -51,6 +52,16 @@ from app.creator.voice_selection import (
     ClonedVoiceSelection,
     ExistingVoiceSelection,
     VoiceCloneSample,
+)
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
+from app.creator.voice_workspace import (
+    CreatorVoiceCloneWorkspace,
+    CreatorVoiceSetupWorkspace,
 )
 
 
@@ -903,33 +914,127 @@ def review_ready_draft_with_voice(
     )
 
 
-@pytest.mark.parametrize(
-    "voice_selection",
-    (
-        ExistingVoiceSelection(
-            provider_id="speech-provider",
-            voice_id="warm-voice",
-            display_name="Warm Voice",
-        ),
-        ClonedVoiceSelection(
-            sample=VoiceCloneSample(
-                upload_id="upload-123",
-                original_filename="sample.wav",
-                duration_seconds=12.5,
-                media_type="audio/wav",
-            ),
-            permission_confirmed=True,
-        ),
-    ),
-)
-def test_creator_draft_round_trips_voice_selection(
+def schema_two_payload(
     voice_selection,
 ):
     draft = review_ready_draft_with_voice(
-        voice_selection
+        None
+    )
+
+    payload = json.loads(
+        json.dumps(
+            draft.to_mapping()
+        )
+    )
+
+    payload[
+        "schema_version"
+    ] = 2
+
+    payload.pop(
+        "voice_setup"
+    )
+
+    payload[
+        "review"
+    ][
+        "voice_selection"
+    ] = voice_selection
+
+    return payload
+
+
+def test_creator_draft_schema_three_round_trips_voice_setup_state():
+    workspace = CreatorVoiceSetupWorkspace(
+        active_flow="clone",
+        clone=CreatorVoiceCloneWorkspace(
+            upload_id=str(
+                uuid4()
+            ),
+            reference_text=(
+                "This is the reviewed "
+                "English transcript."
+            ),
+        ),
+    )
+
+    canonical_voice = (
+        CanonicalVoiceIdentity(
+            canonical_voice_id=(
+                "canonical-rowan-voice"
+            ),
+            source_provider_id="qwen",
+            source_candidate_id=(
+                "design-run-42-option-2"
+            ),
+            source_kind="designed",
+        )
+    )
+
+    resolution = (
+        CreatorVoiceSetupResolution
+        .accepted(
+            canonical_voice
+        )
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_workspace=(
+            workspace
+        ),
+        voice_setup_resolution=(
+            resolution
+        ),
     )
 
     payload = draft.to_mapping()
+
+    assert (
+        payload[
+            "schema_version"
+        ]
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        "voice_selection"
+        not in payload[
+            "review"
+        ]
+    )
+
+    assert (
+        payload[
+            "voice_setup"
+        ][
+            "workspace"
+        ]
+        == workspace.to_mapping()
+    )
+
+    assert (
+        payload[
+            "voice_setup"
+        ][
+            "resolution"
+        ]
+        == {
+            "canonical_voice": {
+                "canonical_voice_id": (
+                    "canonical-rowan-voice"
+                ),
+                "source_provider_id": "qwen",
+                "source_candidate_id": (
+                    "design-run-42-option-2"
+                ),
+                "source_kind": "designed",
+            },
+            "disposition": None,
+        }
+    )
 
     restored = CreatorDraft.from_mapping(
         json.loads(
@@ -940,20 +1045,145 @@ def test_creator_draft_round_trips_voice_selection(
     )
 
     assert (
-        restored.review_voice_selection
-        == voice_selection
+        restored.voice_setup_workspace
+        == workspace
     )
 
     assert (
-        payload[
-            "review"
-        ][
-            "voice_selection"
-        ][
-            "kind"
-        ]
-        == voice_selection.kind.value
+        restored.voice_setup_resolution
+        == resolution
     )
+
+    assert (
+        restored.review_voice_selection
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "resolution",
+    (
+        CreatorVoiceSetupResolution
+        .deferred(),
+        CreatorVoiceSetupResolution
+        .no_voice(),
+    ),
+)
+def test_creator_draft_schema_three_round_trips_non_voice_resolution(
+    resolution,
+):
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            resolution
+        ),
+    )
+
+    restored = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                draft.to_mapping()
+            )
+        )
+    )
+
+    assert (
+        restored.voice_setup_resolution
+        == resolution
+    )
+
+
+@pytest.mark.parametrize(
+    "legacy_selection",
+    (
+        {
+            "kind": "existing",
+            "provider_id": (
+                "speech-provider"
+            ),
+            "voice_id": "warm-voice",
+            "display_name": (
+                "Warm Voice"
+            ),
+        },
+        {
+            "kind": "clone",
+            "sample": {
+                "upload_id": "upload-123",
+                "original_filename": (
+                    "sample.wav"
+                ),
+                "duration_seconds": 12.5,
+                "media_type": "audio/wav",
+            },
+            "permission_confirmed": True,
+        },
+    ),
+)
+def test_creator_draft_migrates_schema_two_voice_to_unresolved(
+    legacy_selection,
+):
+    restored = CreatorDraft.from_mapping(
+        schema_two_payload(
+            legacy_selection
+        )
+    )
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        restored.voice_setup_workspace
+        == CreatorVoiceSetupWorkspace()
+    )
+
+    assert (
+        restored.voice_setup_resolution
+        == CreatorVoiceSetupResolution()
+    )
+
+    assert (
+        restored.review_voice_selection
+        is None
+    )
+
+
+def test_creator_draft_migrates_schema_two_deferred_voice():
+    restored = CreatorDraft.from_mapping(
+        schema_two_payload(
+            {
+                "kind": "deferred",
+            }
+        )
+    )
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        restored.voice_setup_workspace
+        == CreatorVoiceSetupWorkspace()
+    )
+
+    assert (
+        restored.voice_setup_resolution
+        == (
+            CreatorVoiceSetupResolution
+            .deferred()
+        )
+    )
+
+    assert (
+        restored.review_voice_selection
+        is None
+    )
+
 
 
 def test_creator_draft_migrates_schema_one_review_without_voice():
@@ -961,16 +1191,18 @@ def test_creator_draft_migrates_schema_one_review_without_voice():
         None
     )
 
-    payload = draft.to_mapping()
+    payload = json.loads(
+        json.dumps(
+            draft.to_mapping()
+        )
+    )
 
     payload[
         "schema_version"
     ] = 1
 
-    payload[
-        "review"
-    ].pop(
-        "voice_selection"
+    payload.pop(
+        "voice_setup"
     )
 
     restored = CreatorDraft.from_mapping(
@@ -987,25 +1219,32 @@ def test_creator_draft_migrates_schema_one_review_without_voice():
         is None
     )
 
-
-def test_creator_draft_rejects_unknown_voice_selection_field():
-    draft = review_ready_draft_with_voice(
-        ExistingVoiceSelection(
-            provider_id="speech-provider",
-            voice_id="warm-voice",
-            display_name="Warm Voice",
-        )
+    assert (
+        restored.voice_setup_workspace
+        == CreatorVoiceSetupWorkspace()
     )
 
-    payload = draft.to_mapping()
+    assert (
+        restored.voice_setup_resolution
+        == CreatorVoiceSetupResolution()
+    )
 
-    payload[
-        "review"
-    ][
-        "voice_selection"
-    ][
-        "unexpected"
-    ] = True
+
+
+def test_creator_draft_rejects_unknown_schema_two_voice_selection_field():
+    payload = schema_two_payload(
+        {
+            "kind": "existing",
+            "provider_id": (
+                "speech-provider"
+            ),
+            "voice_id": "warm-voice",
+            "display_name": (
+                "Warm Voice"
+            ),
+            "unexpected": True,
+        }
+    )
 
     with pytest.raises(
         ValueError,
@@ -1014,6 +1253,7 @@ def test_creator_draft_rejects_unknown_voice_selection_field():
         CreatorDraft.from_mapping(
             payload
         )
+
 
 
 def test_creator_draft_restores_legacy_cleared_inner_life():
