@@ -9330,3 +9330,818 @@ def test_model_recommendation_dependency_failure_degrades_to_profile_unavailable
         thread.join(
             timeout=2
         )
+
+
+class FakeBrowserVoiceDesignCapability:
+    def __init__(
+        self,
+        *,
+        error=None,
+        publish=True,
+    ):
+        self.error = error
+        self.publish = publish
+        self.calls = []
+        self.candidates = ()
+
+    def generate_candidates(
+        self,
+        request,
+    ):
+        self.calls.append(
+            request
+        )
+
+        if self.error is not None:
+            raise self.error
+
+        listing = (
+            CreatorVoiceCandidateListing(
+                candidate=(
+                    CreatorVoiceCandidate(
+                        provider_id="qwen",
+                        candidate_id=(
+                            "design-preview-provider-id"
+                        ),
+                        kind="designed",
+                    )
+                ),
+                label="Designed voice preview",
+            )
+        )
+
+        if self.publish:
+            self.candidates = (
+                listing,
+            )
+
+        return chooser.CreatorVoiceDesignResult(
+            candidates=(
+                listing,
+            )
+        )
+
+    def list_candidates(
+        self,
+    ):
+        return self.candidates
+
+
+def create_voice_design_route_server(
+    tmp_path,
+    *,
+    generator=None,
+    candidate_source=None,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_voice_design_generator=(
+                generator
+            ),
+            creator_voice_candidate_source=(
+                candidate_source
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    return (
+        server,
+        thread,
+        store,
+    )
+
+
+def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        draft_id = (
+            creator_state.draft_id()
+        )
+
+        assert draft_id is not None
+
+        before = store.load(
+            draft_id
+        )
+
+        response = post_json(
+            server,
+            "/api/creator/voice-design",
+            {
+                "description": (
+                    "  Warm, natural adult voice "
+                    "with calm delivery.  "
+                ),
+            },
+        )
+
+        assert len(
+            capability.calls
+        ) == 1
+
+        request = (
+            capability.calls[0]
+        )
+
+        assert (
+            request.description
+            == (
+                "Warm, natural adult voice "
+                "with calm delivery."
+            )
+        )
+
+        assert request.preview_text == (
+            chooser
+            .DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        )
+
+        assert request.language == "English"
+
+        assert response == {
+            "candidates": [
+                {
+                    "id": response[
+                        "candidates"
+                    ][0][
+                        "id"
+                    ],
+                    "label": (
+                        "Designed voice preview"
+                    ),
+                    "kind": "designed",
+                },
+            ],
+        }
+
+        browser_id = (
+            response[
+                "candidates"
+            ][0][
+                "id"
+            ]
+        )
+
+        assert browser_id.startswith(
+            "candidate-"
+        )
+
+        encoded = json.dumps(
+            response
+        )
+
+        assert "qwen" not in encoded
+
+        assert (
+            "design-preview-provider-id"
+            not in encoded
+        )
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            == (
+                chooser
+                .CreatorVoiceSetupResolution()
+            )
+        )
+
+        assert (
+            creator_state
+            .review()
+            .voice_selection
+            is None
+        )
+
+        after = store.load(
+            draft_id
+        )
+
+        assert (
+            after.voice_setup_resolution
+            == before.voice_setup_resolution
+        )
+
+        assert (
+            after.updated_at
+            == before.updated_at
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_design_requires_design_flow(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+        finally:
+            error.close()
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "clone",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+        finally:
+            error.close()
+
+        assert capability.calls == []
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_design_rejects_resolved_setup(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        creator_state.resolve_voice_setup(
+            chooser
+            .CreatorVoiceSetupResolution
+            .deferred()
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+        finally:
+            error.close()
+
+        assert capability.calls == []
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            == (
+                chooser
+                .CreatorVoiceSetupResolution
+                .deferred()
+            )
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_design_fails_closed_without_generator(
+    tmp_path,
+):
+    source = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=None,
+            candidate_source=source,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+        finally:
+            error.close()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_design_maps_generator_unavailable_to_503(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability(
+            error=(
+                chooser
+                .CreatorVoiceDesignUnavailable(
+                    "Voice Design service offline"
+                )
+            )
+        )
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+
+            payload = json.loads(
+                error.read()
+            )
+
+            assert (
+                "offline"
+                in payload[
+                    "error"
+                ]
+            )
+
+        finally:
+            error.close()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_design_requires_published_candidate_inventory(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability(
+            publish=False
+        )
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "Warm conversational voice."
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+
+            payload = json.loads(
+                error.read()
+            )
+
+            assert (
+                "not available for audition"
+                in payload[
+                    "error"
+                ]
+            )
+
+        finally:
+            error.close()
+
+        assert len(
+            capability.calls
+        ) == 1
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    (
+        {},
+        {
+            "description": "",
+        },
+        {
+            "description": "   ",
+        },
+        {
+            "description": 42,
+        },
+    ),
+)
+def test_browser_creator_voice_design_requires_description(
+    tmp_path,
+    payload,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                payload,
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 400
+        finally:
+            error.close()
+
+        assert capability.calls == []
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "provider_id",
+        "model",
+        "endpoint_url",
+        "preview_text",
+        "language",
+        "draft_id",
+        "candidate_id",
+        "generation",
+    ),
+)
+def test_browser_creator_voice_design_rejects_infrastructure_fields(
+    tmp_path,
+    field_name,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        payload = {
+            "description": (
+                "Warm conversational voice."
+            ),
+            field_name: "browser-owned",
+        }
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                payload,
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 400
+        finally:
+            error.close()
+
+        assert capability.calls == []
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_chooser_rejects_invalid_voice_design_generator():
+    class NotVoiceDesignGenerator:
+        pass
+
+    with pytest.raises(
+        TypeError,
+        match="creator_voice_design_generator",
+    ):
+        chooser.CompanionChooserState(
+            [],
+            creator_voice_design_generator=(
+                NotVoiceDesignGenerator()
+            ),
+        )

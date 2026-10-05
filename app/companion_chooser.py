@@ -66,6 +66,13 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSource,
     CreatorVoiceCandidateSourceUnavailable,
 )
+from app.creator.voice_design import (
+    CreatorVoiceDesignGenerator,
+    CreatorVoiceDesignRequest,
+    CreatorVoiceDesignResult,
+    CreatorVoiceDesignUnavailable,
+    DEFAULT_CREATOR_VOICE_DESIGN_TEXT,
+)
 from app.creator.section_revision import (
     SectionInputSnapshot,
     confirm_section_revision,
@@ -2082,6 +2089,7 @@ class CompanionChooserState:
         creator_resource_lifecycle=None,
         creator_voice_auditioner=None,
         creator_voice_candidate_source=None,
+        creator_voice_design_generator=None,
     ):
         if (
             model_info is not None
@@ -2131,6 +2139,19 @@ class CompanionChooserState:
                 "or be None"
             )
 
+        if (
+            creator_voice_design_generator is not None
+            and not isinstance(
+                creator_voice_design_generator,
+                CreatorVoiceDesignGenerator,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_design_generator must "
+                "implement CreatorVoiceDesignGenerator "
+                "or be None"
+            )
+
         ordered = sorted(
             companions,
             key=lambda companion: (
@@ -2174,6 +2195,10 @@ class CompanionChooserState:
 
         self._creator_voice_candidate_source = (
             creator_voice_candidate_source
+        )
+
+        self._creator_voice_design_generator = (
+            creator_voice_design_generator
         )
 
         self._creator_state = (
@@ -2302,6 +2327,143 @@ class CompanionChooserState:
         return tuple(
             choices
         )
+
+    def generate_creator_voice_candidates(
+        self,
+        description,
+    ):
+        """
+        Generate temporary DESIGNED candidates for the active Voice Setup.
+
+        The browser supplies only a vocal description. Companion AI owns the
+        preview text and language. Provider/model/transport/draft identity
+        remain behind the injected CreatorVoiceDesignGenerator.
+
+        Generation is legal only while the Design subflow is active and Voice
+        Setup remains unresolved. It does not resolve Voice Setup, accept a
+        candidate as canon, or persist runtime delivery configuration.
+
+        Before returning success, generated candidate identities must be
+        visible through the configured candidate source. This keeps generation
+        and later listing/audition on one authoritative temporary inventory.
+        """
+
+        session = (
+            self._creator_state
+            .session()
+        )
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        if (
+            session is None
+            or review is None
+            or session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator Voice Design is not ready"
+            )
+
+        workspace = (
+            self._creator_state
+            .voice_setup_workspace()
+        )
+
+        if (
+            workspace.active_flow
+            is not CreatorVoiceSetupFlow.DESIGN
+        ):
+            raise RuntimeError(
+                "Creator Voice Design flow "
+                "is not active"
+            )
+
+        resolution = (
+            self._creator_state
+            .voice_setup_resolution()
+        )
+
+        if resolution.resolved:
+            raise RuntimeError(
+                "Creator Voice Setup is already "
+                "resolved"
+            )
+
+        generator = (
+            self._creator_voice_design_generator
+        )
+
+        if generator is None:
+            raise CreatorVoiceDesignUnavailable(
+                "Creator Voice Design is "
+                "not configured"
+            )
+
+        request = CreatorVoiceDesignRequest(
+            description=description,
+            preview_text=(
+                DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+            ),
+            language="English",
+        )
+
+        try:
+            result = (
+                generator.generate_candidates(
+                    request
+                )
+            )
+        except CreatorVoiceDesignUnavailable:
+            raise
+        except Exception as exc:
+            raise CreatorVoiceDesignUnavailable(
+                "Creator Voice Design failed"
+            ) from exc
+
+        if not isinstance(
+            result,
+            CreatorVoiceDesignResult,
+        ):
+            raise CreatorVoiceDesignUnavailable(
+                "Creator Voice Design generator "
+                "returned an invalid result"
+            )
+
+        serialized = (
+            self
+            .serialized_creator_voice_candidates()
+        )
+
+        published_ids = {
+            candidate[
+                "id"
+            ]
+            for candidate in serialized
+        }
+
+        generated_ids = {
+            self
+            ._creator_voice_candidate_choice_id(
+                listing
+            )
+            for listing
+            in result.candidates
+        }
+
+        if not (
+            generated_ids
+            <= published_ids
+        ):
+            raise CreatorVoiceDesignUnavailable(
+                "Generated voice candidates are "
+                "not available for audition"
+            )
+
+        return serialized
 
     def available_creator_voice_candidates(
         self,
@@ -3966,6 +4128,96 @@ class CompanionChooserRequestHandler(
 
 
 
+    def _handle_creator_voice_design(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "description",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown Creator Voice Design field: "
+                + sorted(
+                    unknown
+                )[0],
+                status=400,
+            )
+            return
+
+        description = payload.get(
+            "description"
+        )
+
+        if (
+            not isinstance(
+                description,
+                str,
+            )
+            or not description.strip()
+        ):
+            self._send_json_error(
+                "description is required",
+                status=400,
+            )
+            return
+
+        try:
+            candidates = (
+                self.chooser_state
+                .generate_creator_voice_candidates(
+                    description
+                )
+            )
+        except CreatorVoiceDesignUnavailable as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except (
+            CreatorVoiceCandidateSourceUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "candidates": candidates,
+            }
+        )
+
+
     def _handle_creator_voice_candidate_audition(
         self,
     ):
@@ -5619,6 +5871,13 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/creator/voice-design"
+        ):
+            self._handle_creator_voice_design()
+            return
+
+        if (
+            parsed.path
             == "/api/creator/voice-candidates/audition"
         ):
             (
@@ -5745,6 +6004,7 @@ def create_companion_chooser_server(
     creator_resource_lifecycle=None,
     creator_voice_auditioner=None,
     creator_voice_candidate_source=None,
+    creator_voice_design_generator=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -5771,6 +6031,9 @@ def create_companion_chooser_server(
         ),
         creator_voice_candidate_source=(
             creator_voice_candidate_source
+        ),
+        creator_voice_design_generator=(
+            creator_voice_design_generator
         ),
     )
 
