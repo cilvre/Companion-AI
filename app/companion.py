@@ -7,6 +7,9 @@ import tomllib
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
 
 from app.paths import (
     companion_data_dir,
@@ -26,6 +29,7 @@ class CompanionProfile:
     definition_dir: Path
     data_dir: Path
     canonical_voice: CanonicalVoiceIdentity | None = None
+    voice_disposition: str | None = None
     voice_provider: str | None = None
     voice_name: str | None = None
     prompt_file: Path | None = None
@@ -250,6 +254,34 @@ def load_companion(
             )
         )
 
+    voice_resolution = (
+        CreatorVoiceSetupResolution(
+            canonical_voice=canonical_voice,
+            disposition=voice.get(
+                "disposition"
+            ),
+        )
+    )
+
+    voice_disposition = (
+        voice_resolution.disposition
+    )
+
+    if (
+        voice_disposition is not None
+        and (
+            voice.get("provider")
+            is not None
+            or voice.get("name")
+            is not None
+        )
+    ):
+        raise ValueError(
+            "A deferred or no-voice companion "
+            "cannot have runtime voice delivery "
+            "configuration"
+        )
+
     prompt = manifest.get("prompt", {})
     avatar = manifest.get("avatar", {})
 
@@ -290,7 +322,14 @@ def load_companion(
         definition_dir=definition_dir,
         data_dir=data_dir,
         canonical_voice=(
-            canonical_voice
+            voice_resolution
+            .canonical_voice
+        ),
+        voice_disposition=(
+            voice_disposition.value
+            if voice_disposition
+            is not None
+            else None
         ),
         voice_provider=voice.get(
             "provider"

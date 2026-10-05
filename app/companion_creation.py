@@ -7,6 +7,9 @@ import unicodedata
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
 
 from app.companion import (
     COMPANION_ID_PATTERN,
@@ -248,6 +251,7 @@ class CompanionSeed:
     prompt_template: str
 
     canonical_voice: CanonicalVoiceIdentity | None = None
+    voice_disposition: str | None = None
 
     # Legacy/runtime delivery identity. Canonical voice identity is
     # application-owned and persisted separately.
@@ -315,6 +319,34 @@ class CompanionSeed:
                 or None
             )
 
+        voice_resolution = (
+            CreatorVoiceSetupResolution(
+                canonical_voice=(
+                    canonical_voice
+                ),
+                disposition=(
+                    self.voice_disposition
+                ),
+            )
+        )
+
+        voice_disposition = (
+            voice_resolution.disposition
+        )
+
+        if (
+            voice_disposition is not None
+            and (
+                voice_provider is not None
+                or voice_name is not None
+            )
+        ):
+            raise ValueError(
+                "A deferred or no-voice companion "
+                "cannot have runtime voice delivery "
+                "configuration"
+            )
+
         memory_fields = (
             "user_memories",
             "companion_memories",
@@ -342,7 +374,18 @@ class CompanionSeed:
         object.__setattr__(
             self,
             "canonical_voice",
-            canonical_voice,
+            voice_resolution.canonical_voice,
+        )
+
+        object.__setattr__(
+            self,
+            "voice_disposition",
+            (
+                voice_disposition.value
+                if voice_disposition
+                is not None
+                else None
+            ),
         )
 
         object.__setattr__(
@@ -418,6 +461,7 @@ def _build_companion_manifest(
 
     if (
         canonical_voice is not None
+        or seed.voice_disposition is not None
         or seed.voice_provider is not None
         or seed.voice_name is not None
     ):
@@ -441,6 +485,14 @@ def _build_companion_manifest(
                 "name = "
                 + _toml_string(
                     seed.voice_name
+                )
+            )
+
+        if seed.voice_disposition is not None:
+            lines.append(
+                "disposition = "
+                + _toml_string(
+                    seed.voice_disposition
                 )
             )
 

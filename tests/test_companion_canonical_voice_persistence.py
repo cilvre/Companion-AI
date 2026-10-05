@@ -12,6 +12,9 @@ from app.companion_creation import (
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupDisposition,
+)
 
 
 def canonical_voice():
@@ -316,3 +319,326 @@ source_candidate = "candidate-001"
             definitions_dir=definitions,
             data_home=data_home,
         )
+
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    (
+        "deferred",
+        "no_voice",
+    ),
+)
+def test_seed_normalizes_voice_disposition(
+    disposition,
+):
+    value = seed()
+
+    value = CompanionSeed(
+        id=value.id,
+        display_name=value.display_name,
+        prompt_template=(
+            value.prompt_template
+        ),
+        voice_disposition=disposition,
+    )
+
+    assert (
+        value.voice_disposition
+        == disposition
+    )
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    (
+        "deferred",
+        "no_voice",
+    ),
+)
+def test_manifest_persists_non_voice_disposition(
+    disposition,
+):
+    payload = tomllib.loads(
+        _build_companion_manifest(
+            CompanionSeed(
+                id="rowan",
+                display_name="Rowan",
+                prompt_template=(
+                    "Prompt body"
+                ),
+                voice_disposition=(
+                    disposition
+                ),
+            )
+        )
+    )
+
+    assert payload[
+        "voice"
+    ][
+        "disposition"
+    ] == disposition
+
+    assert (
+        "canonical"
+        not in payload[
+            "voice"
+        ]
+    )
+
+    assert (
+        "provider"
+        not in payload[
+            "voice"
+        ]
+    )
+
+    assert (
+        "name"
+        not in payload[
+            "voice"
+        ]
+    )
+
+
+def test_seed_rejects_canonical_voice_and_disposition():
+    with pytest.raises(
+        ValueError,
+        match="both",
+    ):
+        CompanionSeed(
+            id="rowan",
+            display_name="Rowan",
+            prompt_template="Prompt body",
+            canonical_voice=(
+                canonical_voice()
+            ),
+            voice_disposition="deferred",
+        )
+
+
+@pytest.mark.parametrize(
+    "field_name,field_value",
+    (
+        (
+            "voice_provider",
+            "runtime-provider",
+        ),
+        (
+            "voice_name",
+            "runtime-voice",
+        ),
+    ),
+)
+def test_seed_rejects_disposition_with_runtime_delivery(
+    field_name,
+    field_value,
+):
+    values = {
+        "id": "rowan",
+        "display_name": "Rowan",
+        "prompt_template": (
+            "Prompt body"
+        ),
+        "voice_disposition": (
+            "no_voice"
+        ),
+        field_name: field_value,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="runtime voice delivery",
+    ):
+        CompanionSeed(
+            **values
+        )
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    (
+        CreatorVoiceSetupDisposition.DEFERRED,
+        CreatorVoiceSetupDisposition.NO_VOICE,
+    ),
+)
+def test_load_companion_restores_voice_disposition(
+    tmp_path,
+    disposition,
+):
+    manifest = (
+        """id = "rowan"
+display_name = "Rowan"
+
+[prompt]
+file = "prompt.md"
+
+[voice]
+disposition = """
+        + repr(
+            disposition.value
+        )
+        + "\n"
+    )
+
+    definitions, data_home = (
+        write_companion(
+            tmp_path,
+            manifest,
+        )
+    )
+
+    profile = load_companion(
+        "rowan",
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    assert (
+        profile.voice_disposition
+        == disposition.value
+    )
+
+    assert (
+        profile.canonical_voice
+        is None
+    )
+
+    assert (
+        profile.voice_provider
+        is None
+    )
+
+    assert (
+        profile.voice_name
+        is None
+    )
+
+
+def test_load_companion_rejects_unknown_voice_disposition(
+    tmp_path,
+):
+    manifest = """id = "rowan"
+display_name = "Rowan"
+
+[prompt]
+file = "prompt.md"
+
+[voice]
+disposition = "legacy-selection"
+"""
+
+    definitions, data_home = (
+        write_companion(
+            tmp_path,
+            manifest,
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="disposition",
+    ):
+        load_companion(
+            "rowan",
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+
+def test_load_companion_rejects_canonical_voice_and_disposition(
+    tmp_path,
+):
+    manifest = """id = "rowan"
+display_name = "Rowan"
+
+[prompt]
+file = "prompt.md"
+
+[voice]
+disposition = "deferred"
+
+[voice.canonical]
+id = "canonical-voice-001"
+source_provider = "qwen"
+source_candidate = "candidate-001"
+source_kind = "designed"
+"""
+
+    definitions, data_home = (
+        write_companion(
+            tmp_path,
+            manifest,
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="both",
+    ):
+        load_companion(
+            "rowan",
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+
+def test_load_companion_rejects_disposition_with_runtime_delivery(
+    tmp_path,
+):
+    manifest = """id = "rowan"
+display_name = "Rowan"
+
+[prompt]
+file = "prompt.md"
+
+[voice]
+provider = "runtime-provider"
+name = "runtime-voice"
+disposition = "no_voice"
+"""
+
+    definitions, data_home = (
+        write_companion(
+            tmp_path,
+            manifest,
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="runtime voice delivery",
+    ):
+        load_companion(
+            "rowan",
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+
+def test_legacy_companion_without_voice_has_no_disposition(
+    tmp_path,
+):
+    definitions, data_home = (
+        write_companion(
+            tmp_path,
+            """id = "rowan"
+display_name = "Rowan"
+
+[prompt]
+file = "prompt.md"
+""",
+        )
+    )
+
+    profile = load_companion(
+        "rowan",
+        definitions_dir=definitions,
+        data_home=data_home,
+    )
+
+    assert (
+        profile.voice_disposition
+        is None
+    )
