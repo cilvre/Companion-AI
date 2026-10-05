@@ -13,6 +13,7 @@ from app.creator.voice_design import (
     CreatorVoiceDesignResult,
     CreatorVoiceDesignUnavailable,
     DEFAULT_CREATOR_VOICE_DESIGN_TEXT,
+    MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS,
 )
 from app.creator.voice_identity import (
     CreatorVoiceCandidate,
@@ -101,6 +102,71 @@ def test_design_request_requires_text_fields(
         CreatorVoiceDesignRequest(
             **values
         )
+
+
+def test_design_request_accepts_maximum_description_length():
+    description = (
+        "x"
+        * MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS
+    )
+
+    value = CreatorVoiceDesignRequest(
+        description=description,
+        preview_text=(
+            DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        ),
+        language="English",
+    )
+
+    assert value.description == description
+
+
+def test_design_request_rejects_description_over_maximum():
+    description = (
+        "x"
+        * (
+            MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS
+            + 1
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "description must not exceed "
+            "500 characters"
+        ),
+    ):
+        CreatorVoiceDesignRequest(
+            description=description,
+            preview_text=(
+                DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+            ),
+            language="English",
+        )
+
+
+def test_design_request_bounds_normalized_description():
+    value = CreatorVoiceDesignRequest(
+        description=(
+            "  "
+            + (
+                "x"
+                * MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS
+            )
+            + "  "
+        ),
+        preview_text=(
+            DEFAULT_CREATOR_VOICE_DESIGN_TEXT
+        ),
+        language="English",
+    )
+
+    assert len(
+        value.description
+    ) == (
+        MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS
+    )
 
 
 def test_design_request_contains_no_provider_or_canonical_identity():

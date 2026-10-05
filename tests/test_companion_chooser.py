@@ -10053,6 +10053,81 @@ def test_browser_creator_voice_design_requires_description(
         thread.join(timeout=2)
 
 
+def test_browser_creator_voice_design_rejects_description_over_maximum(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-design",
+                {
+                    "description": (
+                        "x" * 501
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 400
+
+            payload = json.loads(
+                error.read()
+            )
+
+            assert (
+                payload["error"]
+                == (
+                    "description must not exceed "
+                    "500 characters"
+                )
+            )
+
+        finally:
+            error.close()
+
+        assert capability.calls == []
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 @pytest.mark.parametrize(
     "field_name",
     (

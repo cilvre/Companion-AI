@@ -17,6 +17,8 @@ DEFAULT_CREATOR_VOICE_DESIGN_TEXT = (
     "Hello. This is a short voice preview."
 )
 
+MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS = 500
+
 
 def _required_text(
     value,
@@ -66,13 +68,25 @@ class CreatorVoiceDesignRequest:
     def __post_init__(
         self,
     ):
+        description = _required_text(
+            self.description,
+            field_name="description",
+        )
+
+        if (
+            len(description)
+            > MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS
+        ):
+            raise ValueError(
+                "description must not exceed "
+                f"{MAX_CREATOR_VOICE_DESIGN_DESCRIPTION_CHARS} "
+                "characters"
+            )
+
         object.__setattr__(
             self,
             "description",
-            _required_text(
-                self.description,
-                field_name="description",
-            ),
+            description,
         )
 
         object.__setattr__(
