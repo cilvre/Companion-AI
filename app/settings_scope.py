@@ -6,6 +6,7 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
         {
             "model_provider",
             "creator_model",
+            "creator_compute_resource_id",
             "chat_model",
             "speech_provider",
         }

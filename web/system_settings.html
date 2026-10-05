@@ -205,6 +205,33 @@
           </p>
         </div>
 
+        <div
+          id="creator-compute-resource-field"
+          class="settings-field"
+          hidden
+        >
+          <label for="creator-compute-resource">
+            Creator compute resource
+          </label>
+
+          <select
+            id="creator-compute-resource"
+            name="creator_compute_resource_id"
+            disabled
+          >
+            <option value="__unselected__">
+              Choose placement
+            </option>
+          </select>
+
+          <p class="settings-help">
+            For a local Creator model, confirm which
+            accelerator it is intended to use. Companion AI
+            stores the stable resource identity rather than
+            guessing placement from LM Studio or a server URL.
+          </p>
+        </div>
+
         <div class="settings-field">
           <label for="chat-model">
             Chat model

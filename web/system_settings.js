@@ -38,6 +38,14 @@ const creatorModel = document.querySelector(
   "#creator-model"
 );
 
+const creatorComputeResourceField = document.querySelector(
+  "#creator-compute-resource-field"
+);
+
+const creatorComputeResource = document.querySelector(
+  "#creator-compute-resource"
+);
+
 const chatModel = document.querySelector(
   "#chat-model"
 );
@@ -123,7 +131,9 @@ const recommendationsError = document.querySelector(
 
 
 let discoveredModels = [];
+let discoveredAccelerators = [];
 let savedCreatorModel = null;
+let savedCreatorComputeResourceId = null;
 let savedChatModel = null;
 let savedModelProvider = null;
 let savedSpeechProvider = null;
@@ -273,6 +283,10 @@ function renderHardwareSnapshot(hardware) {
       ? hardware.accelerators
       : []
   );
+
+  discoveredAccelerators = accelerators;
+
+  renderCreatorComputeResourceSelection();
 
   if (!accelerators.length) {
     const message = document.createElement(
@@ -733,6 +747,143 @@ function populateModelSelect(
 }
 
 
+function renderCreatorComputeResourceSelection() {
+  const applicable = Boolean(
+    modelDeployment.value === "local"
+    && creatorModel.value
+  );
+
+  creatorComputeResourceField.hidden = (
+    !applicable
+  );
+
+  creatorComputeResource.disabled = (
+    !applicable
+  );
+
+  creatorComputeResource.replaceChildren();
+
+  const placeholder = document.createElement(
+    "option"
+  );
+
+  placeholder.value = "__unselected__";
+  placeholder.textContent = "Choose placement";
+
+  creatorComputeResource.appendChild(
+    placeholder
+  );
+
+  const noConfirmedResource = (
+    document.createElement(
+      "option"
+    )
+  );
+
+  noConfirmedResource.value = "";
+  noConfirmedResource.textContent = (
+    "No confirmed accelerator "
+    + "(CPU-only or unknown placement)"
+  );
+
+  creatorComputeResource.appendChild(
+    noConfirmedResource
+  );
+
+  discoveredAccelerators.forEach(
+    (accelerator) => {
+      const option = document.createElement(
+        "option"
+      );
+
+      option.value = accelerator.resource_id;
+
+      option.textContent = (
+        accelerator.display_name
+        || accelerator.resource_id
+      );
+
+      creatorComputeResource.appendChild(
+        option
+      );
+    }
+  );
+
+  if (!applicable) {
+    creatorComputeResource.value = (
+      "__unselected__"
+    );
+    return;
+  }
+
+  if (savedCreatorComputeResourceId) {
+    const found = (
+      discoveredAccelerators.find(
+        (accelerator) => (
+          accelerator.resource_id
+          === savedCreatorComputeResourceId
+        )
+      )
+    );
+
+    if (found) {
+      creatorComputeResource.value = (
+        savedCreatorComputeResourceId
+      );
+      return;
+    }
+
+    const unavailable = (
+      document.createElement(
+        "option"
+      )
+    );
+
+    unavailable.value = (
+      savedCreatorComputeResourceId
+    );
+
+    unavailable.textContent = (
+      `${savedCreatorComputeResourceId} `
+      + "(saved · unavailable)"
+    );
+
+    creatorComputeResource.appendChild(
+      unavailable
+    );
+
+    creatorComputeResource.value = (
+      savedCreatorComputeResourceId
+    );
+
+    return;
+  }
+
+  if (savedCreatorModel) {
+    creatorComputeResource.value = "";
+    return;
+  }
+
+  if (discoveredAccelerators.length === 1) {
+    creatorComputeResource.value = (
+      discoveredAccelerators[
+        0
+      ].resource_id
+    );
+    return;
+  }
+
+  if (!discoveredAccelerators.length) {
+    creatorComputeResource.value = "";
+    return;
+  }
+
+  creatorComputeResource.value = (
+    "__unselected__"
+  );
+}
+
+
 function renderModelSelections() {
   populateModelSelect(
     creatorModel,
@@ -745,6 +896,8 @@ function renderModelSelections() {
     discoveredModels,
     savedChatModel
   );
+
+  renderCreatorComputeResourceSelection();
 }
 
 
@@ -1005,6 +1158,11 @@ async function loadSystemSetup() {
     || null
   );
 
+  savedCreatorComputeResourceId = (
+    settings.creator_compute_resource_id
+    || null
+  );
+
   savedChatModel = (
     settings.chat_model
     || null
@@ -1212,6 +1370,22 @@ modelProviderForm.addEventListener(
 );
 
 
+modelDeployment.addEventListener(
+  "change",
+  () => {
+    renderCreatorComputeResourceSelection();
+  }
+);
+
+
+creatorModel.addEventListener(
+  "change",
+  () => {
+    renderCreatorComputeResourceSelection();
+  }
+);
+
+
 refreshModelsButton.addEventListener(
   "click",
   async () => {
@@ -1276,6 +1450,29 @@ modelForm.addEventListener(
         )
       );
 
+      let creatorComputeResourceId = null;
+
+      if (
+        creatorSelection
+        && modelDeployment.value === "local"
+      ) {
+        if (
+          creatorComputeResource.value
+          === "__unselected__"
+        ) {
+          throw new Error(
+            "Choose the compute resource intended "
+            + "for the Creator model, or explicitly "
+            + "choose no confirmed accelerator."
+          );
+        }
+
+        creatorComputeResourceId = (
+          creatorComputeResource.value
+          || null
+        );
+      }
+
       const payload = await fetchJSON(
         "/api/settings",
         {
@@ -1285,6 +1482,9 @@ modelForm.addEventListener(
           },
           body: JSON.stringify({
             creator_model: creatorSelection,
+            creator_compute_resource_id: (
+              creatorComputeResourceId
+            ),
             chat_model: chatSelection,
           }),
         }
@@ -1292,6 +1492,13 @@ modelForm.addEventListener(
 
       savedCreatorModel = (
         payload.settings.creator_model
+        || null
+      );
+
+      savedCreatorComputeResourceId = (
+        payload
+        .settings
+        .creator_compute_resource_id
         || null
       );
 

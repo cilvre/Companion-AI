@@ -41,6 +41,7 @@ SETTING_FIELDS = frozenset(
         "default_companion_id",
         "model_provider",
         "creator_model",
+        "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
     }
@@ -59,6 +60,7 @@ class ApplicationSettings:
         | None
     ) = None
     creator_model: ModelSelection | None = None
+    creator_compute_resource_id: str | None = None
     chat_model: ModelSelection | None = None
     speech_provider: (
         SpeechProviderSelection
@@ -192,6 +194,22 @@ def _settings_from_mapping(
         )
     )
 
+    creator_compute_resource_id = (
+        _validate_optional_string(
+            values.get(
+                "creator_compute_resource_id"
+            ),
+            field_name=(
+                "creator_compute_resource_id"
+            ),
+        )
+    )
+
+    if creator_compute_resource_id is not None:
+        creator_compute_resource_id = (
+            creator_compute_resource_id.strip()
+        )
+
     chat_model = (
         ModelSelection.from_value(
             values.get(
@@ -240,6 +258,9 @@ def _settings_from_mapping(
         ),
         model_provider=model_provider,
         creator_model=creator_model,
+        creator_compute_resource_id=(
+            creator_compute_resource_id
+        ),
         chat_model=chat_model,
         speech_provider=speech_provider,
     )

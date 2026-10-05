@@ -7965,6 +7965,7 @@ def test_chooser_preflight_settings_api_exposes_only_infrastructure(
         assert payload["settings"] == {
             "model_provider": None,
             "creator_model": None,
+            "creator_compute_resource_id": None,
             "chat_model": None,
             "speech_provider": None,
         }

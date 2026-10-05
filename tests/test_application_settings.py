@@ -243,6 +243,7 @@ def test_persisted_shape_is_plain_json(
 
     assert payload == {
         "chat_model": None,
+        "creator_compute_resource_id": None,
         "creator_model": None,
         "default_companion_id": None,
         "model_provider": None,
@@ -266,6 +267,95 @@ def test_model_selections_default_to_none(
 
     assert state.creator_model is None
     assert state.chat_model is None
+
+
+def test_creator_compute_resource_defaults_to_none(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    assert (
+        store
+        .state()
+        .creator_compute_resource_id
+        is None
+    )
+
+
+def test_creator_compute_resource_can_be_saved_and_reloaded(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    state = store.update(
+        creator_compute_resource_id=(
+            "  nvidia:GPU-creator  "
+        )
+    )
+
+    assert (
+        state.creator_compute_resource_id
+        == "nvidia:GPU-creator"
+    )
+
+    reloaded = ApplicationSettingsStore(
+        store.path
+    ).state()
+
+    assert (
+        reloaded.creator_compute_resource_id
+        == "nvidia:GPU-creator"
+    )
+
+
+def test_creator_compute_resource_rejects_blank_value(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="creator_compute_resource_id",
+    ):
+        store.update(
+            creator_compute_resource_id="   "
+        )
+
+    assert (
+        store
+        .state()
+        .creator_compute_resource_id
+        is None
+    )
+
+
+def test_partial_update_preserves_creator_compute_resource(
+    tmp_path,
+):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    store.update(
+        creator_compute_resource_id=(
+            "nvidia:GPU-creator"
+        )
+    )
+
+    state = store.update(
+        microphone_mode="push_to_talk"
+    )
+
+    assert (
+        state.creator_compute_resource_id
+        == "nvidia:GPU-creator"
+    )
 
 
 def test_creator_and_chat_models_can_be_the_same(

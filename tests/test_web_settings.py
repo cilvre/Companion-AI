@@ -370,6 +370,10 @@ def test_unavailable_default_companion_is_rejected(
             },
         ),
         (
+            "creator_compute_resource_id",
+            "nvidia:GPU-creator",
+        ),
+        (
             "speech_provider",
             {
                 "provider_id": "alltalk",
@@ -442,6 +446,9 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
             ),
             "model_key": "creator-model",
         },
+        creator_compute_resource_id=(
+            "nvidia:GPU-creator"
+        ),
         chat_model={
             "provider_id": "lmstudio",
             "endpoint_url": (
@@ -484,6 +491,7 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
     for field_name in (
         "model_provider",
         "creator_model",
+        "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
     ):
@@ -519,6 +527,7 @@ def test_runtime_state_does_not_expose_preflight_fields(
     for field_name in (
         "model_provider",
         "creator_model",
+        "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
     ):

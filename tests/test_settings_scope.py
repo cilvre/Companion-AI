@@ -41,6 +41,9 @@ def configured_settings():
                 model_key="creator-model",
             )
         ),
+        creator_compute_resource_id=(
+            "nvidia:GPU-creator"
+        ),
         chat_model=(
             ModelSelection(
                 provider_id="lmstudio",
@@ -121,6 +124,13 @@ def test_preflight_payload_contains_only_infrastructure():
 
     assert (
         payload[
+            "creator_compute_resource_id"
+        ]
+        == "nvidia:GPU-creator"
+    )
+
+    assert (
+        payload[
             "chat_model"
         ][
             "model_key"
@@ -144,6 +154,9 @@ def test_runtime_blocking_detects_only_preflight_fields():
             {
                 "output_device_id": "sink-2",
                 "chat_model": {},
+                "creator_compute_resource_id": (
+                    "nvidia:GPU-creator"
+                ),
                 "speech_provider": {},
                 "model_provider": {},
             }
@@ -152,6 +165,7 @@ def test_runtime_blocking_detects_only_preflight_fields():
 
     assert blocked == (
         "chat_model",
+        "creator_compute_resource_id",
         "model_provider",
         "speech_provider",
     )
@@ -214,6 +228,9 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
                 model_key="creator-model",
             )
         ),
+        creator_compute_resource_id=(
+            "nvidia:GPU-creator"
+        ),
         chat_model=(
             ModelSelection(
                 provider_id="lmstudio",
@@ -248,6 +265,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
     assert set(payload) == {
         "model_provider",
         "creator_model",
+        "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
     }
@@ -262,6 +280,13 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         payload["creator_model"]
         ["model_key"]
         == "creator-model"
+    )
+
+    assert (
+        payload[
+            "creator_compute_resource_id"
+        ]
+        == "nvidia:GPU-creator"
     )
 
     assert (
@@ -317,6 +342,7 @@ def test_preflight_scope_blocks_runtime_settings_only():
             {
                 "model_provider": None,
                 "creator_model": None,
+                "creator_compute_resource_id": None,
                 "chat_model": None,
                 "speech_provider": None,
             }
@@ -408,5 +434,6 @@ def test_runtime_payload_still_hides_provider_deployment_topology():
     )
 
     assert "model_provider" not in payload
+    assert "creator_compute_resource_id" not in payload
     assert "speech_provider" not in payload
     assert "deployment" not in payload
