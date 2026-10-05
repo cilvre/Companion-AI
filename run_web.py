@@ -14,6 +14,15 @@ from app.alltalk_voice_catalog import (
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.creator.creator_draft_storage import (
+    CreatorDraftStore,
+)
+from app.creator.stored_voice_candidates import (
+    StoredCreatorVoiceCandidateAccess,
+)
+from app.creator.voice_candidate_storage import (
+    CreatorVoiceCandidateStore,
+)
 from app.compute_resources import (
     AcceleratorDiscoveryUnavailable,
     ComputeResourceUnavailable,
@@ -39,6 +48,9 @@ from app.model_catalog import (
 )
 from app.qwen_speech_workload_state import (
     QwenSpeechWorkloadStateResolver,
+)
+from app.qwen_voice_design import (
+    QwenCreatorVoiceDesignGenerator,
 )
 from app.resource_fitment import (
     LocalHardwareSnapshot,
@@ -356,6 +368,66 @@ def _create_creator_resource_lifecycle():
     )
 
 
+def _create_creator_voice_design_generator(
+    *,
+    candidate_store,
+    draft_id_provider,
+):
+    """
+    Build the creator-time VoiceDesign capability from durable speech config.
+
+    Qwen is currently the only supported VoiceDesign implementation.
+
+    The ordinary speech endpoint is deliberately ignored here. VoiceDesign
+    requires its own explicit provider-owned endpoint under
+    config.voice_design.
+
+    Legacy Qwen settings that contain only runtime configuration remain valid
+    application settings; they simply do not configure Creator VoiceDesign.
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "speech_provider",
+        None,
+    )
+
+    if (
+        selection is None
+        or selection.provider_id
+        != "qwen"
+    ):
+        return None
+
+    config = selection.config
+
+    if not isinstance(
+        config,
+        dict,
+    ):
+        return None
+
+    if not isinstance(
+        config.get(
+            "voice_design"
+        ),
+        dict,
+    ):
+        return None
+
+    return QwenCreatorVoiceDesignGenerator(
+        config=config,
+        candidate_store=candidate_store,
+        draft_id_provider=(
+            draft_id_provider
+        ),
+    )
+
+
 def _create_creator_voice_catalog():
     """
     Build pre-runtime installed-voice discovery without importing app.config.
@@ -620,6 +692,59 @@ def _choose_companion(
         _create_creator_resource_lifecycle()
     )
 
+    # Voice candidates are temporary Creator-draft artifacts. The chooser,
+    # candidate store, listing/audition adapter, and VoiceDesign generator
+    # therefore share one exact CreatorDraftStore instance.
+    draft_store = CreatorDraftStore()
+
+    server_holder = {}
+
+    def active_creator_draft_id():
+        server = server_holder.get(
+            "server"
+        )
+
+        if server is None:
+            raise RuntimeError(
+                "Creator chooser server "
+                "is not ready"
+            )
+
+        return (
+            server
+            .chooser_state
+            .creator_state()
+            .draft_id()
+        )
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            draft_store
+        )
+    )
+
+    candidate_access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                active_creator_draft_id
+            ),
+        )
+    )
+
+    voice_design_generator = (
+        _create_creator_voice_design_generator(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                active_creator_draft_id
+            ),
+        )
+    )
+
     server = create_companion_chooser_server(
         companions,
         model_catalog_factory=(
@@ -641,13 +766,27 @@ def _choose_companion(
             synthesis_backend
         ),
         model_info=model_info,
+        draft_store=draft_store,
         voice_catalog=voice_catalog,
         creator_resource_lifecycle=(
             creator_resource_lifecycle
         ),
+        creator_voice_auditioner=(
+            candidate_access
+        ),
+        creator_voice_candidate_source=(
+            candidate_access
+        ),
+        creator_voice_design_generator=(
+            voice_design_generator
+        ),
         host=host,
         port=port,
     )
+
+    server_holder[
+        "server"
+    ] = server
 
     thread = Thread(
         target=server.serve_forever,

@@ -156,7 +156,7 @@ def test_builtin_catalog_exposes_alltalk_defaults():
     )
 
 
-def test_builtin_catalog_exposes_qwen_runtime_defaults():
+def test_builtin_catalog_exposes_qwen_runtime_and_voice_design_defaults():
     providers = (
         BuiltinSpeechProviderCatalog()
         .list_providers()
@@ -196,6 +196,19 @@ def test_builtin_catalog_exposes_qwen_runtime_defaults():
                 ),
                 "attention": "sdpa",
             },
+            "voice_design": {
+                "endpoint_url": (
+                    "http://127.0.0.1:9001/"
+                    "api/voice-design"
+                ),
+                "model": (
+                    "Qwen/"
+                    "Qwen3-TTS-12Hz-"
+                    "1.7B-VoiceDesign"
+                ),
+                "attention": "sdpa",
+                "generation": {},
+            },
         }
     )
 
@@ -217,6 +230,7 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
 
     assert set(config) == {
         "runtime",
+        "voice_design",
     }
 
     assert set(
@@ -225,6 +239,40 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
         "model",
         "attention",
     }
+
+    assert set(
+        config["voice_design"]
+    ) == {
+        "endpoint_url",
+        "model",
+        "attention",
+        "generation",
+    }
+
+    assert (
+        config[
+            "voice_design"
+        ][
+            "endpoint_url"
+        ]
+        == (
+            "http://127.0.0.1:9001/"
+            "api/voice-design"
+        )
+    )
+
+    assert (
+        config[
+            "voice_design"
+        ][
+            "model"
+        ]
+        == (
+            "Qwen/"
+            "Qwen3-TTS-12Hz-"
+            "1.7B-VoiceDesign"
+        )
+    )
 
     assert "model_path" not in config
     assert "voice_root" not in config

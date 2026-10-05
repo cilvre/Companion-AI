@@ -322,6 +322,16 @@ def test_web_chooser_receives_creator_synthesis_backend(
         lambda: resource_lifecycle,
     )
 
+    voice_design_generator = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_creator_voice_design_generator",
+        lambda **_kwargs: (
+            voice_design_generator
+        ),
+    )
+
     captured = {}
 
     class FakeChooserState:
@@ -388,6 +398,45 @@ def test_web_chooser_receives_creator_synthesis_backend(
     assert captured[
         "creator_resource_lifecycle"
     ] is resource_lifecycle
+
+    assert isinstance(
+        captured[
+            "draft_store"
+        ],
+        run_web.CreatorDraftStore,
+    )
+
+    candidate_source = captured[
+        "creator_voice_candidate_source"
+    ]
+
+    assert isinstance(
+        candidate_source,
+        run_web.StoredCreatorVoiceCandidateAccess,
+    )
+
+    assert (
+        captured[
+            "creator_voice_auditioner"
+        ]
+        is candidate_source
+    )
+
+    assert (
+        candidate_source
+        .candidate_store
+        .draft_store
+        is captured[
+            "draft_store"
+        ]
+    )
+
+    assert (
+        captured[
+            "creator_voice_design_generator"
+        ]
+        is voice_design_generator
+    )
 
     model_info = captured[
         "model_info"
@@ -578,6 +627,232 @@ def test_runtime_model_catalog_accepts_environment_override(
         "http://models.test:5678"
     )
 
+
+
+def test_qwen_creator_voice_design_uses_explicit_saved_design_endpoint(
+    monkeypatch,
+    tmp_path,
+):
+    from app.creator.voice_candidate_storage import (
+        CreatorVoiceCandidateStore,
+    )
+    from app.creator.creator_draft_storage import (
+        CreatorDraftStore,
+    )
+    from app.qwen_voice_design import (
+        QwenCreatorVoiceDesignGenerator,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://runtime.test:9000/"
+            "api/synthesize"
+        ),
+        config={
+            "runtime": {
+                "model": "runtime-model",
+                "attention": "sdpa",
+            },
+            "voice_design": {
+                "endpoint_url": (
+                    "http://design.test:9001/"
+                    "api/voice-design"
+                ),
+                "model": (
+                    "voice-design-model"
+                ),
+                "attention": "sdpa",
+                "generation": {
+                    "temperature": 0.8,
+                },
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=(
+                    selection
+                ),
+            ),
+        ),
+    )
+
+    store = CreatorVoiceCandidateStore(
+        CreatorDraftStore(
+            tmp_path
+            / "creator-drafts"
+        )
+    )
+
+    generator = (
+        run_web
+        ._create_creator_voice_design_generator(
+            candidate_store=store,
+            draft_id_provider=(
+                lambda: "unused-draft-id"
+            ),
+        )
+    )
+
+    assert isinstance(
+        generator,
+        QwenCreatorVoiceDesignGenerator,
+    )
+
+    assert (
+        generator.candidate_store
+        is store
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "endpoint_url"
+        ]
+        == (
+            "http://design.test:9001/"
+            "api/voice-design"
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "endpoint_url"
+        ]
+        != selection.endpoint_url
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "model"
+        ]
+        == "voice-design-model"
+    )
+
+
+def test_qwen_runtime_only_settings_leave_creator_voice_design_unconfigured(
+    monkeypatch,
+    tmp_path,
+):
+    from app.creator.voice_candidate_storage import (
+        CreatorVoiceCandidateStore,
+    )
+    from app.creator.creator_draft_storage import (
+        CreatorDraftStore,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://runtime.test:9000/"
+            "api/synthesize"
+        ),
+        config={
+            "runtime": {
+                "model": "runtime-model",
+                "attention": "sdpa",
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=(
+                    selection
+                ),
+            ),
+        ),
+    )
+
+    store = CreatorVoiceCandidateStore(
+        CreatorDraftStore(
+            tmp_path
+            / "creator-drafts"
+        )
+    )
+
+    assert (
+        run_web
+        ._create_creator_voice_design_generator(
+            candidate_store=store,
+            draft_id_provider=(
+                lambda: "unused-draft-id"
+            ),
+        )
+        is None
+    )
+
+
+def test_non_qwen_speech_provider_does_not_configure_voice_design(
+    monkeypatch,
+    tmp_path,
+):
+    from app.creator.voice_candidate_storage import (
+        CreatorVoiceCandidateStore,
+    )
+    from app.creator.creator_draft_storage import (
+        CreatorDraftStore,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="alltalk",
+        endpoint_url=(
+            "http://speech.test/"
+            "api/tts-generate"
+        ),
+        config={
+            "host_output_dir": "/tmp",
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=(
+                    selection
+                ),
+            ),
+        ),
+    )
+
+    store = CreatorVoiceCandidateStore(
+        CreatorDraftStore(
+            tmp_path
+            / "creator-drafts"
+        )
+    )
+
+    assert (
+        run_web
+        ._create_creator_voice_design_generator(
+            candidate_store=store,
+            draft_id_provider=(
+                lambda: "unused-draft-id"
+            ),
+        )
+        is None
+    )
 
 
 def test_runtime_speech_provider_catalog_exposes_builtin_providers():

@@ -76,6 +76,19 @@ class BuiltinSpeechProviderCatalog:
                                 ),
                                 "attention": "sdpa",
                             },
+                            "voice_design": {
+                                "endpoint_url": (
+                                    "http://127.0.0.1:9001/"
+                                    "api/voice-design"
+                                ),
+                                "model": (
+                                    "Qwen/"
+                                    "Qwen3-TTS-12Hz-"
+                                    "1.7B-VoiceDesign"
+                                ),
+                                "attention": "sdpa",
+                                "generation": {},
+                            },
                         },
                     )
                 ),
