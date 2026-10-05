@@ -4,6 +4,10 @@ from pathlib import Path
 import shutil
 import unicodedata
 
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
+
 from app.companion import (
     COMPANION_ID_PATTERN,
     load_companion,
@@ -243,6 +247,10 @@ class CompanionSeed:
     display_name: str
     prompt_template: str
 
+    canonical_voice: CanonicalVoiceIdentity | None = None
+
+    # Legacy/runtime delivery identity. Canonical voice identity is
+    # application-owned and persisted separately.
     voice_provider: str | None = None
     voice_name: str | None = None
 
@@ -274,6 +282,22 @@ class CompanionSeed:
         if not prompt_template:
             raise ValueError(
                 "Companion prompt_template is required"
+            )
+
+        canonical_voice = (
+            self.canonical_voice
+        )
+
+        if (
+            canonical_voice is not None
+            and not isinstance(
+                canonical_voice,
+                CanonicalVoiceIdentity,
+            )
+        ):
+            raise TypeError(
+                "canonical_voice must be a "
+                "CanonicalVoiceIdentity or None"
             )
 
         voice_provider = self.voice_provider
@@ -313,6 +337,12 @@ class CompanionSeed:
             self,
             "prompt_template",
             prompt_template,
+        )
+
+        object.__setattr__(
+            self,
+            "canonical_voice",
+            canonical_voice,
         )
 
         object.__setattr__(
@@ -382,8 +412,13 @@ def _build_companion_manifest(
         'file = "prompt.md"',
     ]
 
+    canonical_voice = (
+        seed.canonical_voice
+    )
+
     if (
-        seed.voice_provider is not None
+        canonical_voice is not None
+        or seed.voice_provider is not None
         or seed.voice_name is not None
     ):
         lines.extend(
@@ -407,6 +442,43 @@ def _build_companion_manifest(
                 + _toml_string(
                     seed.voice_name
                 )
+            )
+
+        if canonical_voice is not None:
+            lines.extend(
+                [
+                    "",
+                    "[voice.canonical]",
+                    (
+                        "id = "
+                        + _toml_string(
+                            canonical_voice
+                            .canonical_voice_id
+                        )
+                    ),
+                    (
+                        "source_provider = "
+                        + _toml_string(
+                            canonical_voice
+                            .source_provider_id
+                        )
+                    ),
+                    (
+                        "source_candidate = "
+                        + _toml_string(
+                            canonical_voice
+                            .source_candidate_id
+                        )
+                    ),
+                    (
+                        "source_kind = "
+                        + _toml_string(
+                            canonical_voice
+                            .source_kind
+                            .value
+                        )
+                    ),
+                ]
             )
 
     return "\n".join(lines) + "\n"

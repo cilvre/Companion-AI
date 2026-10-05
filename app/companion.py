@@ -4,6 +4,10 @@ from pathlib import Path
 import re
 import tomllib
 
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
+
 from app.paths import (
     companion_data_dir,
     companion_definitions_dir,
@@ -21,6 +25,7 @@ class CompanionProfile:
     display_name: str
     definition_dir: Path
     data_dir: Path
+    canonical_voice: CanonicalVoiceIdentity | None = None
     voice_provider: str | None = None
     voice_name: str | None = None
     prompt_file: Path | None = None
@@ -148,6 +153,103 @@ def load_companion(
         )
 
     voice = manifest.get("voice", {})
+
+    if not isinstance(
+        voice,
+        dict,
+    ):
+        raise ValueError(
+            "Companion voice configuration "
+            "must be a table"
+        )
+
+    canonical_value = voice.get(
+        "canonical"
+    )
+
+    canonical_voice = None
+
+    if canonical_value is not None:
+        if not isinstance(
+            canonical_value,
+            dict,
+        ):
+            raise ValueError(
+                "Companion canonical voice "
+                "must be a table"
+            )
+
+        expected_canonical_fields = {
+            "id",
+            "source_provider",
+            "source_candidate",
+            "source_kind",
+        }
+
+        actual_canonical_fields = set(
+            canonical_value
+        )
+
+        if (
+            actual_canonical_fields
+            != expected_canonical_fields
+        ):
+            missing = (
+                expected_canonical_fields
+                - actual_canonical_fields
+            )
+
+            extra = (
+                actual_canonical_fields
+                - expected_canonical_fields
+            )
+
+            if missing:
+                field_name = sorted(
+                    missing
+                )[0]
+
+                raise ValueError(
+                    "Companion canonical voice "
+                    "is missing field: "
+                    f"{field_name}"
+                )
+
+            field_name = sorted(
+                extra
+            )[0]
+
+            raise ValueError(
+                "Companion canonical voice "
+                "contains unknown field: "
+                f"{field_name}"
+            )
+
+        canonical_voice = (
+            CanonicalVoiceIdentity(
+                canonical_voice_id=(
+                    canonical_value[
+                        "id"
+                    ]
+                ),
+                source_provider_id=(
+                    canonical_value[
+                        "source_provider"
+                    ]
+                ),
+                source_candidate_id=(
+                    canonical_value[
+                        "source_candidate"
+                    ]
+                ),
+                source_kind=(
+                    canonical_value[
+                        "source_kind"
+                    ]
+                ),
+            )
+        )
+
     prompt = manifest.get("prompt", {})
     avatar = manifest.get("avatar", {})
 
@@ -187,6 +289,9 @@ def load_companion(
         display_name=display_name,
         definition_dir=definition_dir,
         data_dir=data_dir,
+        canonical_voice=(
+            canonical_voice
+        ),
         voice_provider=voice.get(
             "provider"
         ),
