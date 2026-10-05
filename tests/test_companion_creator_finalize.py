@@ -29,6 +29,12 @@ from app.creator.voice_selection import (
     ExistingVoiceSelection,
     VoiceCloneSample,
 )
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
 from app.prompt_template import (
     missing_prompt_markers,
 )
@@ -120,6 +126,19 @@ def clone_voice():
     )
 
 
+def canonical_voice_identity():
+    return CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+
 def review_with_voice(
     voice,
     *,
@@ -133,6 +152,189 @@ def review_with_voice(
         synthesis=synthesis(),
         voice_selection=voice,
     )
+
+
+def test_canonical_resolution_finalizes_without_runtime_delivery():
+    voice = canonical_voice_identity()
+
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    seed = finalize_creation_review(
+        review,
+        voice_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+    )
+
+    assert (
+        seed.canonical_voice
+        == voice
+    )
+
+    assert (
+        seed.voice_disposition
+        is None
+    )
+
+    assert (
+        seed.voice_provider
+        is None
+    )
+
+    assert (
+        seed.voice_name
+        is None
+    )
+
+
+def test_resolution_is_authoritative_over_legacy_review_selection():
+    voice = canonical_voice_identity()
+
+    seed = finalize_creation_review(
+        review_with_voice(
+            existing_voice()
+        ),
+        voice_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+    )
+
+    assert (
+        seed.canonical_voice
+        == voice
+    )
+
+    assert (
+        seed.voice_provider
+        is None
+    )
+
+    assert (
+        seed.voice_name
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "resolution,expected",
+    (
+        (
+            CreatorVoiceSetupResolution
+            .deferred(),
+            "deferred",
+        ),
+        (
+            CreatorVoiceSetupResolution
+            .no_voice(),
+            "no_voice",
+        ),
+    ),
+)
+def test_non_voice_resolution_finalizes_to_disposition(
+    resolution,
+    expected,
+):
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    seed = finalize_creation_review(
+        review,
+        voice_resolution=resolution,
+    )
+
+    assert (
+        seed.canonical_voice
+        is None
+    )
+
+    assert (
+        seed.voice_disposition
+        == expected
+    )
+
+    assert (
+        seed.voice_provider
+        is None
+    )
+
+    assert (
+        seed.voice_name
+        is None
+    )
+
+
+def test_unresolved_voice_resolution_cannot_finalize():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Voice Setup must be resolved",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution=(
+                CreatorVoiceSetupResolution()
+            ),
+        )
+
+
+def test_resolution_path_rejects_materialized_voice_asset():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="materialized_voice is not valid",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution=(
+                CreatorVoiceSetupResolution
+                .accepted(
+                    canonical_voice_identity()
+                )
+            ),
+            materialized_voice=(
+                MaterializedVoiceAsset(
+                    provider_id="speech",
+                    voice_id="runtime-asset",
+                )
+            ),
+        )
+
+
+def test_resolution_path_requires_structured_resolution():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="CreatorVoiceSetupResolution",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution={
+                "disposition": "deferred",
+            },
+        )
 
 
 def test_existing_voice_review_finalizes_to_companion_seed():

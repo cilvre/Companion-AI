@@ -17,6 +17,9 @@ from app.creator.voice_selection import (
     ClonedVoiceSelection,
     ExistingVoiceSelection,
 )
+from app.creator.voice_resolution import (
+    CreatorVoiceSetupResolution,
+)
 
 
 def _clean_required_text(
@@ -234,11 +237,59 @@ def _resolve_voice(
     )
 
 
+def _resolve_voice_setup_resolution(
+    voice_resolution,
+    materialized_voice,
+):
+    """
+    Resolve the new Voice Setup semantic contract for companion creation.
+
+    Canonical acceptance and non-voice dispositions are already durable
+    creator outcomes. Runtime delivery provisioning is deliberately outside
+    this boundary.
+    """
+
+    if not isinstance(
+        voice_resolution,
+        CreatorVoiceSetupResolution,
+    ):
+        raise TypeError(
+            "voice_resolution must be a "
+            "CreatorVoiceSetupResolution"
+        )
+
+    if materialized_voice is not None:
+        raise ValueError(
+            "materialized_voice is not valid "
+            "when voice_resolution is supplied"
+        )
+
+    if not voice_resolution.resolved:
+        raise ValueError(
+            "Voice Setup must be resolved "
+            "before companion finalization"
+        )
+
+    disposition = (
+        voice_resolution.disposition
+    )
+
+    return (
+        voice_resolution.canonical_voice,
+        (
+            disposition.value
+            if disposition is not None
+            else None
+        ),
+    )
+
+
 def finalize_creation_review(
     review,
     *,
     companion_id=None,
     materialized_voice=None,
+    voice_resolution=None,
 ):
     """
     Convert an accepted creator review into the existing CompanionSeed
@@ -266,12 +317,28 @@ def finalize_creation_review(
             companion_id
         )
 
-    voice_provider, voice_name = (
-        _resolve_voice(
-            review,
+    if voice_resolution is None:
+        voice_provider, voice_name = (
+            _resolve_voice(
+                review,
+                materialized_voice,
+            )
+        )
+
+        canonical_voice = None
+        voice_disposition = None
+
+    else:
+        (
+            canonical_voice,
+            voice_disposition,
+        ) = _resolve_voice_setup_resolution(
+            voice_resolution,
             materialized_voice,
         )
-    )
+
+        voice_provider = None
+        voice_name = None
 
     memories = (
         starting_context_to_seed_memories(
@@ -284,6 +351,10 @@ def finalize_creation_review(
         display_name=review.display_name,
         prompt_template=(
             review.prompt_template
+        ),
+        canonical_voice=canonical_voice,
+        voice_disposition=(
+            voice_disposition
         ),
         voice_provider=voice_provider,
         voice_name=voice_name,
