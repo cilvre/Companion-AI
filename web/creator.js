@@ -1854,196 +1854,8 @@ async function createCompanionFromVoiceSetup(
 }
 
 
-async function loadCreatorVoices(
-  select,
-  status,
-  saveButton
-) {
-  status.textContent = (
-    "Loading available voices…"
-  );
-
-  saveButton.disabled = true;
-
-  try {
-    const response = await fetch(
-      "/api/creator/voices",
-      {
-        cache: "no-store",
-      }
-    );
-
-    const payload = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        payload.error
-        || "Could not load available voices."
-      );
-    }
-
-    select.replaceChildren();
-
-    const placeholder = document.createElement(
-      "option"
-    );
-
-    placeholder.value = "";
-    placeholder.textContent = (
-      "Choose an installed voice…"
-    );
-
-    select.appendChild(
-      placeholder
-    );
-
-    for (
-      const voice
-      of payload.voices
-    ) {
-      const option = document.createElement(
-        "option"
-      );
-
-      option.value = voice.id;
-      option.textContent = (
-        voice.display_name
-      );
-
-      select.appendChild(
-        option
-      );
-    }
-
-    if (
-      payload.selected
-      && payload.selected.kind === "existing"
-    ) {
-      select.value = (
-        payload.selected.id
-      );
-
-      status.textContent = (
-        `Selected: ${
-          payload.selected.display_name
-        }`
-      );
-    } else if (
-      payload.selected
-      && payload.selected.kind === "clone"
-    ) {
-      status.textContent = (
-        "A cloned voice is currently selected. "
-        + "Choosing an installed voice will replace it."
-      );
-    } else if (
-      payload.selected
-      && payload.selected.kind === "deferred"
-    ) {
-      status.textContent = (
-        "No voice is configured yet. "
-        + "You can choose one now or add one later."
-      );
-    } else if (
-      payload.voices.length
-    ) {
-      status.textContent = (
-        "Choose the voice that sounds most like them."
-      );
-    } else {
-      status.textContent = (
-        "No installed voices are currently available."
-      );
-    }
-
-    saveButton.disabled = (
-      select.value === ""
-    );
-  } catch (error) {
-    select.replaceChildren();
-
-    status.textContent = (
-      error.message
-      || "Could not load available voices."
-    );
-
-    saveButton.disabled = true;
-  }
-}
-
-
-async function saveCreatorVoice(
-  select,
-  status,
-  saveButton
-) {
-  const voiceId = select.value;
-
-  if (!voiceId) {
-    status.textContent = (
-      "Choose a voice first."
-    );
-
-    return;
-  }
-
-  saveButton.disabled = true;
-
-  const option = (
-    select.selectedOptions[0]
-  );
-
-  try {
-    const creator = await creatorPost(
-      "/api/creator/voice",
-      {
-        voice_id: voiceId,
-      }
-    );
-
-    updateStopForNow(
-      creator
-    );
-
-    if (
-      creator.draft
-      && creator.draft.saved === false
-    ) {
-      status.textContent = (
-        "The voice was selected, but the draft "
-        + "could not be saved."
-      );
-
-      showCreatorError(
-        "Your voice choice is active for this session, "
-        + "but it could not be autosaved"
-        + (
-          creator.draft.error_message
-            ? `: ${creator.draft.error_message}`
-            : "."
-        )
-      );
-
-      return;
-    }
-
-    status.textContent = (
-      `Selected: ${option.textContent}. Saved.`
-    );
-  } catch (error) {
-    status.textContent = (
-      error.message
-      || "Could not save the voice selection."
-    );
-  } finally {
-    saveButton.disabled = (
-      select.value === ""
-    );
-  }
-}
-
-
-async function deferCreatorVoice(
+async function resolveCreatorVoiceSetup(
+  endpoint,
   button,
   status
 ) {
@@ -2052,12 +1864,12 @@ async function deferCreatorVoice(
   button.disabled = true;
 
   status.textContent = (
-    "Saving your choice…"
+    "Saving your Voice Setup choice…"
   );
 
   try {
     const creator = await creatorPost(
-      "/api/creator/voice/defer",
+      endpoint,
       {}
     );
 
@@ -2070,8 +1882,8 @@ async function deferCreatorVoice(
       && creator.draft.saved === false
     ) {
       status.textContent = (
-        "Not now is selected, but the draft "
-        + "could not be saved."
+        "Your Voice Setup choice is active, "
+        + "but the draft could not be saved."
       );
 
       showCreatorError(
@@ -2101,115 +1913,68 @@ async function deferCreatorVoice(
 }
 
 
-function buildExistingVoicePicker() {
-  const section = document.createElement(
-    "section"
+async function setCreatorVoiceSetupFlow(
+  flow,
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  status.textContent = (
+    "Opening Voice Setup…"
   );
 
-  section.className = (
-    "settings-card creator-voice-selection"
-  );
+  try {
+    const creator = await creatorPost(
+      "/api/creator/voice-setup/flow",
+      {
+        flow,
+      }
+    );
 
-  const heading = document.createElement(
-    "h3"
-  );
+    updateStopForNow(
+      creator
+    );
 
-  heading.textContent = (
-    "Choose their voice"
-  );
-
-  const guidance = document.createElement(
-    "p"
-  );
-
-  guidance.textContent = (
-    "Choose from the voices already available "
-    + "on this system. You can change it later."
-  );
-
-  const label = document.createElement(
-    "label"
-  );
-
-  label.htmlFor = (
-    "creator-existing-voice"
-  );
-
-  label.textContent = (
-    "Installed voice"
-  );
-
-  const select = document.createElement(
-    "select"
-  );
-
-  select.id = (
-    "creator-existing-voice"
-  );
-
-  select.disabled = true;
-
-  const saveButton = document.createElement(
-    "button"
-  );
-
-  saveButton.type = "button";
-  saveButton.className = "primary-button";
-  saveButton.textContent = "Use this voice";
-  saveButton.disabled = true;
-
-  const status = document.createElement(
-    "p"
-  );
-
-  status.className = (
-    "creator-review-saved"
-  );
-
-  select.addEventListener(
-    "change",
-    () => {
-      saveButton.disabled = (
-        select.value === ""
+    if (
+      creator.draft
+      && creator.draft.saved === false
+    ) {
+      status.textContent = (
+        "The Voice Setup workspace changed, "
+        + "but the draft could not be saved."
       );
-    }
-  );
 
-  saveButton.addEventListener(
-    "click",
-    () => {
-      saveCreatorVoice(
-        select,
-        status,
-        saveButton
+      showCreatorError(
+        "Your Voice Setup workspace is active for this session, "
+        + "but it could not be autosaved"
+        + (
+          creator.draft.error_message
+            ? `: ${creator.draft.error_message}`
+            : "."
+        )
       );
+
+      return;
     }
-  );
 
-  section.append(
-    heading,
-    guidance,
-    label,
-    select,
-    saveButton,
-    status
-  );
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not open that Voice Setup option."
+    );
 
-  loadCreatorVoices(
-    select,
-    status,
-    saveButton
-  ).finally(
-    () => {
-      select.disabled = false;
-    }
-  );
-
-  return section;
+    button.disabled = false;
+  }
 }
 
 
-function buildDeferredVoiceChoice() {
+function buildVoiceSetupHub() {
   const section = document.createElement(
     "section"
   );
@@ -2223,7 +1988,7 @@ function buildDeferredVoiceChoice() {
   );
 
   heading.textContent = (
-    "Not ready to choose a voice?"
+    "How should they find their voice?"
   );
 
   const guidance = document.createElement(
@@ -2231,20 +1996,9 @@ function buildDeferredVoiceChoice() {
   );
 
   guidance.textContent = (
-    "You can finish creating this companion without "
-    + "a voice and add one later."
-  );
-
-  const button = document.createElement(
-    "button"
-  );
-
-  button.type = "button";
-
-  // Choosing a voice remains the primary path. This is deliberately
-  // a normal secondary action rather than another primary button.
-  button.textContent = (
-    "Not now — add a voice later"
+    "Create a new voice, clone one from a recording "
+    + "you have permission to use, postpone Voice Setup, "
+    + "or choose for this companion to have no speech voice."
   );
 
   const status = document.createElement(
@@ -2255,11 +2009,80 @@ function buildDeferredVoiceChoice() {
     "creator-review-saved"
   );
 
-  button.addEventListener(
+  const designButton = document.createElement(
+    "button"
+  );
+
+  designButton.type = "button";
+  designButton.className = "primary-button";
+  designButton.textContent = "Create a voice";
+
+  designButton.addEventListener(
     "click",
     () => {
-      deferCreatorVoice(
-        button,
+      setCreatorVoiceSetupFlow(
+        "design",
+        designButton,
+        status
+      );
+    }
+  );
+
+  const cloneButton = document.createElement(
+    "button"
+  );
+
+  cloneButton.type = "button";
+  cloneButton.textContent = (
+    "Clone from a voice clip"
+  );
+
+  cloneButton.addEventListener(
+    "click",
+    () => {
+      setCreatorVoiceSetupFlow(
+        "clone",
+        cloneButton,
+        status
+      );
+    }
+  );
+
+  const deferButton = document.createElement(
+    "button"
+  );
+
+  deferButton.type = "button";
+  deferButton.textContent = (
+    "Not now — add a voice later"
+  );
+
+  deferButton.addEventListener(
+    "click",
+    () => {
+      resolveCreatorVoiceSetup(
+        "/api/creator/voice/defer",
+        deferButton,
+        status
+      );
+    }
+  );
+
+  const noVoiceButton = document.createElement(
+    "button"
+  );
+
+  noVoiceButton.type = "button";
+  noVoiceButton.textContent = (
+    "No voice"
+  );
+
+  noVoiceButton.addEventListener(
+    "click",
+    () => {
+      resolveCreatorVoiceSetup(
+        "/api/creator/voice/no-voice",
+        noVoiceButton,
         status
       );
     }
@@ -2268,7 +2091,88 @@ function buildDeferredVoiceChoice() {
   section.append(
     heading,
     guidance,
-    button,
+    designButton,
+    cloneButton,
+    deferButton,
+    noVoiceButton,
+    status
+  );
+
+  return section;
+}
+
+
+function buildVoiceSetupSubflow(
+  flow
+) {
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-voice-selection"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  heading.textContent = (
+    flow === "clone"
+      ? "Clone from a voice clip"
+      : "Create a voice"
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    flow === "clone"
+      ? (
+          "Voice cloning controls are not available in this "
+          + "build yet. This Clone workspace is resumable, "
+          + "so you can return to Voice Setup without losing it."
+        )
+      : (
+          "Voice Design generation is not available in this "
+          + "build yet. This Design workspace is resumable, "
+          + "so you can return to Voice Setup without losing it."
+        )
+  );
+
+  const backButton = document.createElement(
+    "button"
+  );
+
+  backButton.type = "button";
+  backButton.textContent = (
+    "Back to Voice Setup"
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  backButton.addEventListener(
+    "click",
+    () => {
+      setCreatorVoiceSetupFlow(
+        null,
+        backButton,
+        status
+      );
+    }
+  );
+
+  section.append(
+    heading,
+    guidance,
+    backButton,
     status
   );
 
@@ -2527,6 +2431,21 @@ function renderVoiceSetup(
 ) {
   const review = creator.review;
 
+  const voiceSetup = (
+    creator.voice_setup
+    || {
+      workspace: {
+        active_flow: null,
+        clone: null,
+      },
+      resolution: {
+        resolved: false,
+        has_voice: false,
+        disposition: null,
+      },
+    }
+  );
+
   const introduction = document.createElement(
     "div"
   );
@@ -2540,7 +2459,7 @@ function renderVoiceSetup(
   );
 
   heading.textContent = (
-    `Choose ${review.display_name}'s voice`
+    `Voice Setup for ${review.display_name}`
   );
 
   const guidance = document.createElement(
@@ -2548,8 +2467,8 @@ function renderVoiceSetup(
   );
 
   guidance.textContent = (
-    "The persona is accepted. Choose a voice now, "
-    + "or finish without one and add a voice later."
+    "The persona is accepted. Create or clone a voice, "
+    + "choose Not now, or explicitly choose No voice."
   );
 
   introduction.append(
@@ -2593,13 +2512,25 @@ function renderVoiceSetup(
     introduction
   );
 
-  questionsRoot.appendChild(
-    buildExistingVoicePicker()
+  const activeFlow = (
+    voiceSetup.workspace
+    && voiceSetup.workspace.active_flow
   );
 
-  questionsRoot.appendChild(
-    buildDeferredVoiceChoice()
-  );
+  if (
+    activeFlow === "design"
+    || activeFlow === "clone"
+  ) {
+    questionsRoot.appendChild(
+      buildVoiceSetupSubflow(
+        activeFlow
+      )
+    );
+  } else {
+    questionsRoot.appendChild(
+      buildVoiceSetupHub()
+    );
+  }
 
   const createSection = document.createElement(
     "section"
@@ -2621,10 +2552,35 @@ function renderVoiceSetup(
     "p"
   );
 
-  createGuidance.textContent = (
-    "After saving a voice choice or choosing "
-    + "Not now, create the companion."
-  );
+  if (
+    voiceSetup.resolution
+    && voiceSetup.resolution.resolved
+  ) {
+    if (
+      voiceSetup.resolution.disposition
+      === "deferred"
+    ) {
+      createGuidance.textContent = (
+        "Voice Setup is deferred. You can create the "
+        + "companion now and add a voice later."
+      );
+    } else if (
+      voiceSetup.resolution.disposition
+      === "no_voice"
+    ) {
+      createGuidance.textContent = (
+        "This companion is configured with no speech voice."
+      );
+    } else {
+      createGuidance.textContent = (
+        "Their canonical voice has been accepted."
+      );
+    }
+  } else {
+    createGuidance.textContent = (
+      "Resolve Voice Setup before creating the companion."
+    );
+  }
 
   const createButton = document.createElement(
     "button"
@@ -2634,6 +2590,11 @@ function renderVoiceSetup(
   createButton.className = "primary-button";
   createButton.textContent = (
     `Create ${review.display_name}`
+  );
+
+  createButton.disabled = !(
+    voiceSetup.resolution
+    && voiceSetup.resolution.resolved
   );
 
   const createStatus = document.createElement(
@@ -2777,7 +2738,7 @@ function renderCreatorState(
     && creator.review.status === "ready"
   ) {
     progressText.textContent = (
-      "Choose a voice, or choose Not now and add one later."
+      "Create or clone a voice, choose Not now, or choose No voice."
     );
   } else if (
     creator.stage.id === "persona_synthesis"

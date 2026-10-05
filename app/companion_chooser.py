@@ -1977,34 +1977,6 @@ class CompanionCreatorWebState:
             },
         }
 
-    def update_review_voice_selection(
-        self,
-        voice_selection,
-    ):
-        """
-        Reject the retired live VoiceSelection mutation path.
-
-        Legacy VoiceSelection values remain readable only for schema-2
-        migration. Current creator state is owned by
-        CreatorVoiceSetupWorkspace and CreatorVoiceSetupResolution.
-        """
-
-        if not isinstance(
-            voice_selection,
-            VoiceSelection,
-        ):
-            raise TypeError(
-                "voice_selection must be an existing, "
-                "cloned, or deferred voice selection"
-            )
-
-        with self._lock:
-            self._require_voice_setup_locked()
-
-        raise RuntimeError(
-            "Legacy creator voice selection is no longer "
-            "supported; use Voice Setup resolution"
-        )
 
     def mark_creation_succeeded(
         self,
@@ -2842,58 +2814,6 @@ class CompanionChooserState:
             "Unsupported creator voice selection"
         )
 
-    def select_creator_voice(
-        self,
-        choice_id,
-    ):
-        if (
-            not isinstance(
-                choice_id,
-                str,
-            )
-            or not choice_id.strip()
-        ):
-            raise ValueError(
-                "voice_id is required"
-            )
-
-        choice_id = (
-            choice_id.strip()
-        )
-
-        matches = [
-            voice
-            for (
-                candidate_id,
-                voice,
-            )
-            in self._creator_voice_choices()
-            if candidate_id == choice_id
-        ]
-
-        if not matches:
-            raise KeyError(
-                choice_id
-            )
-
-        if len(matches) != 1:
-            raise ValueError(
-                "Voice selection is ambiguous"
-            )
-
-        voice = matches[0]
-
-        selection = ExistingVoiceSelection(
-            provider_id=voice.provider_id,
-            voice_id=voice.voice_id,
-            display_name=voice.display_name,
-        )
-
-        self._creator_state.update_review_voice_selection(
-            selection
-        )
-
-        return selection
 
     def defer_creator_voice(
         self,
@@ -4044,183 +3964,7 @@ class CompanionChooserRequestHandler(
             response_payload
         )
 
-    def _handle_creator_voice(
-        self,
-    ):
-        try:
-            payload = self._read_json()
-        except ValueError as exc:
-            self._send_json_error(
-                str(exc),
-                status=400,
-            )
-            return
 
-        unknown = (
-            set(payload)
-            - {
-                "voice_id",
-            }
-        )
-
-        if unknown:
-            self._send_json_error(
-                "Unknown creator voice field: "
-                + sorted(unknown)[0],
-                status=400,
-            )
-            return
-
-        voice_id = payload.get(
-            "voice_id"
-        )
-
-        if (
-            not isinstance(
-                voice_id,
-                str,
-            )
-            or not voice_id.strip()
-        ):
-            self._send_json_error(
-                "voice_id is required",
-                status=400,
-            )
-            return
-
-        try:
-            (
-                self.chooser_state
-                .select_creator_voice(
-                    voice_id
-                )
-            )
-        except VoiceCatalogUnavailable as exc:
-            self._send_json_error(
-                str(exc),
-                status=503,
-            )
-            return
-        except KeyError:
-            self._send_json_error(
-                "Voice not found",
-                status=404,
-            )
-            return
-        except RuntimeError as exc:
-            self._send_json_error(
-                str(exc),
-                status=409,
-            )
-            return
-        except (
-            TypeError,
-            ValueError,
-        ) as exc:
-            self._send_json_error(
-                str(exc),
-                status=400,
-            )
-            return
-
-        self._send_json(
-            {
-                "creator": (
-                    self.chooser_state
-                    .creator_state()
-                    .serialized_state()
-                ),
-            }
-        )
-
-    def _handle_creator_voice_audition(
-        self,
-    ):
-        try:
-            payload = self._read_json()
-        except ValueError as exc:
-            self._send_json_error(
-                str(exc),
-                status=400,
-            )
-            return
-
-        unknown = (
-            set(payload)
-            - {
-                "voice_id",
-            }
-        )
-
-        if unknown:
-            self._send_json_error(
-                "Unknown creator voice audition field: "
-                + sorted(unknown)[0],
-                status=400,
-            )
-            return
-
-        voice_id = payload.get(
-            "voice_id"
-        )
-
-        if (
-            not isinstance(
-                voice_id,
-                str,
-            )
-            or not voice_id.strip()
-        ):
-            self._send_json_error(
-                "voice_id is required",
-                status=400,
-            )
-            return
-
-        try:
-            result = (
-                self.chooser_state
-                .audition_creator_voice(
-                    voice_id
-                )
-            )
-        except VoiceCatalogUnavailable as exc:
-            self._send_json_error(
-                str(exc),
-                status=503,
-            )
-            return
-        except CreatorVoiceAuditionUnavailable as exc:
-            self._send_json_error(
-                str(exc),
-                status=503,
-            )
-            return
-        except KeyError:
-            self._send_json_error(
-                "Voice not found",
-                status=404,
-            )
-            return
-        except RuntimeError as exc:
-            self._send_json_error(
-                str(exc),
-                status=409,
-            )
-            return
-        except ValueError as exc:
-            self._send_json_error(
-                str(exc),
-                status=400,
-            )
-            return
-
-        self._send_bytes(
-            result.audio,
-            content_type=(
-                result.media_type
-            ),
-        )
 
     def _handle_creator_voice_candidate_audition(
         self,
@@ -4312,6 +4056,141 @@ class CompanionChooserRequestHandler(
             content_type=(
                 result.media_type
             ),
+        )
+
+    def _handle_creator_voice_no_voice(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if (
+            not isinstance(
+                payload,
+                dict,
+            )
+            or payload
+        ):
+            self._send_json_error(
+                "No-voice request must be an empty object",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .choose_no_creator_voice()
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
+        )
+
+    def _handle_creator_voice_setup_flow(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            self._send_json_error(
+                "Voice Setup flow request must be an object",
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "flow",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown Voice Setup flow field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        if "flow" not in payload:
+            self._send_json_error(
+                "flow is required",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .set_creator_voice_setup_flow(
+                    payload[
+                        "flow"
+                    ]
+                )
+            )
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
         )
 
     def _handle_creator_voice_defer(
@@ -5387,42 +5266,6 @@ class CompanionChooserRequestHandler(
             )
             return
 
-        if (
-            parsed.path
-            == "/api/creator/voices"
-        ):
-            try:
-                voices = (
-                    self.chooser_state
-                    .serialized_creator_voices()
-                )
-            except VoiceCatalogUnavailable as exc:
-                self._send_json_error(
-                    str(exc),
-                    status=503,
-                )
-                return
-            except (
-                TypeError,
-                ValueError,
-            ):
-                self._send_json_error(
-                    "Voice catalog returned "
-                    "invalid data",
-                    status=500,
-                )
-                return
-
-            self._send_json(
-                {
-                    "voices": voices,
-                    "selected": (
-                        self.chooser_state
-                        .serialized_creator_voice_selection()
-                    ),
-                }
-            )
-            return
 
         if parsed.path == "/api/companions":
             self._send_json(
@@ -5772,19 +5615,7 @@ class CompanionChooserRequestHandler(
             self._handle_creator_create()
             return
 
-        if (
-            parsed.path
-            == "/api/creator/voice"
-        ):
-            self._handle_creator_voice()
-            return
 
-        if (
-            parsed.path
-            == "/api/creator/voices/audition"
-        ):
-            self._handle_creator_voice_audition()
-            return
 
         if (
             parsed.path
@@ -5801,6 +5632,19 @@ class CompanionChooserRequestHandler(
             == "/api/creator/voice/defer"
         ):
             self._handle_creator_voice_defer()
+            return
+        if (
+            parsed.path
+            == "/api/creator/voice/no-voice"
+        ):
+            self._handle_creator_voice_no_voice()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice-setup/flow"
+        ):
+            self._handle_creator_voice_setup_flow()
             return
 
         if (
