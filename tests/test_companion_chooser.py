@@ -7968,6 +7968,7 @@ def test_chooser_preflight_settings_api_exposes_only_infrastructure(
             "creator_compute_resource_id": None,
             "chat_model": None,
             "speech_provider": None,
+            "qwen_voice_design_installation": None,
         }
 
         saved = post_json(

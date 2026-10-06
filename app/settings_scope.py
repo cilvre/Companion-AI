@@ -9,6 +9,7 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
             "creator_compute_resource_id",
             "chat_model",
             "speech_provider",
+            "qwen_voice_design_installation",
         }
     )
 )
