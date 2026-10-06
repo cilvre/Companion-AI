@@ -201,6 +201,7 @@ def test_builtin_catalog_exposes_qwen_runtime_and_voice_design_defaults():
                     "http://127.0.0.1:9001/"
                     "api/voice-design"
                 ),
+                "deployment": "local",
                 "model": (
                     "Qwen/"
                     "Qwen3-TTS-12Hz-"
@@ -244,6 +245,7 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
         config["voice_design"]
     ) == {
         "endpoint_url",
+        "deployment",
         "model",
         "attention",
         "generation",
@@ -279,6 +281,43 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
     assert "python" not in config
     assert "command" not in config
     assert "process" not in config
+
+
+def test_qwen_catalog_declares_voice_design_locality_separately():
+    provider = next(
+        provider
+        for provider
+        in BuiltinSpeechProviderCatalog()
+        .list_providers()
+        if provider.provider_id
+        == "qwen"
+    )
+
+    selection = (
+        provider.default_selection
+    )
+
+    assert selection is not None
+
+    assert selection.deployment is None
+
+    voice_design = (
+        selection.config[
+            "voice_design"
+        ]
+    )
+
+    assert (
+        voice_design[
+            "deployment"
+        ]
+        == "local"
+    )
+
+    assert (
+        "resource_id"
+        not in voice_design
+    )
 
 
 def test_qwen_catalog_publishes_characterized_runtime_fitment():

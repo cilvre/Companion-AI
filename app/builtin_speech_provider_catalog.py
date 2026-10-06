@@ -81,6 +81,7 @@ class BuiltinSpeechProviderCatalog:
                                     "http://127.0.0.1:9001/"
                                     "api/voice-design"
                                 ),
+                                "deployment": "local",
                                 "model": (
                                     "Qwen/"
                                     "Qwen3-TTS-12Hz-"

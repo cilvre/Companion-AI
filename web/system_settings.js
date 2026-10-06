@@ -75,6 +75,22 @@ const speechDeployment = document.querySelector(
   "#speech-deployment"
 );
 
+const qwenVoiceDesignPlacementField = document.querySelector(
+  "#qwen-voice-design-placement-field"
+);
+
+const qwenVoiceDesignDeployment = document.querySelector(
+  "#qwen-voice-design-deployment"
+);
+
+const qwenVoiceDesignComputeResourceField = document.querySelector(
+  "#qwen-voice-design-compute-resource-field"
+);
+
+const qwenVoiceDesignComputeResource = document.querySelector(
+  "#qwen-voice-design-compute-resource"
+);
+
 const speechEndpoint = document.querySelector(
   "#speech-endpoint"
 );
@@ -138,6 +154,11 @@ let savedChatModel = null;
 let savedModelProvider = null;
 let savedSpeechProvider = null;
 let availableSpeechProviders = [];
+
+let qwenVoiceDesignDeploymentDraft = null;
+let qwenVoiceDesignDeploymentDirty = false;
+let qwenVoiceDesignResourceIdDraft = null;
+let qwenVoiceDesignResourceDirty = false;
 
 
 async function fetchJSON(
@@ -287,6 +308,7 @@ function renderHardwareSnapshot(hardware) {
   discoveredAccelerators = accelerators;
 
   renderCreatorComputeResourceSelection();
+  renderQwenVoiceDesignComputeResourceSelection();
 
   if (!accelerators.length) {
     const message = document.createElement(
@@ -884,6 +906,279 @@ function renderCreatorComputeResourceSelection() {
 }
 
 
+function resetQwenVoiceDesignPlacementDraft() {
+  qwenVoiceDesignDeploymentDraft = null;
+  qwenVoiceDesignDeploymentDirty = false;
+  qwenVoiceDesignResourceIdDraft = null;
+  qwenVoiceDesignResourceDirty = false;
+}
+
+
+function currentQwenVoiceDesignConfig() {
+  if (speechProvider.value !== "qwen") {
+    return null;
+  }
+
+  const text = speechProviderConfig.value.trim();
+
+  if (!text) {
+    return null;
+  }
+
+  let config;
+
+  try {
+    config = JSON.parse(text);
+  } catch {
+    return null;
+  }
+
+  if (
+    config === null
+    || Array.isArray(config)
+    || typeof config !== "object"
+  ) {
+    return null;
+  }
+
+  const voiceDesign = config.voice_design;
+
+  if (
+    voiceDesign === null
+    || Array.isArray(voiceDesign)
+    || typeof voiceDesign !== "object"
+  ) {
+    return null;
+  }
+
+  return voiceDesign;
+}
+
+
+function renderQwenVoiceDesignComputeResourceSelection() {
+  const config = currentQwenVoiceDesignConfig();
+
+  const applicable = Boolean(
+    config
+    && qwenVoiceDesignDeployment.value === "local"
+  );
+
+  qwenVoiceDesignComputeResourceField.hidden = (
+    !applicable
+  );
+
+  qwenVoiceDesignComputeResource.disabled = (
+    !applicable
+  );
+
+  qwenVoiceDesignComputeResource.replaceChildren();
+
+  const placeholder = document.createElement(
+    "option"
+  );
+
+  placeholder.value = "__unselected__";
+  placeholder.textContent = "Choose placement";
+
+  qwenVoiceDesignComputeResource.appendChild(
+    placeholder
+  );
+
+  const noConfirmedResource = document.createElement(
+    "option"
+  );
+
+  noConfirmedResource.value = "";
+  noConfirmedResource.textContent = (
+    "No confirmed accelerator "
+    + "(CPU-only or unknown placement)"
+  );
+
+  qwenVoiceDesignComputeResource.appendChild(
+    noConfirmedResource
+  );
+
+  discoveredAccelerators.forEach(
+    (accelerator) => {
+      const option = document.createElement(
+        "option"
+      );
+
+      option.value = accelerator.resource_id;
+
+      option.textContent = (
+        accelerator.display_name
+        || accelerator.resource_id
+      );
+
+      qwenVoiceDesignComputeResource.appendChild(
+        option
+      );
+    }
+  );
+
+  if (!applicable) {
+    qwenVoiceDesignComputeResource.value = (
+      "__unselected__"
+    );
+    return;
+  }
+
+  if (qwenVoiceDesignResourceDirty) {
+    const draftResourceId = (
+      qwenVoiceDesignResourceIdDraft
+    );
+
+    if (
+      draftResourceId
+      && draftResourceId !== "__unselected__"
+      && !discoveredAccelerators.some(
+        (accelerator) => (
+          accelerator.resource_id
+          === draftResourceId
+        )
+      )
+    ) {
+      const unavailable = document.createElement(
+        "option"
+      );
+
+      unavailable.value = draftResourceId;
+      unavailable.textContent = (
+        `${draftResourceId} `
+        + "(selected · unavailable)"
+      );
+
+      qwenVoiceDesignComputeResource.appendChild(
+        unavailable
+      );
+    }
+
+    qwenVoiceDesignComputeResource.value = (
+      draftResourceId
+    );
+
+    return;
+  }
+
+  const configuredResourceId = (
+    typeof config.resource_id === "string"
+      ? config.resource_id.trim()
+      : null
+  );
+
+  if (configuredResourceId) {
+    const found = discoveredAccelerators.find(
+      (accelerator) => (
+        accelerator.resource_id
+        === configuredResourceId
+      )
+    );
+
+    if (found) {
+      qwenVoiceDesignComputeResource.value = (
+        configuredResourceId
+      );
+      return;
+    }
+
+    const unavailable = document.createElement(
+      "option"
+    );
+
+    unavailable.value = configuredResourceId;
+    unavailable.textContent = (
+      `${configuredResourceId} `
+      + "(saved · unavailable)"
+    );
+
+    qwenVoiceDesignComputeResource.appendChild(
+      unavailable
+    );
+
+    qwenVoiceDesignComputeResource.value = (
+      configuredResourceId
+    );
+
+    return;
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(
+      config,
+      "resource_id"
+    )
+  ) {
+    qwenVoiceDesignComputeResource.value = "";
+    return;
+  }
+
+  if (
+    savedSpeechProvider
+    && savedSpeechProvider.provider_id === "qwen"
+  ) {
+    qwenVoiceDesignComputeResource.value = "";
+    return;
+  }
+
+  if (discoveredAccelerators.length === 1) {
+    qwenVoiceDesignComputeResource.value = (
+      discoveredAccelerators[
+        0
+      ].resource_id
+    );
+    return;
+  }
+
+  if (!discoveredAccelerators.length) {
+    qwenVoiceDesignComputeResource.value = "";
+    return;
+  }
+
+  qwenVoiceDesignComputeResource.value = (
+    "__unselected__"
+  );
+}
+
+
+function renderQwenVoiceDesignPlacementSelection() {
+  const config = currentQwenVoiceDesignConfig();
+
+  const applicable = Boolean(
+    config
+  );
+
+  qwenVoiceDesignPlacementField.hidden = (
+    !applicable
+  );
+
+  qwenVoiceDesignDeployment.disabled = (
+    !applicable
+  );
+
+  if (!applicable) {
+    qwenVoiceDesignDeployment.value = "";
+    renderQwenVoiceDesignComputeResourceSelection();
+    return;
+  }
+
+  if (qwenVoiceDesignDeploymentDirty) {
+    qwenVoiceDesignDeployment.value = (
+      qwenVoiceDesignDeploymentDraft
+    );
+  } else {
+    qwenVoiceDesignDeployment.value = (
+      config.deployment === "local"
+      || config.deployment === "remote"
+        ? config.deployment
+        : ""
+    );
+  }
+
+  renderQwenVoiceDesignComputeResourceSelection();
+}
+
+
 function renderModelSelections() {
   populateModelSelect(
     creatorModel,
@@ -1217,6 +1512,7 @@ async function loadSystemSetup() {
 
   populateSpeechProviders();
   renderSpeechProviderSelection();
+  renderQwenVoiceDesignPlacementSelection();
 
   try {
     await refreshHardware();
@@ -1537,7 +1833,43 @@ speechProvider.addEventListener(
 
     speechProviderStatus.textContent = "";
 
+    resetQwenVoiceDesignPlacementDraft();
     applySpeechProviderDefault();
+    renderQwenVoiceDesignPlacementSelection();
+  }
+);
+
+
+speechProviderConfig.addEventListener(
+  "input",
+  () => {
+    renderQwenVoiceDesignPlacementSelection();
+  }
+);
+
+
+qwenVoiceDesignDeployment.addEventListener(
+  "change",
+  () => {
+    qwenVoiceDesignDeploymentDraft = (
+      qwenVoiceDesignDeployment.value
+    );
+
+    qwenVoiceDesignDeploymentDirty = true;
+
+    renderQwenVoiceDesignComputeResourceSelection();
+  }
+);
+
+
+qwenVoiceDesignComputeResource.addEventListener(
+  "change",
+  () => {
+    qwenVoiceDesignResourceIdDraft = (
+      qwenVoiceDesignComputeResource.value
+    );
+
+    qwenVoiceDesignResourceDirty = true;
   }
 );
 
@@ -1595,6 +1927,77 @@ speechProviderForm.addEventListener(
           "Speech provider configuration"
         );
 
+        if (
+          speechProvider.value === "qwen"
+          && config.voice_design
+          && !Array.isArray(config.voice_design)
+          && typeof config.voice_design === "object"
+        ) {
+          const configuredDeployment = (
+            config.voice_design.deployment
+          );
+
+          if (
+            configuredDeployment !== undefined
+            && configuredDeployment !== null
+            && configuredDeployment !== "local"
+            && configuredDeployment !== "remote"
+          ) {
+            throw new Error(
+              "Qwen Voice Design deployment must be "
+              + "local, remote, or not declared."
+            );
+          }
+
+          const configuredResourceId = (
+            config.voice_design.resource_id
+          );
+
+          if (
+            configuredResourceId !== undefined
+            && configuredResourceId !== null
+            && (
+              typeof configuredResourceId !== "string"
+              || !configuredResourceId.trim()
+            )
+          ) {
+            throw new Error(
+              "Qwen Voice Design resource identity "
+              + "must be a non-empty string or null."
+            );
+          }
+
+          const voiceDesignDeployment = (
+            qwenVoiceDesignDeployment.value
+            || null
+          );
+
+          config.voice_design.deployment = (
+            voiceDesignDeployment
+          );
+
+          if (voiceDesignDeployment === "local") {
+            if (
+              qwenVoiceDesignComputeResource.value
+              === "__unselected__"
+            ) {
+              throw new Error(
+                "Choose the compute resource intended "
+                + "for Qwen Voice Design, or explicitly "
+                + "choose no confirmed accelerator."
+              );
+            }
+
+            config.voice_design.resource_id = (
+              qwenVoiceDesignComputeResource.value
+              || null
+            );
+
+          } else {
+            config.voice_design.resource_id = null;
+          }
+        }
+
         selection = {
           provider_id: speechProvider.value,
           deployment: (
@@ -1624,7 +2027,9 @@ speechProviderForm.addEventListener(
         || null
       );
 
+      resetQwenVoiceDesignPlacementDraft();
       renderSpeechProviderSelection();
+      renderQwenVoiceDesignPlacementSelection();
 
       speechProviderStatus.textContent = (
         "Saved."

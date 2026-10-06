@@ -297,3 +297,161 @@ def test_models_save_uses_null_for_no_confirmed_resource():
         "        || null"
         in javascript
     )
+
+
+
+def test_qwen_voice_design_has_separate_placement_controls():
+    html = system_settings_html()
+
+    assert (
+        'id="qwen-voice-design-placement-field"'
+        in html
+    )
+
+    assert (
+        'id="qwen-voice-design-deployment"'
+        in html
+    )
+
+    assert (
+        'id="qwen-voice-design-compute-resource"'
+        in html
+    )
+
+    assert (
+        "Its location is not inferred from the normal"
+        in html
+    )
+
+
+def test_qwen_voice_design_resource_selector_uses_discovered_accelerators():
+    javascript = system_settings_javascript()
+
+    assert (
+        "renderQwenVoiceDesignComputeResourceSelection"
+        in javascript
+    )
+
+    assert (
+        "accelerator.resource_id"
+        in javascript
+    )
+
+    assert (
+        "accelerator.display_name"
+        in javascript
+    )
+
+    assert (
+        '"(saved · unavailable)"'
+        in javascript
+    )
+
+
+def test_qwen_voice_design_save_persists_nested_placement():
+    javascript = system_settings_javascript()
+
+    assert (
+        "config.voice_design.deployment = ("
+        in javascript
+    )
+
+    assert (
+        "config.voice_design.resource_id = ("
+        in javascript
+    )
+
+    assert (
+        "Choose the compute resource intended "
+        in javascript
+    )
+
+    assert (
+        "for Qwen Voice Design"
+        in javascript
+    )
+
+
+def test_qwen_voice_design_placement_is_not_speech_runtime_deployment():
+    javascript = system_settings_javascript()
+
+    assert (
+        "qwenVoiceDesignDeployment.value"
+        in javascript
+    )
+
+    assert (
+        "speechDeployment.value"
+        in javascript
+    )
+
+    assert (
+        "config.voice_design.deployment"
+        in javascript
+    )
+
+
+
+def test_qwen_voice_design_unsaved_placement_survives_rerenders():
+    javascript = system_settings_javascript()
+
+    assert (
+        "qwenVoiceDesignDeploymentDraft"
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignDeploymentDirty"
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignResourceIdDraft"
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignResourceDirty"
+        in javascript
+    )
+
+    assert (
+        "if (qwenVoiceDesignDeploymentDirty)"
+        in javascript
+    )
+
+    assert (
+        "if (qwenVoiceDesignResourceDirty)"
+        in javascript
+    )
+
+    assert (
+        "(selected · unavailable)"
+        in javascript
+    )
+
+
+def test_qwen_voice_design_placement_draft_resets_at_state_boundaries():
+    javascript = system_settings_javascript()
+
+    assert (
+        "function resetQwenVoiceDesignPlacementDraft()"
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignDeploymentDraft = ("
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignResourceIdDraft = ("
+        in javascript
+    )
+
+    assert (
+        javascript.count(
+            "resetQwenVoiceDesignPlacementDraft();"
+        )
+        >= 2
+    )

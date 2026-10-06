@@ -350,6 +350,63 @@
           </p>
         </div>
 
+        <div
+          id="qwen-voice-design-placement-field"
+          class="settings-field"
+          hidden
+        >
+          <label for="qwen-voice-design-deployment">
+            Qwen Voice Design runs on
+          </label>
+
+          <select
+            id="qwen-voice-design-deployment"
+            disabled
+          >
+            <option value="">
+              Location not declared
+            </option>
+            <option value="local">
+              This machine
+            </option>
+            <option value="remote">
+              Another machine
+            </option>
+          </select>
+
+          <p class="settings-help">
+            Voice Design is a separate Qwen service role.
+            Its location is not inferred from the normal
+            speech runtime or from its server URL.
+          </p>
+        </div>
+
+        <div
+          id="qwen-voice-design-compute-resource-field"
+          class="settings-field"
+          hidden
+        >
+          <label for="qwen-voice-design-compute-resource">
+            Qwen Voice Design compute resource
+          </label>
+
+          <select
+            id="qwen-voice-design-compute-resource"
+            disabled
+          >
+            <option value="__unselected__">
+              Choose placement
+            </option>
+          </select>
+
+          <p class="settings-help">
+            For local Qwen Voice Design, confirm the
+            accelerator it is intended to use. Companion AI
+            stores the stable resource identity while showing
+            the friendly hardware name here.
+          </p>
+        </div>
+
         <div class="settings-field">
           <label for="speech-endpoint">
             Server URL

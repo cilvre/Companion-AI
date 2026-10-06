@@ -23,7 +23,10 @@ from app.creator.voice_identity import (
     CreatorVoiceCandidateKind,
 )
 from app.qwen_voice_design import (
+    QWEN_VOICE_DESIGN_COLD_REQUIRED_VRAM_BYTES,
+    QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES,
     QwenCreatorVoiceDesignGenerator,
+    qwen_voice_design_cold_start_requirement,
 )
 
 
@@ -307,6 +310,205 @@ def test_qwen_design_copies_provider_configuration(
             "temperature"
         ]
         == 0.75
+    )
+
+
+def test_qwen_design_accepts_explicit_local_placement(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "nvidia:GPU-example"
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=value,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "deployment"
+        ]
+        == "local"
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "resource_id"
+        ]
+        == "nvidia:GPU-example"
+    )
+
+
+@pytest.mark.parametrize(
+    "deployment",
+    (
+        None,
+        "remote",
+    ),
+)
+def test_qwen_design_rejects_resource_without_local_deployment(
+    tmp_path,
+    deployment,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "nvidia:GPU-example"
+
+    if deployment is not None:
+        value[
+            "voice_design"
+        ][
+            "deployment"
+        ] = deployment
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "resource_id.*requires "
+            "deployment 'local'"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_characterized_cold_start_requirement():
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "nvidia:GPU-example"
+
+    requirement = (
+        qwen_voice_design_cold_start_requirement(
+            value
+        )
+    )
+
+    assert requirement is not None
+
+    assert (
+        requirement.resource_id
+        == "nvidia:GPU-example"
+    )
+
+    assert (
+        requirement.required_vram_bytes
+        == QWEN_VOICE_DESIGN_COLD_REQUIRED_VRAM_BYTES
+        == 4352 * 1024 * 1024
+    )
+
+    assert (
+        requirement.safety_margin_bytes
+        == QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES
+        == 512 * 1024 * 1024
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "field_name",
+        "value",
+    ),
+    (
+        (
+            "deployment",
+            "remote",
+        ),
+        (
+            "resource_id",
+            "amd:gpu-example",
+        ),
+        (
+            "model",
+            "Qwen/uncharacterized-model",
+        ),
+        (
+            "attention",
+            "flash_attention_2",
+        ),
+    ),
+)
+def test_qwen_design_does_not_guess_uncharacterized_cold_requirement(
+    field_name,
+    value,
+):
+    config_value = config()
+
+    config_value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    config_value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "nvidia:GPU-example"
+
+    if field_name == "deployment":
+        config_value[
+            "voice_design"
+        ].pop(
+            "resource_id"
+        )
+
+    config_value[
+        "voice_design"
+    ][
+        field_name
+    ] = value
+
+    assert (
+        qwen_voice_design_cold_start_requirement(
+            config_value
+        )
+        is None
     )
 
 

@@ -14,13 +14,35 @@ from app.creator.voice_design import (
 from app.creator.voice_identity import (
     CreatorVoiceCandidateKind,
 )
+from app.creator.resource_lifecycle import (
+    VoiceWorkloadRequirement,
+)
+from app.deployment_topology import (
+    normalize_provider_deployment,
+)
 
 
 _DEFAULT_TIMEOUT_SECONDS = 180.0
 
+_MIB = 1024 * 1024
+
+QWEN_VOICE_DESIGN_CHARACTERIZED_MODEL_ID = (
+    "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+)
+
+QWEN_VOICE_DESIGN_COLD_REQUIRED_VRAM_BYTES = (
+    4352 * _MIB
+)
+
+QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES = (
+    512 * _MIB
+)
+
 _VOICE_DESIGN_CONFIG_FIELDS = frozenset(
     {
         "endpoint_url",
+        "deployment",
+        "resource_id",
         "model",
         "attention",
         "generation",
@@ -50,6 +72,20 @@ def _required_text(
         )
 
     return value
+
+
+def _optional_text(
+    value,
+    *,
+    field_name,
+):
+    if value is None:
+        return None
+
+    return _required_text(
+        value,
+        field_name=field_name,
+    )
 
 
 def _voice_design_config(
@@ -107,6 +143,35 @@ def _voice_design_config(
                     unknown
                 )
             )
+        )
+
+    deployment = (
+        normalize_provider_deployment(
+            voice_design.get(
+                "deployment"
+            ),
+            field_name=(
+                "config.voice_design.deployment"
+            ),
+        )
+    )
+
+    resource_id = _optional_text(
+        voice_design.get(
+            "resource_id"
+        ),
+        field_name=(
+            "config.voice_design.resource_id"
+        ),
+    )
+
+    if (
+        resource_id is not None
+        and deployment != "local"
+    ):
+        raise ValueError(
+            "config.voice_design.resource_id "
+            "requires deployment 'local'"
         )
 
     if "endpoint_url" not in voice_design:
@@ -206,11 +271,70 @@ def _voice_design_config(
 
     return {
         "endpoint_url": endpoint_url,
+        "deployment": deployment,
+        "resource_id": resource_id,
         "model": model,
         "attention": attention,
         "generation": generation,
         "timeout_seconds": timeout_seconds,
     }
+
+
+def qwen_voice_design_cold_start_requirement(
+    config,
+):
+    """
+    Return the characterized cold-start requirement when it applies.
+
+    The current profile is intentionally narrow. It represents empirical
+    NVIDIA measurements for the 1.7B VoiceDesign model using SDPA. It is not
+    silently reused for another model, attention implementation, backend,
+    remote deployment, or an unconfirmed local accelerator.
+
+    The requirement is incremental from current free VRAM through a resident
+    service and a supported maximum-size generation request. Lifecycle
+    decisions remain outside this provider adapter.
+    """
+
+    voice_design = _voice_design_config(
+        config
+    )
+
+    resource_id = (
+        voice_design[
+            "resource_id"
+        ]
+    )
+
+    if (
+        voice_design[
+            "deployment"
+        ]
+        != "local"
+        or resource_id is None
+        or not resource_id.startswith(
+            "nvidia:"
+        )
+        or voice_design[
+            "model"
+        ]
+        != QWEN_VOICE_DESIGN_CHARACTERIZED_MODEL_ID
+        or voice_design[
+            "attention"
+        ]
+        != "sdpa"
+    ):
+        return None
+
+    return VoiceWorkloadRequirement(
+        resource_id=resource_id,
+        required_vram_bytes=(
+            QWEN_VOICE_DESIGN_COLD_REQUIRED_VRAM_BYTES
+        ),
+        safety_margin_bytes=(
+            QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES
+        ),
+    )
 
 
 def _response_audio(
