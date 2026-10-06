@@ -314,13 +314,42 @@ def test_qwen_voice_design_has_separate_placement_controls():
     )
 
     assert (
+        'id="qwen-voice-design-execution-target-field"'
+        in html
+    )
+
+    assert (
+        'id="qwen-voice-design-execution-target"'
+        in html
+    )
+
+    assert (
         'id="qwen-voice-design-compute-resource"'
         in html
     )
 
     assert (
-        "Its location is not inferred from the normal"
+        'value="cpu"'
         in html
+    )
+
+    assert (
+        'value="accelerator"'
+        in html
+    )
+
+    normalized_html = " ".join(
+        html.split()
+    )
+
+    assert (
+        "Companion AI does not choose between them automatically."
+        in normalized_html
+    )
+
+    assert (
+        "Its location is not inferred from the normal"
+        in normalized_html
     )
 
 
@@ -357,17 +386,32 @@ def test_qwen_voice_design_save_persists_nested_placement():
     )
 
     assert (
+        "config.voice_design.execution_target = ("
+        in javascript
+    )
+
+    assert (
         "config.voice_design.resource_id = ("
         in javascript
     )
 
     assert (
-        "Choose the compute resource intended "
+        "Choose whether local Qwen Voice Design "
         in javascript
     )
 
     assert (
-        "for Qwen Voice Design"
+        "uses CPU or an accelerator."
+        in javascript
+    )
+
+    assert (
+        "Choose the accelerator intended "
+        in javascript
+    )
+
+    assert (
+        "for Qwen Voice Design."
         in javascript
     )
 
@@ -406,6 +450,16 @@ def test_qwen_voice_design_unsaved_placement_survives_rerenders():
     )
 
     assert (
+        "qwenVoiceDesignExecutionTargetDraft"
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignExecutionTargetDirty"
+        in javascript
+    )
+
+    assert (
         "qwenVoiceDesignResourceIdDraft"
         in javascript
     )
@@ -417,6 +471,11 @@ def test_qwen_voice_design_unsaved_placement_survives_rerenders():
 
     assert (
         "if (qwenVoiceDesignDeploymentDirty)"
+        in javascript
+    )
+
+    assert (
+        "if (qwenVoiceDesignExecutionTargetDirty)"
         in javascript
     )
 
@@ -445,6 +504,11 @@ def test_qwen_voice_design_placement_draft_resets_at_state_boundaries():
     )
 
     assert (
+        "qwenVoiceDesignExecutionTargetDraft = ("
+        in javascript
+    )
+
+    assert (
         "qwenVoiceDesignResourceIdDraft = ("
         in javascript
     )
@@ -454,4 +518,74 @@ def test_qwen_voice_design_placement_draft_resets_at_state_boundaries():
             "resetQwenVoiceDesignPlacementDraft();"
         )
         >= 2
+    )
+
+
+
+def test_qwen_voice_design_accelerator_selector_requires_explicit_target():
+    javascript = system_settings_javascript()
+
+    start = javascript.index(
+        "function "
+        "renderQwenVoiceDesignComputeResourceSelection()"
+    )
+
+    end = javascript.index(
+        "\nfunction "
+        "renderQwenVoiceDesignExecutionTargetSelection()",
+        start,
+    )
+
+    renderer = javascript[
+        start:end
+    ]
+
+    assert (
+        'qwenVoiceDesignDeployment.value === "local"'
+        in renderer
+    )
+
+    assert (
+        "qwenVoiceDesignExecutionTarget.value "
+        '=== "accelerator"'
+        in renderer
+    )
+
+    assert (
+        "discoveredAccelerators.length === 1"
+        not in renderer
+    )
+
+    assert (
+        "No confirmed accelerator"
+        not in renderer
+    )
+
+
+def test_qwen_voice_design_local_save_requires_execution_target():
+    javascript = system_settings_javascript()
+
+    assert (
+        "const executionTarget = ("
+        in javascript
+    )
+
+    assert (
+        "if (!executionTarget)"
+        in javascript
+    )
+
+    assert (
+        'executionTarget === "accelerator"'
+        in javascript
+    )
+
+    assert (
+        "config.voice_design.execution_target = null;"
+        in javascript
+    )
+
+    assert (
+        "config.voice_design.resource_id = null;"
+        in javascript
     )

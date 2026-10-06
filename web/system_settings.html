@@ -382,12 +382,43 @@
         </div>
 
         <div
+          id="qwen-voice-design-execution-target-field"
+          class="settings-field"
+          hidden
+        >
+          <label for="qwen-voice-design-execution-target">
+            Qwen Voice Design execution target
+          </label>
+
+          <select
+            id="qwen-voice-design-execution-target"
+            disabled
+          >
+            <option value="">
+              Choose execution target
+            </option>
+            <option value="cpu">
+              CPU
+            </option>
+            <option value="accelerator">
+              Accelerator
+            </option>
+          </select>
+
+          <p class="settings-help">
+            Local Voice Design must explicitly use either
+            system CPU/RAM or a selected accelerator. Companion
+            AI does not choose between them automatically.
+          </p>
+        </div>
+
+        <div
           id="qwen-voice-design-compute-resource-field"
           class="settings-field"
           hidden
         >
           <label for="qwen-voice-design-compute-resource">
-            Qwen Voice Design compute resource
+            Qwen Voice Design accelerator
           </label>
 
           <select
@@ -395,15 +426,15 @@
             disabled
           >
             <option value="__unselected__">
-              Choose placement
+              Choose accelerator
             </option>
           </select>
 
           <p class="settings-help">
-            For local Qwen Voice Design, confirm the
-            accelerator it is intended to use. Companion AI
-            stores the stable resource identity while showing
-            the friendly hardware name here.
+            Accelerator execution requires an explicit
+            accelerator selection. Companion AI stores the
+            stable resource identity while showing the friendly
+            hardware name here.
           </p>
         </div>
 

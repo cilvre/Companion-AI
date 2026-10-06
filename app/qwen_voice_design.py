@@ -38,10 +38,19 @@ QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES = (
     512 * _MIB
 )
 
+_VOICE_DESIGN_EXECUTION_TARGETS = frozenset(
+    {
+        "cpu",
+        "accelerator",
+    }
+)
+
+
 _VOICE_DESIGN_CONFIG_FIELDS = frozenset(
     {
         "endpoint_url",
         "deployment",
+        "execution_target",
         "resource_id",
         "model",
         "attention",
@@ -86,6 +95,31 @@ def _optional_text(
         value,
         field_name=field_name,
     )
+
+
+def _optional_execution_target(
+    value,
+):
+    if value is None:
+        return None
+
+    value = _required_text(
+        value,
+        field_name=(
+            "config.voice_design.execution_target"
+        ),
+    )
+
+    if (
+        value
+        not in _VOICE_DESIGN_EXECUTION_TARGETS
+    ):
+        raise ValueError(
+            "config.voice_design.execution_target "
+            "must be cpu or accelerator"
+        )
+
+    return value
 
 
 def _voice_design_config(
@@ -156,6 +190,14 @@ def _voice_design_config(
         )
     )
 
+    execution_target = (
+        _optional_execution_target(
+            voice_design.get(
+                "execution_target"
+            )
+        )
+    )
+
     resource_id = _optional_text(
         voice_design.get(
             "resource_id"
@@ -166,12 +208,41 @@ def _voice_design_config(
     )
 
     if (
+        execution_target is not None
+        and deployment != "local"
+    ):
+        raise ValueError(
+            "config.voice_design.execution_target "
+            "requires deployment 'local'"
+        )
+
+    if (
         resource_id is not None
         and deployment != "local"
     ):
         raise ValueError(
             "config.voice_design.resource_id "
             "requires deployment 'local'"
+        )
+
+    if (
+        execution_target == "cpu"
+        and resource_id is not None
+    ):
+        raise ValueError(
+            "config.voice_design.resource_id "
+            "must be null when execution_target "
+            "is 'cpu'"
+        )
+
+    if (
+        execution_target == "accelerator"
+        and resource_id is None
+    ):
+        raise ValueError(
+            "config.voice_design.resource_id "
+            "is required when execution_target "
+            "is 'accelerator'"
         )
 
     if "endpoint_url" not in voice_design:
@@ -272,6 +343,7 @@ def _voice_design_config(
     return {
         "endpoint_url": endpoint_url,
         "deployment": deployment,
+        "execution_target": execution_target,
         "resource_id": resource_id,
         "model": model,
         "attention": attention,
@@ -306,11 +378,22 @@ def qwen_voice_design_cold_start_requirement(
         ]
     )
 
+    execution_target = (
+        voice_design[
+            "execution_target"
+        ]
+    )
+
     if (
         voice_design[
             "deployment"
         ]
         != "local"
+        or execution_target
+        not in {
+            None,
+            "accelerator",
+        }
         or resource_id is None
         or not resource_id.startswith(
             "nvidia:"

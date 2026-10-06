@@ -327,6 +327,12 @@ def test_qwen_design_accepts_explicit_local_placement(
     value[
         "voice_design"
     ][
+        "execution_target"
+    ] = "accelerator"
+
+    value[
+        "voice_design"
+    ][
         "resource_id"
     ] = "nvidia:GPU-example"
 
@@ -348,6 +354,278 @@ def test_qwen_design_accepts_explicit_local_placement(
             "deployment"
         ]
         == "local"
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "execution_target"
+        ]
+        == "accelerator"
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "resource_id"
+        ]
+        == "nvidia:GPU-example"
+    )
+
+
+def test_qwen_design_accepts_explicit_cpu_placement(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "execution_target"
+    ] = "cpu"
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=value,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "execution_target"
+        ]
+        == "cpu"
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "resource_id"
+        ]
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "execution_target",
+    (
+        "",
+        "gpu",
+        "auto",
+    ),
+)
+def test_qwen_design_rejects_invalid_execution_target(
+    tmp_path,
+    execution_target,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "execution_target"
+    ] = execution_target
+
+    with pytest.raises(
+        ValueError,
+        match="execution_target",
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "deployment",
+    (
+        None,
+        "remote",
+    ),
+)
+def test_qwen_design_rejects_execution_target_without_local_deployment(
+    tmp_path,
+    deployment,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "execution_target"
+    ] = "cpu"
+
+    if deployment is not None:
+        value[
+            "voice_design"
+        ][
+            "deployment"
+        ] = deployment
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "execution_target.*requires "
+            "deployment 'local'"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_cpu_rejects_accelerator_resource(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ].update(
+        {
+            "deployment": "local",
+            "execution_target": "cpu",
+            "resource_id": (
+                "nvidia:GPU-example"
+            ),
+        }
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "resource_id.*must be null"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_accelerator_requires_resource(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ].update(
+        {
+            "deployment": "local",
+            "execution_target": (
+                "accelerator"
+            ),
+        }
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "resource_id.*is required"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+
+
+def test_qwen_design_legacy_local_resource_remains_readable(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "nvidia:GPU-example"
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=value,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "execution_target"
+        ]
+        is None
     )
 
     assert (
@@ -420,6 +698,12 @@ def test_qwen_design_characterized_cold_start_requirement():
     value[
         "voice_design"
     ][
+        "execution_target"
+    ] = "accelerator"
+
+    value[
+        "voice_design"
+    ][
         "resource_id"
     ] = "nvidia:GPU-example"
 
@@ -446,6 +730,26 @@ def test_qwen_design_characterized_cold_start_requirement():
         requirement.safety_margin_bytes
         == QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES
         == 512 * 1024 * 1024
+    )
+
+
+def test_qwen_design_cpu_has_no_gpu_cold_start_requirement():
+    value = config()
+
+    value[
+        "voice_design"
+    ].update(
+        {
+            "deployment": "local",
+            "execution_target": "cpu",
+        }
+    )
+
+    assert (
+        qwen_voice_design_cold_start_requirement(
+            value
+        )
+        is None
     )
 
 

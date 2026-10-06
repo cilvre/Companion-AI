@@ -202,6 +202,7 @@ def test_builtin_catalog_exposes_qwen_runtime_and_voice_design_defaults():
                     "api/voice-design"
                 ),
                 "deployment": "local",
+                "execution_target": None,
                 "model": (
                     "Qwen/"
                     "Qwen3-TTS-12Hz-"
@@ -246,6 +247,7 @@ def test_builtin_catalog_keeps_qwen_service_externally_managed():
     ) == {
         "endpoint_url",
         "deployment",
+        "execution_target",
         "model",
         "attention",
         "generation",
@@ -312,6 +314,13 @@ def test_qwen_catalog_declares_voice_design_locality_separately():
             "deployment"
         ]
         == "local"
+    )
+
+    assert (
+        voice_design[
+            "execution_target"
+        ]
+        is None
     )
 
     assert (

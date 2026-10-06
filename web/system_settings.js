@@ -83,6 +83,14 @@ const qwenVoiceDesignDeployment = document.querySelector(
   "#qwen-voice-design-deployment"
 );
 
+const qwenVoiceDesignExecutionTargetField = document.querySelector(
+  "#qwen-voice-design-execution-target-field"
+);
+
+const qwenVoiceDesignExecutionTarget = document.querySelector(
+  "#qwen-voice-design-execution-target"
+);
+
 const qwenVoiceDesignComputeResourceField = document.querySelector(
   "#qwen-voice-design-compute-resource-field"
 );
@@ -157,6 +165,8 @@ let availableSpeechProviders = [];
 
 let qwenVoiceDesignDeploymentDraft = null;
 let qwenVoiceDesignDeploymentDirty = false;
+let qwenVoiceDesignExecutionTargetDraft = null;
+let qwenVoiceDesignExecutionTargetDirty = false;
 let qwenVoiceDesignResourceIdDraft = null;
 let qwenVoiceDesignResourceDirty = false;
 
@@ -909,6 +919,8 @@ function renderCreatorComputeResourceSelection() {
 function resetQwenVoiceDesignPlacementDraft() {
   qwenVoiceDesignDeploymentDraft = null;
   qwenVoiceDesignDeploymentDirty = false;
+  qwenVoiceDesignExecutionTargetDraft = null;
+  qwenVoiceDesignExecutionTargetDirty = false;
   qwenVoiceDesignResourceIdDraft = null;
   qwenVoiceDesignResourceDirty = false;
 }
@@ -961,6 +973,7 @@ function renderQwenVoiceDesignComputeResourceSelection() {
   const applicable = Boolean(
     config
     && qwenVoiceDesignDeployment.value === "local"
+    && qwenVoiceDesignExecutionTarget.value === "accelerator"
   );
 
   qwenVoiceDesignComputeResourceField.hidden = (
@@ -978,24 +991,10 @@ function renderQwenVoiceDesignComputeResourceSelection() {
   );
 
   placeholder.value = "__unselected__";
-  placeholder.textContent = "Choose placement";
+  placeholder.textContent = "Choose accelerator";
 
   qwenVoiceDesignComputeResource.appendChild(
     placeholder
-  );
-
-  const noConfirmedResource = document.createElement(
-    "option"
-  );
-
-  noConfirmedResource.value = "";
-  noConfirmedResource.textContent = (
-    "No confirmed accelerator "
-    + "(CPU-only or unknown placement)"
-  );
-
-  qwenVoiceDesignComputeResource.appendChild(
-    noConfirmedResource
   );
 
   discoveredAccelerators.forEach(
@@ -1056,6 +1055,7 @@ function renderQwenVoiceDesignComputeResourceSelection() {
 
     qwenVoiceDesignComputeResource.value = (
       draftResourceId
+      || "__unselected__"
     );
 
     return;
@@ -1103,41 +1103,48 @@ function renderQwenVoiceDesignComputeResourceSelection() {
     return;
   }
 
-  if (
-    Object.prototype.hasOwnProperty.call(
-      config,
-      "resource_id"
-    )
-  ) {
-    qwenVoiceDesignComputeResource.value = "";
-    return;
-  }
-
-  if (
-    savedSpeechProvider
-    && savedSpeechProvider.provider_id === "qwen"
-  ) {
-    qwenVoiceDesignComputeResource.value = "";
-    return;
-  }
-
-  if (discoveredAccelerators.length === 1) {
-    qwenVoiceDesignComputeResource.value = (
-      discoveredAccelerators[
-        0
-      ].resource_id
-    );
-    return;
-  }
-
-  if (!discoveredAccelerators.length) {
-    qwenVoiceDesignComputeResource.value = "";
-    return;
-  }
-
   qwenVoiceDesignComputeResource.value = (
     "__unselected__"
   );
+}
+
+
+function renderQwenVoiceDesignExecutionTargetSelection() {
+  const config = currentQwenVoiceDesignConfig();
+
+  const applicable = Boolean(
+    config
+    && qwenVoiceDesignDeployment.value === "local"
+  );
+
+  qwenVoiceDesignExecutionTargetField.hidden = (
+    !applicable
+  );
+
+  qwenVoiceDesignExecutionTarget.disabled = (
+    !applicable
+  );
+
+  if (!applicable) {
+    qwenVoiceDesignExecutionTarget.value = "";
+    renderQwenVoiceDesignComputeResourceSelection();
+    return;
+  }
+
+  if (qwenVoiceDesignExecutionTargetDirty) {
+    qwenVoiceDesignExecutionTarget.value = (
+      qwenVoiceDesignExecutionTargetDraft
+    );
+  } else {
+    qwenVoiceDesignExecutionTarget.value = (
+      config.execution_target === "cpu"
+      || config.execution_target === "accelerator"
+        ? config.execution_target
+        : ""
+    );
+  }
+
+  renderQwenVoiceDesignComputeResourceSelection();
 }
 
 
@@ -1158,7 +1165,7 @@ function renderQwenVoiceDesignPlacementSelection() {
 
   if (!applicable) {
     qwenVoiceDesignDeployment.value = "";
-    renderQwenVoiceDesignComputeResourceSelection();
+    renderQwenVoiceDesignExecutionTargetSelection();
     return;
   }
 
@@ -1175,9 +1182,8 @@ function renderQwenVoiceDesignPlacementSelection() {
     );
   }
 
-  renderQwenVoiceDesignComputeResourceSelection();
+  renderQwenVoiceDesignExecutionTargetSelection();
 }
-
 
 function renderModelSelections() {
   populateModelSelect(
@@ -1857,6 +1863,20 @@ qwenVoiceDesignDeployment.addEventListener(
 
     qwenVoiceDesignDeploymentDirty = true;
 
+    renderQwenVoiceDesignExecutionTargetSelection();
+  }
+);
+
+
+qwenVoiceDesignExecutionTarget.addEventListener(
+  "change",
+  () => {
+    qwenVoiceDesignExecutionTargetDraft = (
+      qwenVoiceDesignExecutionTarget.value
+    );
+
+    qwenVoiceDesignExecutionTargetDirty = true;
+
     renderQwenVoiceDesignComputeResourceSelection();
   }
 );
@@ -1949,6 +1969,22 @@ speechProviderForm.addEventListener(
             );
           }
 
+          const configuredExecutionTarget = (
+            config.voice_design.execution_target
+          );
+
+          if (
+            configuredExecutionTarget !== undefined
+            && configuredExecutionTarget !== null
+            && configuredExecutionTarget !== "cpu"
+            && configuredExecutionTarget !== "accelerator"
+          ) {
+            throw new Error(
+              "Qwen Voice Design execution target must "
+              + "be CPU, accelerator, or not declared."
+            );
+          }
+
           const configuredResourceId = (
             config.voice_design.resource_id
           );
@@ -1977,23 +2013,47 @@ speechProviderForm.addEventListener(
           );
 
           if (voiceDesignDeployment === "local") {
-            if (
-              qwenVoiceDesignComputeResource.value
-              === "__unselected__"
-            ) {
-              throw new Error(
-                "Choose the compute resource intended "
-                + "for Qwen Voice Design, or explicitly "
-                + "choose no confirmed accelerator."
-              );
-            }
-
-            config.voice_design.resource_id = (
-              qwenVoiceDesignComputeResource.value
+            const executionTarget = (
+              qwenVoiceDesignExecutionTarget.value
               || null
             );
 
+            if (!executionTarget) {
+              throw new Error(
+                "Choose whether local Qwen Voice Design "
+                + "uses CPU or an accelerator."
+              );
+            }
+
+            config.voice_design.execution_target = (
+              executionTarget
+            );
+
+            if (executionTarget === "accelerator") {
+              const resourceId = (
+                qwenVoiceDesignComputeResource.value
+              );
+
+              if (
+                !resourceId
+                || resourceId === "__unselected__"
+              ) {
+                throw new Error(
+                  "Choose the accelerator intended "
+                  + "for Qwen Voice Design."
+                );
+              }
+
+              config.voice_design.resource_id = (
+                resourceId
+              );
+
+            } else {
+              config.voice_design.resource_id = null;
+            }
+
           } else {
+            config.voice_design.execution_target = null;
             config.voice_design.resource_id = null;
           }
         }

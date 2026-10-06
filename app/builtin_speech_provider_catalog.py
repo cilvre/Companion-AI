@@ -82,6 +82,7 @@ class BuiltinSpeechProviderCatalog:
                                     "api/voice-design"
                                 ),
                                 "deployment": "local",
+                                "execution_target": None,
                                 "model": (
                                     "Qwen/"
                                     "Qwen3-TTS-12Hz-"
