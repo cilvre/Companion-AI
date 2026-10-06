@@ -967,8 +967,22 @@ function currentQwenVoiceDesignConfig() {
 }
 
 
+function qwenVoiceDesignAccelerators() {
+  return discoveredAccelerators.filter(
+    (accelerator) => (
+      accelerator
+      && accelerator.backend === "nvidia"
+    )
+  );
+}
+
+
 function renderQwenVoiceDesignComputeResourceSelection() {
   const config = currentQwenVoiceDesignConfig();
+
+  const compatibleAccelerators = (
+    qwenVoiceDesignAccelerators()
+  );
 
   const applicable = Boolean(
     config
@@ -997,7 +1011,7 @@ function renderQwenVoiceDesignComputeResourceSelection() {
     placeholder
   );
 
-  discoveredAccelerators.forEach(
+  compatibleAccelerators.forEach(
     (accelerator) => {
       const option = document.createElement(
         "option"
@@ -1031,7 +1045,7 @@ function renderQwenVoiceDesignComputeResourceSelection() {
     if (
       draftResourceId
       && draftResourceId !== "__unselected__"
-      && !discoveredAccelerators.some(
+      && !compatibleAccelerators.some(
         (accelerator) => (
           accelerator.resource_id
           === draftResourceId
@@ -1068,7 +1082,7 @@ function renderQwenVoiceDesignComputeResourceSelection() {
   );
 
   if (configuredResourceId) {
-    const found = discoveredAccelerators.find(
+    const found = compatibleAccelerators.find(
       (accelerator) => (
         accelerator.resource_id
         === configuredResourceId
@@ -2041,6 +2055,22 @@ speechProviderForm.addEventListener(
                 throw new Error(
                   "Choose the accelerator intended "
                   + "for Qwen Voice Design."
+                );
+              }
+
+              const supportedAccelerator = (
+                qwenVoiceDesignAccelerators().find(
+                  (accelerator) => (
+                    accelerator.resource_id
+                    === resourceId
+                  )
+                )
+              );
+
+              if (!supportedAccelerator) {
+                throw new Error(
+                  "Choose an available NVIDIA "
+                  + "accelerator for Qwen Voice Design."
                 );
               }
 

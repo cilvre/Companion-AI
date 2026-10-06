@@ -8476,6 +8476,7 @@ def test_chooser_preflight_hardware_api_uses_injected_local_snapshot(
                 ],
                 "accelerators": [
                     {
+                        "backend": "nvidia",
                         "resource_id": (
                             "nvidia:GPU-test"
                         ),

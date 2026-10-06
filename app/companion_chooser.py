@@ -10,6 +10,7 @@ from app.settings_scope import (
 )
 from app.resource_fitment import (
     LocalHardwareSnapshot,
+    accelerator_backend,
 )
 from app.system_fitment import (
     build_system_fitment_recommendations,
@@ -5221,7 +5222,14 @@ class CompanionChooserRequestHandler(
                         )
                     ],
                     "accelerators": [
-                        asdict(resource)
+                        {
+                            "backend": (
+                                accelerator_backend(
+                                    resource
+                                )
+                            ),
+                            **asdict(resource),
+                        }
                         for resource
                         in snapshot.accelerators
                     ],

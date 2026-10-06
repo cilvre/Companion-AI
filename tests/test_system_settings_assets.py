@@ -353,11 +353,21 @@ def test_qwen_voice_design_has_separate_placement_controls():
     )
 
 
-def test_qwen_voice_design_resource_selector_uses_discovered_accelerators():
+def test_qwen_voice_design_resource_selector_uses_supported_accelerators():
     javascript = system_settings_javascript()
 
     assert (
         "renderQwenVoiceDesignComputeResourceSelection"
+        in javascript
+    )
+
+    assert (
+        "function qwenVoiceDesignAccelerators()"
+        in javascript
+    )
+
+    assert (
+        'accelerator.backend === "nvidia"'
         in javascript
     )
 
@@ -374,6 +384,49 @@ def test_qwen_voice_design_resource_selector_uses_discovered_accelerators():
     assert (
         '"(saved · unavailable)"'
         in javascript
+    )
+
+
+def test_qwen_voice_design_accelerator_save_requires_supported_hardware():
+    javascript = system_settings_javascript()
+
+    assert (
+        "const supportedAccelerator = ("
+        in javascript
+    )
+
+    assert (
+        "qwenVoiceDesignAccelerators().find("
+        in javascript
+    )
+
+    assert (
+        "if (!supportedAccelerator)"
+        in javascript
+    )
+
+    assert (
+        "Choose an available NVIDIA "
+        in javascript
+    )
+
+    assert (
+        "accelerator for Qwen Voice Design."
+        in javascript
+    )
+
+
+def test_qwen_voice_design_ui_documents_current_nvidia_support():
+    html = system_settings_html()
+
+    normalized_html = " ".join(
+        html.split()
+    )
+
+    assert (
+        "Local Qwen Voice Design currently supports "
+        "NVIDIA accelerators."
+        in normalized_html
     )
 
 
