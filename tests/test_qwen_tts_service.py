@@ -12,6 +12,7 @@ from services.qwen_tts_service import (
     QwenVoiceAssetStore,
     create_app,
     parse_runtime_request,
+    resolve_cuda_device_for_resource_id,
     resolve_model_device,
     resolve_model_dtype,
 )
@@ -967,3 +968,103 @@ def test_runtime_health_exposes_exact_compute_resource_when_known(
     assert health[
         "dtype"
     ] == "bfloat16"
+
+def test_stable_nvidia_resource_resolves_current_cuda_index():
+    from types import SimpleNamespace
+
+    resources = {
+        0: SimpleNamespace(
+            uuid="GPU-first"
+        ),
+        1: SimpleNamespace(
+            uuid="GPU-selected"
+        ),
+        2: SimpleNamespace(
+            uuid="GPU-third"
+        ),
+    }
+
+    value = (
+        resolve_cuda_device_for_resource_id(
+            "nvidia:GPU-selected",
+            cuda_available=True,
+            device_count=lambda: 3,
+            get_device_properties=(
+                lambda index: resources[
+                    index
+                ]
+            ),
+        )
+    )
+
+    assert value == "cuda:1"
+
+
+def test_stable_nvidia_resource_does_not_fall_back():
+    from types import SimpleNamespace
+
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            "Configured NVIDIA resource "
+            "is not available"
+        ),
+    ):
+        resolve_cuda_device_for_resource_id(
+            "nvidia:GPU-requested",
+            cuda_available=True,
+            device_count=lambda: 2,
+            get_device_properties=(
+                lambda index: (
+                    SimpleNamespace(
+                        uuid=f"GPU-other-{index}"
+                    )
+                )
+            ),
+        )
+
+
+def test_stable_nvidia_resource_requires_cuda():
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            "does not expose CUDA"
+        ),
+    ):
+        resolve_cuda_device_for_resource_id(
+            "nvidia:GPU-example",
+            cuda_available=False,
+            device_count=lambda: 0,
+            get_device_properties=(
+                lambda index: None
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "resource_id",
+    (
+        "",
+        "GPU-example",
+        "nvidia:",
+        "amd:GPU-example",
+    ),
+)
+def test_stable_nvidia_resource_rejects_invalid_identity(
+    resource_id,
+):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "stable NVIDIA GPU "
+            "resource identity"
+        ),
+    ):
+        resolve_cuda_device_for_resource_id(
+            resource_id,
+            cuda_available=True,
+            device_count=lambda: 1,
+            get_device_properties=(
+                lambda index: None
+            ),
+        )

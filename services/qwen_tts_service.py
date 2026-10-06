@@ -870,6 +870,144 @@ def resolve_model_resource_id(
     )
 
 
+def resolve_cuda_device_for_resource_id(
+    resource_id,
+    *,
+    cuda_available,
+    device_count,
+    get_device_properties,
+):
+    """
+    Resolve one stable NVIDIA resource identity to the current CUDA index.
+
+    Companion AI persists physical accelerator identity as
+    ``nvidia:GPU-...`` rather than as a positional CUDA index. CUDA indexes
+    are process/runtime enumeration details and may change independently of
+    the durable configuration.
+
+    This helper therefore enumerates the CUDA devices exposed to this
+    service process, derives each device's stable resource identity through
+    the same normalization used by health reporting, and returns the exact
+    ``cuda:N`` device matching the configured identity.
+
+    No fallback to another CUDA device is permitted.
+    """
+
+    if not isinstance(
+        cuda_available,
+        bool,
+    ):
+        raise TypeError(
+            "cuda_available must be a boolean"
+        )
+
+    if not isinstance(
+        resource_id,
+        str,
+    ):
+        raise TypeError(
+            "resource_id must be a string"
+        )
+
+    resource_id = resource_id.strip()
+
+    if (
+        not resource_id.startswith(
+            "nvidia:GPU-"
+        )
+        or resource_id
+        == "nvidia:GPU-"
+    ):
+        raise ValueError(
+            "resource_id must be a stable "
+            "NVIDIA GPU resource identity"
+        )
+
+    if not cuda_available:
+        raise RuntimeError(
+            "Configured NVIDIA resource was "
+            "requested but the installed PyTorch "
+            "runtime does not expose CUDA"
+        )
+
+    if not callable(
+        device_count
+    ):
+        raise TypeError(
+            "device_count must be callable"
+        )
+
+    if not callable(
+        get_device_properties
+    ):
+        raise TypeError(
+            "get_device_properties must be callable"
+        )
+
+    try:
+        count = device_count()
+    except (
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        raise RuntimeError(
+            "CUDA device inventory is unavailable"
+        ) from exc
+
+    if (
+        isinstance(
+            count,
+            bool,
+        )
+        or not isinstance(
+            count,
+            int,
+        )
+        or count < 0
+    ):
+        raise RuntimeError(
+            "CUDA device inventory returned "
+            "an invalid device count"
+        )
+
+    matches = []
+
+    for index in range(
+        count
+    ):
+        candidate = (
+            resolve_model_resource_id(
+                f"cuda:{index}",
+                cuda_available=True,
+                get_device_properties=(
+                    get_device_properties
+                ),
+            )
+        )
+
+        if candidate == resource_id:
+            matches.append(
+                index
+            )
+
+    if not matches:
+        raise RuntimeError(
+            "Configured NVIDIA resource is "
+            "not available to this service"
+        )
+
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Configured NVIDIA resource identity "
+            "is ambiguous"
+        )
+
+    return (
+        f"cuda:{matches[0]}"
+    )
+
+
 def load_qwen_runtime_model(
     model_path,
     *,

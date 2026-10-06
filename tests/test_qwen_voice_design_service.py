@@ -440,3 +440,71 @@ def test_fastapi_app_owns_voice_design_routes():
         "/api/synthesize"
         not in routes
     )
+
+def test_voice_design_parser_accepts_stable_accelerator_resource():
+    from services.qwen_voice_design_service import (
+        _parser,
+    )
+
+    args = (
+        _parser()
+        .parse_args(
+            [
+                "--model-path",
+                "/example/model",
+                "--resource-id",
+                "nvidia:GPU-example",
+            ]
+        )
+    )
+
+    assert (
+        args.resource_id
+        == "nvidia:GPU-example"
+    )
+
+    assert args.device == "auto"
+
+
+def test_voice_design_parser_accepts_explicit_cpu_device():
+    from services.qwen_voice_design_service import (
+        _parser,
+    )
+
+    args = (
+        _parser()
+        .parse_args(
+            [
+                "--model-path",
+                "/example/model",
+                "--device",
+                "cpu",
+            ]
+        )
+    )
+
+    assert args.device == "cpu"
+    assert args.resource_id is None
+
+
+def test_voice_design_parser_rejects_device_and_resource_together():
+    from services.qwen_voice_design_service import (
+        _parser,
+    )
+
+    with pytest.raises(
+        SystemExit,
+    ):
+        (
+            _parser()
+            .parse_args(
+                [
+                    "--model-path",
+                    "/example/model",
+                    "--device",
+                    "cpu",
+                    "--resource-id",
+                    "nvidia:GPU-example",
+                ]
+            )
+        )

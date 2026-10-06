@@ -20,6 +20,7 @@ from services.qwen_tts_service import (
     DEFAULT_DTYPE,
     SUPPORTED_DTYPES,
     encode_wav_bytes,
+    resolve_cuda_device_for_resource_id,
     resolve_model_device,
     resolve_model_dtype,
     resolve_model_resource_id,
@@ -614,13 +615,30 @@ def _parser():
         ),
     )
 
-    parser.add_argument(
+    compute_target = (
+        parser.add_mutually_exclusive_group()
+    )
+
+    compute_target.add_argument(
         "--device",
         default=DEFAULT_DEVICE,
         help=(
             "PyTorch model device. 'auto' "
             "prefers CUDA when available and "
-            "otherwise uses CPU."
+            "otherwise uses CPU. Use explicit "
+            "'cpu' for configured CPU execution."
+        ),
+    )
+
+    compute_target.add_argument(
+        "--resource-id",
+        default=None,
+        help=(
+            "Stable NVIDIA accelerator identity "
+            "in nvidia:GPU-... form. The service "
+            "resolves it to the current CUDA "
+            "device index without falling back "
+            "to another accelerator."
         ),
     )
 
@@ -704,14 +722,31 @@ def main():
         torch.cuda.is_available()
     )
 
-    resolved_device = (
-        resolve_model_device(
-            args.device,
-            cuda_available=(
-                cuda_available
-            ),
+    if args.resource_id is not None:
+        resolved_device = (
+            resolve_cuda_device_for_resource_id(
+                args.resource_id,
+                cuda_available=(
+                    cuda_available
+                ),
+                device_count=(
+                    torch.cuda.device_count
+                ),
+                get_device_properties=(
+                    torch.cuda
+                    .get_device_properties
+                ),
+            )
         )
-    )
+    else:
+        resolved_device = (
+            resolve_model_device(
+                args.device,
+                cuda_available=(
+                    cuda_available
+                ),
+            )
+        )
 
     resolved_dtype = (
         resolve_model_dtype(
