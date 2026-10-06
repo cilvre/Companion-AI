@@ -52,6 +52,10 @@ from app.qwen_speech_workload_state import (
 from app.qwen_voice_design import (
     QwenCreatorVoiceDesignGenerator,
 )
+from app.qwen_voice_design_launch import (
+    QwenVoiceDesignLocalInstallation,
+    build_qwen_voice_design_launch_plan,
+)
 from app.resource_fitment import (
     LocalHardwareSnapshot,
 )
@@ -365,6 +369,104 @@ def _create_creator_resource_lifecycle():
         selection_recorder=(
             _record_creator_model_selection
         ),
+    )
+
+
+def _create_qwen_voice_design_launch_plan():
+    """
+    Materialize the saved local Qwen VoiceDesign installation into an exact
+    launch plan without starting or owning a process.
+
+    Portable provider configuration remains authoritative for deployment,
+    model identity, endpoint, and compute placement. Machine-local application
+    settings supply only the Python executable and model directory.
+
+    Absence of a complete local configuration produces no plan. Once both
+    explicit local placement and installation coordinates exist, path
+    validation is intentional because this function answers whether the saved
+    configuration can be materialized into a real local invocation.
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "speech_provider",
+        None,
+    )
+
+    if (
+        selection is None
+        or selection.provider_id != "qwen"
+    ):
+        return None
+
+    config = selection.config
+
+    if not isinstance(
+        config,
+        dict,
+    ):
+        return None
+
+    voice_design = config.get(
+        "voice_design"
+    )
+
+    if not isinstance(
+        voice_design,
+        dict,
+    ):
+        return None
+
+    if (
+        voice_design.get(
+            "deployment"
+        )
+        != "local"
+    ):
+        return None
+
+    if (
+        voice_design.get(
+            "execution_target"
+        )
+        not in {
+            "cpu",
+            "accelerator",
+        }
+    ):
+        return None
+
+    installation_settings = getattr(
+        settings,
+        "qwen_voice_design_installation",
+        None,
+    )
+
+    if installation_settings is None:
+        return None
+
+    installation = (
+        QwenVoiceDesignLocalInstallation(
+            python_executable=(
+                installation_settings
+                .python_executable
+            ),
+            model_path=(
+                installation_settings
+                .model_path
+            ),
+        )
+    )
+
+    return (
+        build_qwen_voice_design_launch_plan(
+            voice_design,
+            installation,
+        )
     )
 
 

@@ -1918,3 +1918,410 @@ def test_local_hardware_snapshot_preserves_detected_accelerators(
         snapshot.accelerators
         == ()
     )
+
+
+
+def _qwen_voice_design_launch_selection(
+    *,
+    deployment="local",
+    execution_target="cpu",
+    resource_id=None,
+):
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    return SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://127.0.0.1:9000/"
+            "api/synthesize"
+        ),
+        config={
+            "runtime": {
+                "model": "runtime-model",
+            },
+            "voice_design": {
+                "endpoint_url": (
+                    "http://127.0.0.1:9001/"
+                    "api/voice-design"
+                ),
+                "deployment": deployment,
+                "execution_target": (
+                    execution_target
+                ),
+                "resource_id": resource_id,
+                "model": (
+                    "Qwen/"
+                    "Qwen3-TTS-12Hz-"
+                    "1.7B-VoiceDesign"
+                ),
+                "attention": "sdpa",
+                "generation": {},
+            },
+        },
+    )
+
+
+def _qwen_voice_design_installation_settings(
+    python_executable,
+    model_path,
+):
+    from app.qwen_voice_design_installation import (
+        QwenVoiceDesignInstallationSettings,
+    )
+
+    return QwenVoiceDesignInstallationSettings(
+        python_executable=str(
+            python_executable
+        ),
+        model_path=str(
+            model_path
+        ),
+    )
+
+
+def test_qwen_voice_design_launch_plan_materializes_saved_cpu_installation(
+    monkeypatch,
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    python = (
+        tmp_path
+        / "qwen-env"
+        / "bin"
+        / "python"
+    )
+
+    python.parent.mkdir(
+        parents=True
+    )
+
+    python.write_text(
+        "",
+        encoding="utf-8",
+    )
+
+    model_path = (
+        tmp_path
+        / "voice-design-model"
+    )
+
+    model_path.mkdir()
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            execution_target="cpu"
+        )
+    )
+
+    installation = (
+        _qwen_voice_design_installation_settings(
+            python,
+            model_path,
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=(
+                    installation
+                ),
+            ),
+        ),
+    )
+
+    plan = (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+    )
+
+    assert plan is not None
+
+    assert plan.command[-2:] == (
+        "--device",
+        "cpu",
+    )
+
+    assert (
+        str(python.resolve())
+        == plan.command[0]
+    )
+
+    model_path_index = (
+        plan.command.index(
+            "--model-path"
+        )
+    )
+
+    assert (
+        plan.command[
+            model_path_index + 1
+        ]
+        == str(
+            model_path.resolve()
+        )
+    )
+
+    assert plan.health_url == (
+        "http://127.0.0.1:9001/health"
+    )
+
+
+def test_qwen_voice_design_launch_plan_materializes_saved_accelerator(
+    monkeypatch,
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    python = (
+        tmp_path
+        / "qwen-env"
+        / "bin"
+        / "python"
+    )
+
+    python.parent.mkdir(
+        parents=True
+    )
+
+    python.write_text(
+        "",
+        encoding="utf-8",
+    )
+
+    model_path = (
+        tmp_path
+        / "voice-design-model"
+    )
+
+    model_path.mkdir()
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            execution_target="accelerator",
+            resource_id=(
+                "nvidia:GPU-selected"
+            ),
+        )
+    )
+
+    installation = (
+        _qwen_voice_design_installation_settings(
+            python,
+            model_path,
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=(
+                    installation
+                ),
+            ),
+        ),
+    )
+
+    plan = (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+    )
+
+    assert plan is not None
+
+    assert plan.command[-2:] == (
+        "--resource-id",
+        "nvidia:GPU-selected",
+    )
+
+    assert "--device" not in plan.command
+    assert "cuda:0" not in plan.command
+
+
+def test_qwen_voice_design_launch_plan_is_absent_for_remote_design(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            deployment="remote",
+            execution_target=None,
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=None,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+        is None
+    )
+
+
+def test_qwen_voice_design_launch_plan_does_not_guess_legacy_local_target(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            deployment="local",
+            execution_target=None,
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=None,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+        is None
+    )
+
+
+def test_qwen_voice_design_launch_plan_requires_saved_installation(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            execution_target="cpu"
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=None,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+        is None
+    )
+
+
+def test_qwen_voice_design_launch_plan_validates_saved_installation_paths(
+    monkeypatch,
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    selection = (
+        _qwen_voice_design_launch_selection(
+            execution_target="cpu"
+        )
+    )
+
+    installation = (
+        _qwen_voice_design_installation_settings(
+            (
+                tmp_path
+                / "missing-env"
+                / "bin"
+                / "python"
+            ),
+            (
+                tmp_path
+                / "missing-model"
+            ),
+        )
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=(
+                    installation
+                ),
+            ),
+        ),
+    )
+
+    try:
+        (
+            run_web
+            ._create_qwen_voice_design_launch_plan()
+        )
+    except FileNotFoundError as exc:
+        assert (
+            "python_executable"
+            in str(exc)
+        )
+    else:
+        raise AssertionError(
+            "Expected invalid saved installation "
+            "paths to fail materialization"
+        )
+
+
+def test_non_qwen_provider_has_no_qwen_voice_design_launch_plan(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="alltalk",
+        endpoint_url=(
+            "http://127.0.0.1:7851/"
+            "api/tts-generate"
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+                qwen_voice_design_installation=None,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_qwen_voice_design_launch_plan()
+        is None
+    )
