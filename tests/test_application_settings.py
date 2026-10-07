@@ -30,9 +30,9 @@ def test_missing_file_uses_safe_defaults(
     assert state.default_companion_id is None
     assert state.model_provider is None
     assert state.speech_provider is None
-    assert (
-        state.qwen_voice_design_installation
-        is None
+    assert not hasattr(
+        state,
+        "qwen_voice_design_installation",
     )
 
     assert not path.exists()
@@ -255,7 +255,6 @@ def test_persisted_shape_is_plain_json(
         "microphone_mode": "manual",
         "output_device_id": "speaker-1",
         "speech_provider": None,
-        "qwen_voice_design_installation": None,
         "startup_companion_mode": "choose",
     }
 
@@ -1010,185 +1009,123 @@ def test_legacy_provider_settings_load_with_unspecified_deployment(
     )
 
 
-
-def test_qwen_voice_design_installation_can_be_saved_and_reloaded(
+def test_legacy_qwen_voice_design_installation_loads_without_materializing(
     tmp_path,
 ):
-    store = ApplicationSettingsStore(
-        tmp_path / "settings.json"
-    )
+    path = tmp_path / "settings.json"
 
-    state = store.update(
-        qwen_voice_design_installation={
-            "python_executable": (
-                "  /opt/qwen/bin/python  "
-            ),
-            "model_path": (
-                "  /srv/models/qwen-voice-design  "
-            ),
-        }
-    )
-
-    installation = (
-        state
-        .qwen_voice_design_installation
-    )
-
-    assert installation is not None
-
-    assert (
-        installation.python_executable
-        == "/opt/qwen/bin/python"
-    )
-
-    assert (
-        installation.model_path
-        == "/srv/models/qwen-voice-design"
-    )
-
-    reloaded = ApplicationSettingsStore(
-        store.path
-    ).state()
-
-    assert (
-        reloaded.qwen_voice_design_installation
-        == installation
-    )
-
-
-def test_qwen_voice_design_installation_does_not_require_existing_paths(
-    tmp_path,
-):
-    store = ApplicationSettingsStore(
-        tmp_path / "settings.json"
-    )
-
-    state = store.update(
-        qwen_voice_design_installation={
-            "python_executable": (
-                str(
-                    tmp_path
-                    / "missing-env"
-                    / "bin"
-                    / "python"
-                )
-            ),
-            "model_path": (
-                str(
-                    tmp_path
-                    / "missing-model"
-                )
-            ),
-        }
-    )
-
-    assert (
-        state
-        .qwen_voice_design_installation
-        .python_executable
-        .endswith(
-            "/missing-env/bin/python"
-        )
-    )
-
-
-@pytest.mark.parametrize(
-    "field_name",
-    (
-        "python_executable",
-        "model_path",
-    ),
-)
-def test_qwen_voice_design_installation_rejects_blank_paths(
-    tmp_path,
-    field_name,
-):
-    store = ApplicationSettingsStore(
-        tmp_path / "settings.json"
-    )
-
-    value = {
-        "python_executable": (
-            "/opt/qwen/bin/python"
-        ),
-        "model_path": (
-            "/srv/models/qwen"
-        ),
-    }
-
-    value[field_name] = "   "
-
-    with pytest.raises(
-        ValueError,
-        match=field_name,
-    ):
-        store.update(
-            qwen_voice_design_installation=(
-                value
-            )
-        )
-
-    assert (
-        store
-        .state()
-        .qwen_voice_design_installation
-        is None
-    )
-
-
-def test_qwen_voice_design_installation_rejects_unknown_fields(
-    tmp_path,
-):
-    store = ApplicationSettingsStore(
-        tmp_path / "settings.json"
-    )
-
-    with pytest.raises(
-        ValueError,
-        match=(
-            "Unsupported "
-            "qwen_voice_design_installation "
-            "field"
-        ),
-    ):
-        store.update(
-            qwen_voice_design_installation={
-                "python_executable": (
-                    "/opt/qwen/bin/python"
-                ),
-                "model_path": (
-                    "/srv/models/qwen"
-                ),
-                "command": "do-not-store",
+    path.write_text(
+        json.dumps(
+            {
+                "microphone_mode": "manual",
+                "qwen_voice_design_installation": {
+                    "python_executable": (
+                        "/opt/qwen/bin/python"
+                    ),
+                    "model_path": (
+                        "/srv/models/qwen"
+                    ),
+                },
             }
         )
-
-
-def test_partial_update_preserves_qwen_voice_design_installation(
-    tmp_path,
-):
-    store = ApplicationSettingsStore(
-        tmp_path / "settings.json"
+        + "\n",
+        encoding="utf-8",
     )
 
-    store.update(
-        qwen_voice_design_installation={
-            "python_executable": (
-                "/opt/qwen/bin/python"
-            ),
-            "model_path": (
-                "/srv/models/qwen"
-            ),
-        }
+    state = ApplicationSettingsStore(
+        path
+    ).state()
+
+    assert state.microphone_mode == "manual"
+
+    assert not hasattr(
+        state,
+        "qwen_voice_design_installation",
+    )
+
+
+def test_normal_update_drops_legacy_qwen_installation_from_disk(
+    tmp_path,
+):
+    path = tmp_path / "settings.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                "output_device_id": "speaker-1",
+                "qwen_voice_design_installation": {
+                    "python_executable": (
+                        "/opt/qwen/bin/python"
+                    ),
+                    "model_path": (
+                        "/srv/models/qwen"
+                    ),
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    store = ApplicationSettingsStore(
+        path
     )
 
     state = store.update(
         microphone_mode="push_to_talk"
     )
 
+    payload = json.loads(
+        path.read_text(
+            encoding="utf-8"
+        )
+    )
+
     assert (
-        state
-        .qwen_voice_design_installation
-        .model_path
-        == "/srv/models/qwen"
+        state.output_device_id
+        == "speaker-1"
+    )
+
+    assert (
+        state.microphone_mode
+        == "push_to_talk"
+    )
+
+    assert (
+        "qwen_voice_design_installation"
+        not in payload
+    )
+
+
+def test_legacy_qwen_installation_update_is_accepted_and_ignored(
+    tmp_path,
+):
+    path = tmp_path / "settings.json"
+
+    store = ApplicationSettingsStore(
+        path
+    )
+
+    state = store.update(
+        qwen_voice_design_installation={
+            "python_executable": "",
+            "model_path": "",
+            "obsolete_field": True,
+        }
+    )
+
+    payload = json.loads(
+        path.read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert not hasattr(
+        state,
+        "qwen_voice_design_installation",
+    )
+
+    assert (
+        "qwen_voice_design_installation"
+        not in payload
     )

@@ -34,9 +34,6 @@ from app.compute_resources import (
 from app.lmstudio_context import (
     lmstudio_api_host_from_url,
 )
-from app.lmstudio_creator_lifecycle import (
-    LMStudioCreatorResourceLifecycle,
-)
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
 )
@@ -51,10 +48,6 @@ from app.qwen_speech_workload_state import (
 )
 from app.qwen_voice_design import (
     QwenCreatorVoiceDesignGenerator,
-)
-from app.qwen_voice_design_launch import (
-    QwenVoiceDesignLocalInstallation,
-    build_qwen_voice_design_launch_plan,
 )
 from app.resource_fitment import (
     LocalHardwareSnapshot,
@@ -86,6 +79,14 @@ CREATOR_VOICE_CATALOG_URL_ENV = (
 
 MODEL_CATALOG_URL_ENV = (
     "COMPANION_LMSTUDIO_URL"
+)
+
+RUNTIME_CHAT_URL_ENV = (
+    "COMPANION_CHAT_MODEL_URL"
+)
+
+RUNTIME_CHAT_MODEL_ENV = (
+    "COMPANION_CHAT_MODEL"
 )
 
 DEFAULT_MODEL_CATALOG_URL = (
@@ -320,154 +321,20 @@ def _create_creator_synthesis_backend():
     )
 
 
-def _record_creator_model_selection(
-    selection,
-):
-    """
-    Persist provider-resolved reload metadata after Companion AI loads the
-    selected Creator Model.
-    """
-
-    APPLICATION_SETTINGS.update(
-        creator_model=selection
-    )
-
-
 def _create_creator_resource_lifecycle():
     """
-    Create managed LM Studio resources only for an explicit durable selection.
+    Keep model-server lifecycle ownership outside Companion AI.
 
-    Legacy environment/default Creator backends remain external and unmanaged.
-    Release is retained until a separate resource-planning layer supplies an
-    explicit headroom decision.
+    LM Studio and its models are user-managed external infrastructure.
+    Companion AI may inspect availability and readiness through read-only
+    discovery and health checks, but it must not load, unload, start, stop,
+    or otherwise own the selected model's lifecycle.
+
+    Returning None is the chooser contract for an externally managed
+    Creator-model backend.
     """
 
-    settings = (
-        APPLICATION_SETTINGS.state()
-    )
-
-    selection = getattr(
-        settings,
-        "creator_model",
-        None,
-    )
-
-    if selection is None:
-        return None
-
-    if (
-        selection.provider_id
-        != "lmstudio"
-    ):
-        raise ValueError(
-            "Unsupported Creator Model provider: "
-            f"{selection.provider_id}"
-        )
-
-    return LMStudioCreatorResourceLifecycle(
-        selection,
-        selection_recorder=(
-            _record_creator_model_selection
-        ),
-    )
-
-
-def _create_qwen_voice_design_launch_plan():
-    """
-    Materialize the saved local Qwen VoiceDesign installation into an exact
-    launch plan without starting or owning a process.
-
-    Portable provider configuration remains authoritative for deployment,
-    model identity, endpoint, and compute placement. Machine-local application
-    settings supply only the Python executable and model directory.
-
-    Absence of a complete local configuration produces no plan. Once both
-    explicit local placement and installation coordinates exist, path
-    validation is intentional because this function answers whether the saved
-    configuration can be materialized into a real local invocation.
-    """
-
-    settings = (
-        APPLICATION_SETTINGS.state()
-    )
-
-    selection = getattr(
-        settings,
-        "speech_provider",
-        None,
-    )
-
-    if (
-        selection is None
-        or selection.provider_id != "qwen"
-    ):
-        return None
-
-    config = selection.config
-
-    if not isinstance(
-        config,
-        dict,
-    ):
-        return None
-
-    voice_design = config.get(
-        "voice_design"
-    )
-
-    if not isinstance(
-        voice_design,
-        dict,
-    ):
-        return None
-
-    if (
-        voice_design.get(
-            "deployment"
-        )
-        != "local"
-    ):
-        return None
-
-    if (
-        voice_design.get(
-            "execution_target"
-        )
-        not in {
-            "cpu",
-            "accelerator",
-        }
-    ):
-        return None
-
-    installation_settings = getattr(
-        settings,
-        "qwen_voice_design_installation",
-        None,
-    )
-
-    if installation_settings is None:
-        return None
-
-    installation = (
-        QwenVoiceDesignLocalInstallation(
-            python_executable=(
-                installation_settings
-                .python_executable
-            ),
-            model_path=(
-                installation_settings
-                .model_path
-            ),
-        )
-    )
-
-    return (
-        build_qwen_voice_design_launch_plan(
-            voice_design,
-            installation,
-        )
-    )
+    return None
 
 
 def _create_creator_voice_design_generator(
@@ -936,6 +803,62 @@ def _choose_companion(
         )
 
 
+def _configure_runtime_chat_model_environment():
+    """
+    Hand the durable Chat Model selection to the active runtime.
+
+    The runtime receives only connection/model identity. LM Studio remains
+    externally managed; this function never loads, unloads, starts, stops,
+    or otherwise mutates provider state.
+
+    With no durable Chat Model selection, legacy app.config defaults or
+    explicit environment configuration remain available.
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "chat_model",
+        None,
+    )
+
+    if selection is None:
+        return
+
+    if (
+        selection.provider_id
+        != "lmstudio"
+    ):
+        raise ValueError(
+            "Unsupported Chat Model provider: "
+            f"{selection.provider_id}"
+        )
+
+    if (
+        selection.endpoint_url
+        is None
+    ):
+        raise ValueError(
+            "Saved Chat Model requires "
+            "an endpoint_url"
+        )
+
+    os.environ[
+        RUNTIME_CHAT_URL_ENV
+    ] = (
+        _lmstudio_creator_chat_completions_url(
+            selection.endpoint_url
+        )
+    )
+
+    os.environ[
+        RUNTIME_CHAT_MODEL_ENV
+    ] = selection.model_key
+
+
 def _create_runtime_server(
     companion,
     *,
@@ -949,6 +872,8 @@ def _create_runtime_server(
     environment must be established before app.memory or
     app.web_server can be imported.
     """
+    _configure_runtime_chat_model_environment()
+
     os.environ[
         "COMPANION_ACTIVE_ID"
     ] = companion.id

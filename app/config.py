@@ -1,3 +1,5 @@
+import os
+
 from app.companion import load_active_companion
 from app.paths import runtime_data_dir
 
@@ -12,8 +14,15 @@ COMPANION_DISPLAY_NAME = ACTIVE_COMPANION.display_name
 # LM Studio
 # ============================================================
 
-LM_STUDIO_URL = "http://127.0.0.1:1234/v1/chat/completions"
-LM_MODEL = "hermes-3-llama-3.1-8b"
+LM_STUDIO_URL = os.environ.get(
+    "COMPANION_CHAT_MODEL_URL",
+    "http://127.0.0.1:1234/v1/chat/completions",
+)
+
+LM_MODEL = os.environ.get(
+    "COMPANION_CHAT_MODEL",
+    "hermes-3-llama-3.1-8b",
+)
 
 
 # ============================================================

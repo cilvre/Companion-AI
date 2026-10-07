@@ -15,9 +15,6 @@ from app.model_selection import (
 from app.speech_provider_selection import (
     SpeechProviderSelection,
 )
-from app.qwen_voice_design_installation import (
-    QwenVoiceDesignInstallationSettings,
-)
 from app.paths import application_settings_path
 
 
@@ -47,6 +44,11 @@ SETTING_FIELDS = frozenset(
         "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
+    }
+)
+
+LEGACY_SETTING_FIELDS = frozenset(
+    {
         "qwen_voice_design_installation",
     }
 )
@@ -68,10 +70,6 @@ class ApplicationSettings:
     chat_model: ModelSelection | None = None
     speech_provider: (
         SpeechProviderSelection
-        | None
-    ) = None
-    qwen_voice_design_installation: (
-        QwenVoiceDesignInstallationSettings
         | None
     ) = None
 
@@ -105,7 +103,11 @@ def _settings_from_mapping(
             "application settings must be an object"
         )
 
-    unknown = set(values) - SETTING_FIELDS
+    unknown = (
+        set(values)
+        - SETTING_FIELDS
+        - LEGACY_SETTING_FIELDS
+    )
 
     if unknown:
         raise ValueError(
@@ -236,18 +238,6 @@ def _settings_from_mapping(
         )
     )
 
-    qwen_voice_design_installation = (
-        QwenVoiceDesignInstallationSettings
-        .from_value(
-            values.get(
-                "qwen_voice_design_installation"
-            ),
-            field_name=(
-                "qwen_voice_design_installation"
-            ),
-        )
-    )
-
     if (
         startup_mode == "default"
         and default_companion_id is None
@@ -283,9 +273,6 @@ def _settings_from_mapping(
         ),
         chat_model=chat_model,
         speech_provider=speech_provider,
-        qwen_voice_design_installation=(
-            qwen_voice_design_installation
-        ),
     )
 
 
@@ -357,7 +344,11 @@ class ApplicationSettingsStore:
         self,
         **updates,
     ) -> ApplicationSettings:
-        unknown = set(updates) - SETTING_FIELDS
+        unknown = (
+            set(updates)
+            - SETTING_FIELDS
+            - LEGACY_SETTING_FIELDS
+        )
 
         if unknown:
             raise ValueError(
@@ -371,11 +362,20 @@ class ApplicationSettingsStore:
             )
 
         with self._lock:
+            active_updates = {
+                key: value
+                for key, value
+                in updates.items()
+                if key in SETTING_FIELDS
+            }
+
             values = asdict(
                 self._settings
             )
 
-            values.update(updates)
+            values.update(
+                active_updates
+            )
 
             candidate = _settings_from_mapping(
                 values

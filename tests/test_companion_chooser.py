@@ -7968,7 +7968,6 @@ def test_chooser_preflight_settings_api_exposes_only_infrastructure(
             "creator_compute_resource_id": None,
             "chat_model": None,
             "speech_provider": None,
-            "qwen_voice_design_installation": None,
         }
 
         saved = post_json(
@@ -10222,4 +10221,194 @@ def test_chooser_rejects_invalid_voice_design_generator():
             creator_voice_design_generator=(
                 NotVoiceDesignGenerator()
             ),
+        )
+
+
+def test_speech_status_reports_not_configured(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/speech/status",
+        )
+
+        assert (
+            payload[
+                "speech"
+            ][
+                "status"
+            ]
+            == "not_configured"
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_speech_status_checks_remote_qwen_provider(
+    tmp_path,
+):
+    from app.application_settings import (
+        ApplicationSettingsStore,
+    )
+    from app.qwen_speech_workload_state import (
+        QwenSpeechProviderStatus,
+    )
+
+    store = ApplicationSettingsStore(
+        tmp_path
+        / "application-settings.json"
+    )
+
+    store.update(
+        speech_provider={
+            "provider_id": "qwen",
+            "deployment": "remote",
+            "endpoint_url": (
+                "http://speech.example:9000/"
+                "api/synthesize"
+            ),
+            "config": {
+                "runtime": {
+                    "model": "qwen-model",
+                    "attention": "sdpa",
+                },
+            },
+        }
+    )
+
+    resolver_calls = []
+
+    class FakeResolver:
+        def inspect_status(
+            self,
+            selection,
+        ):
+            assert (
+                selection.deployment
+                == "remote"
+            )
+
+            return QwenSpeechProviderStatus(
+                status="ready",
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                configured_model=(
+                    "qwen-model"
+                ),
+                reported_model=(
+                    "qwen-model"
+                ),
+                configured_attention=(
+                    "sdpa"
+                ),
+                reported_attention=(
+                    "sdpa"
+                ),
+                resource_id=(
+                    "nvidia:GPU-remote"
+                ),
+                notes=(
+                    "Remote Qwen is ready.",
+                ),
+            )
+
+    def resolver_factory(
+        provider_id,
+    ):
+        resolver_calls.append(
+            provider_id
+        )
+
+        return FakeResolver()
+
+    server = (
+        chooser
+        .create_companion_chooser_server(
+            [],
+            application_settings=store,
+            speech_workload_state_resolver=(
+                resolver_factory
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        payload = read_json(
+            server,
+            "/api/speech/status",
+        )
+
+        speech = payload[
+            "speech"
+        ]
+
+        assert (
+            speech["status"]
+            == "ready"
+        )
+
+        assert (
+            speech["endpoint_url"]
+            == (
+                "http://speech.example:9000/"
+                "api/synthesize"
+            )
+        )
+
+        assert (
+            speech["resource_id"]
+            == "nvidia:GPU-remote"
+        )
+
+        assert resolver_calls == [
+            "qwen",
+        ]
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
         )

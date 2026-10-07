@@ -642,3 +642,115 @@ def test_qwen_voice_design_local_save_requires_execution_target():
         "config.voice_design.resource_id = null;"
         in javascript
     )
+
+def test_model_server_setup_is_observational_not_operational():
+    html = system_settings_html()
+    javascript = system_settings_javascript()
+
+    assert (
+        "discover\n"
+        "              and report on local language models"
+        in html
+    )
+
+    assert 'id="model-provider-observation"' in html
+    assert 'id="creator-model-observation"' in html
+    assert 'id="chat-model-observation"' in html
+
+    assert "LM Studio reachable at " in javascript
+    assert "Could not query the model server at " in javascript
+
+
+def test_model_observations_report_visibility_and_loaded_state():
+    javascript = system_settings_javascript()
+
+    assert "model.loaded_instance_count" in javascript
+
+    assert (
+        "visible, but not loaded. "
+        in javascript
+    )
+
+    assert (
+        "visible and loaded."
+        in javascript
+    )
+
+    assert (
+        "saved selection is not "
+        in javascript
+    )
+
+    assert (
+        "will not choose between "
+        in javascript
+    )
+
+
+def test_system_setup_exposes_read_only_speech_provider_status():
+    html = system_settings_html()
+    javascript = (
+        system_settings_javascript()
+    )
+
+    assert (
+        'id="speech-provider-observation"'
+        in html
+    )
+
+    assert (
+        'id="refresh-speech-status"'
+        in html
+    )
+
+    assert (
+        "/api/speech/status"
+        in javascript
+    )
+
+    assert (
+        "speechProviderStatusLabel"
+        in javascript
+    )
+
+    assert (
+        "identity_mismatch"
+        in javascript
+    )
+
+    assert (
+        "Reachable · not ready"
+        in javascript
+    )
+
+    assert (
+        "Unreachable"
+        in javascript
+    )
+
+
+def test_speech_status_ui_does_not_offer_runtime_control():
+    html = system_settings_html()
+    javascript = (
+        system_settings_javascript()
+    )
+
+    assert (
+        "Refresh status"
+        in html
+    )
+
+    forbidden = (
+        "Start Qwen",
+        "Stop Qwen",
+        "Load Qwen",
+        "Unload Qwen",
+        "/api/speech/start",
+        "/api/speech/stop",
+        "/api/speech/load",
+        "/api/speech/unload",
+    )
+
+    for value in forbidden:
+        assert value not in html
+        assert value not in javascript

@@ -5146,6 +5146,144 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _serve_preflight_speech_status(
+        self,
+    ):
+        """
+        Report the saved speech provider's observable runtime status.
+
+        This endpoint is read-only. It does not start, stop, install, load,
+        unload, or reconfigure provider-owned resources.
+        """
+
+        settings = (
+            self.server
+            .application_settings
+            .state()
+        )
+
+        selection = getattr(
+            settings,
+            "speech_provider",
+            None,
+        )
+
+        if selection is None:
+            self._send_json(
+                {
+                    "speech": {
+                        "status": "not_configured",
+                        "provider_id": None,
+                        "endpoint_url": None,
+                        "configured_model": None,
+                        "reported_model": None,
+                        "configured_attention": None,
+                        "reported_attention": None,
+                        "resource_id": None,
+                        "notes": [],
+                    },
+                }
+            )
+            return
+
+        resolver_factory = getattr(
+            self.server,
+            "speech_workload_state_resolver",
+            None,
+        )
+
+        if resolver_factory is None:
+            self._send_json(
+                {
+                    "speech": {
+                        "status": "status_unavailable",
+                        "provider_id": (
+                            selection.provider_id
+                        ),
+                        "endpoint_url": (
+                            selection.endpoint_url
+                        ),
+                        "configured_model": None,
+                        "reported_model": None,
+                        "configured_attention": None,
+                        "reported_attention": None,
+                        "resource_id": None,
+                        "notes": [
+                            (
+                                "Speech provider status "
+                                "discovery is unavailable."
+                            ),
+                        ],
+                    },
+                }
+            )
+            return
+
+        try:
+            resolver = resolver_factory(
+                selection.provider_id
+            )
+
+            inspector = getattr(
+                resolver,
+                "inspect_status",
+            )
+
+            status = inspector(
+                selection
+            )
+
+            payload = asdict(
+                status
+            )
+
+        except (
+            AttributeError,
+            OSError,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            message = str(
+                exc
+            ).strip()
+
+            if not message:
+                message = (
+                    "Speech provider status "
+                    "could not be checked."
+                )
+
+            self._send_json(
+                {
+                    "speech": {
+                        "status": "status_unavailable",
+                        "provider_id": (
+                            selection.provider_id
+                        ),
+                        "endpoint_url": (
+                            selection.endpoint_url
+                        ),
+                        "configured_model": None,
+                        "reported_model": None,
+                        "configured_attention": None,
+                        "reported_attention": None,
+                        "resource_id": None,
+                        "notes": [
+                            message,
+                        ],
+                    },
+                }
+            )
+            return
+
+        self._send_json(
+            {
+                "speech": payload,
+            }
+        )
+
+
     def _serve_preflight_hardware(
         self,
     ):
@@ -5372,6 +5510,16 @@ class CompanionChooserRequestHandler(
             (
                 self
                 ._serve_preflight_speech_providers()
+            )
+            return
+
+        if (
+            preflight_path
+            == "/api/speech/status"
+        ):
+            (
+                self
+                ._serve_preflight_speech_status()
             )
             return
 

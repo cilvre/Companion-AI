@@ -1,5 +1,11 @@
 import requests
 
+from app.lmstudio_model_catalog import (
+    LMStudioModelCatalog,
+)
+from app.model_catalog import (
+    ModelCatalogUnavailable,
+)
 from app.config import (
     LM_MODEL,
     LM_STUDIO_URL,
@@ -44,7 +50,80 @@ def _log_generation_result(
         )
 
 
+def _require_loaded_chat_model(
+    *,
+    catalog_factory=None,
+):
+    """
+    Confirm the configured Chat Model is already available in LM Studio.
+
+    Discovery is read-only. This guard deliberately runs before the
+    OpenAI-compatible generation request so Companion AI cannot rely on
+    LM Studio's implicit get-or-load behavior.
+    """
+
+    if catalog_factory is None:
+        catalog_factory = (
+            LMStudioModelCatalog
+        )
+
+    try:
+        catalog = catalog_factory(
+            LM_STUDIO_URL
+        )
+
+        models = tuple(
+            catalog.list_models()
+        )
+
+    except ModelCatalogUnavailable as exc:
+        raise requests.ConnectionError(
+            "Chat Model availability "
+            "could not be checked."
+        ) from exc
+
+    matches = tuple(
+        model
+        for model in models
+        if (
+            model.provider_id
+            == "lmstudio"
+            and model.model_key
+            == LM_MODEL
+        )
+    )
+
+    if len(matches) != 1:
+        raise requests.ConnectionError(
+            "Selected Chat Model is not "
+            "available from LM Studio."
+        )
+
+    model = matches[0]
+
+    if (
+        model.loaded_instance_count
+        == 0
+    ):
+        raise requests.ConnectionError(
+            "Selected Chat Model is not loaded. "
+            "Automatic loading is disabled."
+        )
+
+    if (
+        model.loaded_instance_count
+        != 1
+    ):
+        raise requests.ConnectionError(
+            "Selected Chat Model has multiple "
+            "loaded instances. Automatic instance "
+            "selection is disabled."
+        )
+
+
 def generate_response(messages):
+    _require_loaded_chat_model()
+
     response = requests.post(
         LM_STUDIO_URL,
         json={

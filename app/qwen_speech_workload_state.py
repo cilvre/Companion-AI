@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from urllib.parse import (
     urlsplit,
     urlunsplit,
@@ -88,31 +89,40 @@ def _qwen_health_url(
     )
 
 
-def _unknown(
-    workload_id,
-    note,
-):
-    return SpeechWorkloadState(
-        workload_id=workload_id,
-        residency=UNKNOWN,
-        resource_id=None,
-        notes=(
-            note,
-        ),
-    )
+
+
+@dataclass(frozen=True)
+class QwenSpeechProviderStatus:
+    """
+    Read-only observation of the configured external Qwen runtime.
+
+    This result describes what the provider reports. It grants no lifecycle
+    authority and never starts, stops, loads, unloads, or reconfigures Qwen.
+    """
+
+    status: str
+    provider_id: str = "qwen"
+    endpoint_url: str | None = None
+    configured_model: str | None = None
+    reported_model: str | None = None
+    configured_attention: str | None = None
+    reported_attention: str | None = None
+    resource_id: str | None = None
+    notes: tuple[str, ...] = ()
 
 
 class QwenSpeechWorkloadStateResolver:
     """
     Read Qwen's provider-owned runtime health contract.
 
-    A matching ready service proves that the configured runtime model is
-    already resident in that service process. The current Qwen health
-    contract does not expose a concrete compute-resource identity, so
-    resource_id remains None.
+    inspect_status() exposes operational health for System Setup.
 
-    Unreachable, malformed, not-ready, or identity-mismatched health is
-    UNKNOWN rather than NOT_RESIDENT.
+    inspect() preserves the provider-neutral workload residency contract used
+    by fitment. Only an exact ready identity match proves RESIDENT. Every
+    other operational outcome remains UNKNOWN rather than being treated as
+    proof that the configured workload is absent.
+
+    Neither method has lifecycle authority.
     """
 
     provider_id = "qwen"
@@ -164,6 +174,346 @@ class QwenSpeechWorkloadStateResolver:
             timeout_seconds
         )
 
+    def inspect_status(
+        self,
+        selection,
+    ):
+        """
+        Observe the configured Qwen service without mutating it.
+        """
+
+        if not isinstance(
+            selection,
+            SpeechProviderSelection,
+        ):
+            raise TypeError(
+                "selection must be a "
+                "SpeechProviderSelection"
+            )
+
+        if (
+            selection.provider_id
+            != self.provider_id
+        ):
+            raise ValueError(
+                "Qwen status resolver requires "
+                "provider_id 'qwen'"
+            )
+
+        endpoint_url = (
+            selection.endpoint_url
+        )
+
+        config = selection.config
+
+        if not isinstance(
+            config,
+            dict,
+        ):
+            return QwenSpeechProviderStatus(
+                status="invalid_configuration",
+                endpoint_url=endpoint_url,
+                notes=(
+                    (
+                        "Qwen status could not be "
+                        "verified because the "
+                        "configured runtime identity "
+                        "is unavailable."
+                    ),
+                ),
+            )
+
+        runtime = config.get(
+            "runtime"
+        )
+
+        if not isinstance(
+            runtime,
+            dict,
+        ):
+            return QwenSpeechProviderStatus(
+                status="invalid_configuration",
+                endpoint_url=endpoint_url,
+                notes=(
+                    (
+                        "Qwen status could not be "
+                        "verified because "
+                        "config.runtime is unavailable."
+                    ),
+                ),
+            )
+
+        model = runtime.get(
+            "model"
+        )
+
+        if (
+            not isinstance(
+                model,
+                str,
+            )
+            or not model.strip()
+        ):
+            return QwenSpeechProviderStatus(
+                status="invalid_configuration",
+                endpoint_url=endpoint_url,
+                notes=(
+                    (
+                        "Qwen status could not be "
+                        "verified because "
+                        "config.runtime.model is "
+                        "unavailable."
+                    ),
+                ),
+            )
+
+        model = model.strip()
+
+        attention = runtime.get(
+            "attention"
+        )
+
+        if attention is not None:
+            if (
+                not isinstance(
+                    attention,
+                    str,
+                )
+                or not attention.strip()
+            ):
+                return QwenSpeechProviderStatus(
+                    status="invalid_configuration",
+                    endpoint_url=endpoint_url,
+                    configured_model=model,
+                    notes=(
+                        (
+                            "Qwen status could not be "
+                            "verified because "
+                            "config.runtime.attention "
+                            "is invalid."
+                        ),
+                    ),
+                )
+
+            attention = (
+                attention.strip()
+            )
+
+        if endpoint_url is None:
+            return QwenSpeechProviderStatus(
+                status="invalid_configuration",
+                endpoint_url=None,
+                configured_model=model,
+                configured_attention=attention,
+                notes=(
+                    (
+                        "Qwen status could not be "
+                        "verified because no service "
+                        "endpoint is configured."
+                    ),
+                ),
+            )
+
+        try:
+            health_url = (
+                _qwen_health_url(
+                    endpoint_url
+                )
+            )
+
+            response = self._get(
+                health_url,
+                timeout=(
+                    self.timeout_seconds
+                ),
+            )
+
+            response.raise_for_status()
+
+            health = response.json()
+
+        except (
+            requests.RequestException,
+            OSError,
+            ValueError,
+        ):
+            return QwenSpeechProviderStatus(
+                status="unavailable",
+                endpoint_url=endpoint_url,
+                configured_model=model,
+                configured_attention=attention,
+                notes=(
+                    (
+                        "Qwen provider health could "
+                        "not be read."
+                    ),
+                ),
+            )
+
+        if not isinstance(
+            health,
+            dict,
+        ):
+            return QwenSpeechProviderStatus(
+                status="invalid_response",
+                endpoint_url=endpoint_url,
+                configured_model=model,
+                configured_attention=attention,
+                notes=(
+                    (
+                        "Qwen provider health returned "
+                        "an invalid payload."
+                    ),
+                ),
+            )
+
+        reported_model = health.get(
+            "model"
+        )
+
+        if not isinstance(
+            reported_model,
+            str,
+        ):
+            reported_model = None
+
+        reported_attention = health.get(
+            "attention"
+        )
+
+        if not isinstance(
+            reported_attention,
+            str,
+        ):
+            reported_attention = None
+
+        resource_id = health.get(
+            "resource_id"
+        )
+
+        if (
+            not isinstance(
+                resource_id,
+                str,
+            )
+            or not resource_id.strip()
+        ):
+            resource_id = None
+        else:
+            resource_id = (
+                resource_id.strip()
+            )
+
+        common = {
+            "endpoint_url": endpoint_url,
+            "configured_model": model,
+            "reported_model": reported_model,
+            "configured_attention": attention,
+            "reported_attention": (
+                reported_attention
+            ),
+            "resource_id": resource_id,
+        }
+
+        if (
+            health.get("ready")
+            is not True
+        ):
+            return QwenSpeechProviderStatus(
+                status="not_ready",
+                notes=(
+                    (
+                        "Qwen provider answered but "
+                        "did not report ready=true."
+                    ),
+                ),
+                **common,
+            )
+
+        if (
+            health.get(
+                "provider_id"
+            )
+            != self.provider_id
+        ):
+            return QwenSpeechProviderStatus(
+                status="identity_mismatch",
+                notes=(
+                    (
+                        "Qwen provider health "
+                        "identity does not match the "
+                        "configured provider."
+                    ),
+                ),
+                **common,
+            )
+
+        if (
+            reported_model
+            != model
+        ):
+            return QwenSpeechProviderStatus(
+                status="identity_mismatch",
+                notes=(
+                    (
+                        "Qwen resident model does not "
+                        "match the configured runtime "
+                        "model."
+                    ),
+                ),
+                **common,
+            )
+
+        if (
+            attention is not None
+            and reported_attention
+            != attention
+        ):
+            return QwenSpeechProviderStatus(
+                status="identity_mismatch",
+                notes=(
+                    (
+                        "Qwen resident attention "
+                        "implementation does not match "
+                        "the configured runtime."
+                    ),
+                ),
+                **common,
+            )
+
+        notes = [
+            (
+                "Qwen provider health confirms the "
+                "configured runtime is ready."
+            ),
+        ]
+
+        if resource_id is None:
+            notes.append(
+                (
+                    "Qwen provider health does not "
+                    "report an exact compute-resource "
+                    "identity."
+                )
+            )
+        else:
+            notes.append(
+                (
+                    "Qwen provider health reports "
+                    "exact compute resource "
+                    + resource_id
+                    + "."
+                )
+            )
+
+        return QwenSpeechProviderStatus(
+            status="ready",
+            notes=tuple(
+                notes
+            ),
+            **common,
+        )
+
     def inspect(
         self,
         selection,
@@ -208,263 +558,23 @@ class QwenSpeechWorkloadStateResolver:
                 "not define a runtime workload"
             )
 
-        workload_id = (
-            fitment.workload_id
+        status = self.inspect_status(
+            selection
         )
-
-        config = selection.config
-
-        if not isinstance(
-            config,
-            dict,
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency could not "
-                    "be verified because the "
-                    "configured runtime identity "
-                    "is unavailable."
-                ),
-            )
-
-        runtime = config.get(
-            "runtime"
-        )
-
-        if not isinstance(
-            runtime,
-            dict,
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency could not "
-                    "be verified because "
-                    "config.runtime is "
-                    "unavailable."
-                ),
-            )
-
-        model = runtime.get(
-            "model"
-        )
-
-        if (
-            not isinstance(
-                model,
-                str,
-            )
-            or not model.strip()
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency could not "
-                    "be verified because "
-                    "config.runtime.model is "
-                    "unavailable."
-                ),
-            )
-
-        model = model.strip()
-
-        attention = runtime.get(
-            "attention"
-        )
-
-        if attention is not None:
-            if (
-                not isinstance(
-                    attention,
-                    str,
-                )
-                or not attention.strip()
-            ):
-                return _unknown(
-                    workload_id,
-                    (
-                        "Qwen residency could not "
-                        "be verified because "
-                        "config.runtime.attention "
-                        "is invalid."
-                    ),
-                )
-
-            attention = (
-                attention.strip()
-            )
-
-        if (
-            selection.endpoint_url
-            is None
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency could not "
-                    "be verified because no "
-                    "service endpoint is "
-                    "configured."
-                ),
-            )
-
-        try:
-            health_url = (
-                _qwen_health_url(
-                    selection.endpoint_url
-                )
-            )
-
-            response = self._get(
-                health_url,
-                timeout=(
-                    self.timeout_seconds
-                ),
-            )
-
-            response.raise_for_status()
-
-            health = response.json()
-
-        except (
-            requests.RequestException,
-            OSError,
-            ValueError,
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because provider health "
-                    "could not be read."
-                ),
-            )
-
-        if not isinstance(
-            health,
-            dict,
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because provider health "
-                    "returned an invalid "
-                    "payload."
-                ),
-            )
-
-        if (
-            health.get("ready")
-            is not True
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because the provider did "
-                    "not report ready=true."
-                ),
-            )
-
-        if (
-            health.get(
-                "provider_id"
-            )
-            != self.provider_id
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because provider health "
-                    "identity does not match "
-                    "the configured provider."
-                ),
-            )
-
-        if (
-            health.get("model")
-            != model
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because the resident model "
-                    "does not match the "
-                    "configured runtime model."
-                ),
-            )
-
-        if (
-            attention is not None
-            and health.get(
-                "attention"
-            )
-            != attention
-        ):
-            return _unknown(
-                workload_id,
-                (
-                    "Qwen residency is unknown "
-                    "because the resident "
-                    "attention implementation "
-                    "does not match the "
-                    "configured runtime."
-                ),
-            )
-
-        resource_id = health.get(
-            "resource_id"
-        )
-
-        if (
-            not isinstance(
-                resource_id,
-                str,
-            )
-            or not resource_id.strip()
-        ):
-            resource_id = None
-        else:
-            resource_id = (
-                resource_id.strip()
-            )
-
-        notes = [
-            (
-                "Qwen provider health "
-                "proves the configured "
-                "runtime model is resident."
-            ),
-        ]
-
-        if resource_id is None:
-            notes.append(
-                (
-                    "Qwen provider health does "
-                    "not report an exact "
-                    "compute-resource identity."
-                )
-            )
-        else:
-            notes.append(
-                (
-                    "Qwen provider health "
-                    "reports exact compute "
-                    "resource "
-                    + resource_id
-                    + "."
-                )
-            )
 
         return SpeechWorkloadState(
-            workload_id=workload_id,
-            residency=RESIDENT,
-            resource_id=resource_id,
-            notes=tuple(
-                notes
+            workload_id=(
+                fitment.workload_id
             ),
+            residency=(
+                RESIDENT
+                if status.status == "ready"
+                else UNKNOWN
+            ),
+            resource_id=(
+                status.resource_id
+                if status.status == "ready"
+                else None
+            ),
+            notes=status.notes,
         )

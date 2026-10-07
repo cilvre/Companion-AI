@@ -268,7 +268,6 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
-        "qwen_voice_design_installation",
     }
 
     assert (
@@ -444,47 +443,7 @@ def test_runtime_payload_still_hides_provider_deployment_topology():
     assert "deployment" not in payload
 
 
-
-def test_preflight_payload_exposes_qwen_voice_design_installation():
-    from app.qwen_voice_design_installation import (
-        QwenVoiceDesignInstallationSettings,
-    )
-
-    settings = ApplicationSettings(
-        qwen_voice_design_installation=(
-            QwenVoiceDesignInstallationSettings(
-                python_executable=(
-                    "/opt/qwen/bin/python"
-                ),
-                model_path=(
-                    "/srv/models/qwen-voice-design"
-                ),
-            )
-        )
-    )
-
-    payload = (
-        preflight_application_settings_payload(
-            settings
-        )
-    )
-
-    assert (
-        payload[
-            "qwen_voice_design_installation"
-        ]
-        == {
-            "python_executable": (
-                "/opt/qwen/bin/python"
-            ),
-            "model_path": (
-                "/srv/models/qwen-voice-design"
-            ),
-        }
-    )
-
-
-def test_runtime_blocking_treats_qwen_installation_as_preflight_only():
+def test_runtime_blocking_still_blocks_legacy_qwen_installation_key():
     blocked = (
         blocked_runtime_application_settings(
             {

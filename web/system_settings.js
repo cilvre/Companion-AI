@@ -29,6 +29,11 @@ const modelProviderError = document.querySelector(
   "#model-provider-error"
 );
 
+const modelProviderObservation = document.querySelector(
+  "#model-provider-observation"
+);
+
+
 
 const modelForm = document.querySelector(
   "#model-settings-form"
@@ -37,6 +42,11 @@ const modelForm = document.querySelector(
 const creatorModel = document.querySelector(
   "#creator-model"
 );
+
+const creatorModelObservation = document.querySelector(
+  "#creator-model-observation"
+);
+
 
 const creatorComputeResourceField = document.querySelector(
   "#creator-compute-resource-field"
@@ -49,6 +59,11 @@ const creatorComputeResource = document.querySelector(
 const chatModel = document.querySelector(
   "#chat-model"
 );
+
+const chatModelObservation = document.querySelector(
+  "#chat-model-observation"
+);
+
 
 const refreshModelsButton = document.querySelector(
   "#refresh-models"
@@ -113,6 +128,14 @@ const speechProviderStatus = document.querySelector(
 
 const speechProviderError = document.querySelector(
   "#speech-provider-error"
+);
+
+const speechProviderObservation = document.querySelector(
+  "#speech-provider-observation"
+);
+
+const refreshSpeechStatusButton = document.querySelector(
+  "#refresh-speech-status"
 );
 
 
@@ -663,6 +686,149 @@ function sameModelSelectionIdentity(
     && selection.model_key
     === model.model_key
   );
+}
+
+
+function modelServerEndpointLabel() {
+  const savedEndpoint = (
+    savedModelProvider
+    && savedModelProvider.endpoint_url
+  );
+
+  return (
+    savedEndpoint
+    || modelEndpoint.value.trim()
+    || "the configured endpoint"
+  );
+}
+
+
+function discoveredModelForSelect(
+  select
+) {
+  if (!select.value) {
+    return null;
+  }
+
+  return (
+    discoveredModels.find(
+      (model) => (
+        modelDiscoveryKey(model)
+        === select.value
+      )
+    )
+    || null
+  );
+}
+
+
+function renderRoleModelObservation(
+  select,
+  element,
+  roleLabel
+) {
+  if (!select.value) {
+    element.textContent = (
+      `${roleLabel} model: not selected.`
+    );
+    return;
+  }
+
+  const model = discoveredModelForSelect(
+    select
+  );
+
+  if (!model) {
+    element.textContent = (
+      `${roleLabel} model: saved selection is not `
+      + "visible from the configured model server."
+    );
+    return;
+  }
+
+  const loadedCount = Number(
+    model.loaded_instance_count
+    || 0
+  );
+
+  if (loadedCount === 0) {
+    element.textContent = (
+      `${roleLabel} model: visible, but not loaded. `
+      + "Load it in LM Studio before use."
+    );
+    return;
+  }
+
+  if (loadedCount === 1) {
+    element.textContent = (
+      `${roleLabel} model: visible and loaded.`
+    );
+    return;
+  }
+
+  element.textContent = (
+    `${roleLabel} model: visible with `
+    + `${loadedCount} loaded instances. `
+    + "Companion AI will not choose between "
+    + "multiple instances automatically."
+  );
+}
+
+
+function renderModelObservations() {
+  renderRoleModelObservation(
+    creatorModel,
+    creatorModelObservation,
+    "Creator"
+  );
+
+  renderRoleModelObservation(
+    chatModel,
+    chatModelObservation,
+    "Chat"
+  );
+}
+
+
+function renderModelProviderObservation() {
+  const modelCount = (
+    discoveredModels.length
+  );
+
+  const loadedCount = (
+    discoveredModels.filter(
+      (model) => model.loaded
+    ).length
+  );
+
+  modelProviderObservation.textContent = (
+    "LM Studio reachable at "
+    + modelServerEndpointLabel()
+    + `. ${modelCount} model`
+    + (modelCount === 1 ? "" : "s")
+    + " discovered; "
+    + `${loadedCount} currently loaded.`
+  );
+}
+
+
+function renderModelDiscoveryFailure(
+  error
+) {
+  const detail = (
+    error
+    && error.message
+      ? error.message
+      : "Model discovery failed."
+  );
+
+  modelProviderObservation.textContent = (
+    "Could not query the model server at "
+    + modelServerEndpointLabel()
+    + `. ${detail}`
+  );
+
+  renderModelObservations();
 }
 
 
@@ -1287,19 +1453,156 @@ async function refreshModels() {
 
   modelSettingsStatus.textContent = "";
 
-  const payload = await fetchJSON(
-    "/api/models"
-  );
+  try {
+    const payload = await fetchJSON(
+      "/api/models"
+    );
 
-  if (!Array.isArray(payload.models)) {
-    throw new Error(
-      "Invalid model discovery response."
+    if (!Array.isArray(payload.models)) {
+      throw new Error(
+        "Invalid model discovery response."
+      );
+    }
+
+    discoveredModels = payload.models;
+
+    renderModelSelections();
+    renderModelProviderObservation();
+    renderModelObservations();
+
+  } catch (error) {
+    discoveredModels = [];
+    renderModelSelections();
+    renderModelDiscoveryFailure(
+      error
+    );
+    throw error;
+  }
+}
+
+
+function speechProviderStatusLabel(
+  status
+) {
+  const labels = {
+    not_configured: "Not configured",
+    unavailable: "Unreachable",
+    not_ready: "Reachable · not ready",
+    identity_mismatch: "Reachable · identity mismatch",
+    ready: "Ready",
+    invalid_configuration: "Configuration incomplete",
+    invalid_response: "Reachable · invalid health response",
+    status_unavailable: "Status unavailable",
+  };
+
+  return (
+    labels[status]
+    || status
+    || "Unknown"
+  );
+}
+
+
+function renderSpeechProviderObservation(
+  status
+) {
+  if (
+    !status
+    || typeof status !== "object"
+  ) {
+    speechProviderObservation.textContent = (
+      "Speech provider status is unavailable."
+    );
+    return;
+  }
+
+  const parts = [
+    speechProviderStatusLabel(
+      status.status
+    ),
+  ];
+
+  if (status.endpoint_url) {
+    parts.push(
+      `Endpoint: ${status.endpoint_url}.`
     );
   }
 
-  discoveredModels = payload.models;
+  if (status.configured_model) {
+    parts.push(
+      `Configured model: ${status.configured_model}.`
+    );
+  }
 
-  renderModelSelections();
+  if (
+    status.reported_model
+    && status.reported_model
+    !== status.configured_model
+  ) {
+    parts.push(
+      `Reported model: ${status.reported_model}.`
+    );
+  }
+
+  if (status.resource_id) {
+    parts.push(
+      `Resource: ${status.resource_id}.`
+    );
+  }
+
+  const notes = (
+    Array.isArray(status.notes)
+      ? status.notes
+      : []
+  );
+
+  notes.forEach(
+    (note) => {
+      if (
+        typeof note === "string"
+        && note.trim()
+      ) {
+        parts.push(
+          note.trim()
+        );
+      }
+    }
+  );
+
+  speechProviderObservation.textContent = (
+    parts.join(" ")
+  );
+}
+
+
+async function refreshSpeechProviderStatus() {
+  const payload = await fetchJSON(
+    "/api/speech/status"
+  );
+
+  if (
+    !payload.speech
+    || typeof payload.speech !== "object"
+  ) {
+    throw new Error(
+      "Invalid speech provider status response."
+    );
+  }
+
+  renderSpeechProviderObservation(
+    payload.speech
+  );
+}
+
+
+async function refreshSpeechProviderStatusSoft() {
+  try {
+    await refreshSpeechProviderStatus();
+  } catch {
+    speechProviderObservation.textContent = (
+      "Speech provider status could not be checked."
+    );
+  }
 }
 
 
@@ -1534,6 +1837,8 @@ async function loadSystemSetup() {
   renderSpeechProviderSelection();
   renderQwenVoiceDesignPlacementSelection();
 
+  await refreshSpeechProviderStatusSoft();
+
   try {
     await refreshHardware();
     hardwareStatus.textContent = (
@@ -1698,6 +2003,15 @@ creatorModel.addEventListener(
   "change",
   () => {
     renderCreatorComputeResourceSelection();
+    renderModelObservations();
+  }
+);
+
+
+chatModel.addEventListener(
+  "change",
+  () => {
+    renderModelObservations();
   }
 );
 
@@ -1853,6 +2167,11 @@ speechProvider.addEventListener(
 
     speechProviderStatus.textContent = "";
 
+    speechProviderObservation.textContent = (
+      "Save these speech settings to check "
+      + "the configured provider."
+    );
+
     resetQwenVoiceDesignPlacementDraft();
     applySpeechProviderDefault();
     renderQwenVoiceDesignPlacementSelection();
@@ -1863,7 +2182,34 @@ speechProvider.addEventListener(
 speechProviderConfig.addEventListener(
   "input",
   () => {
+    speechProviderObservation.textContent = (
+      "Save these speech settings to check "
+      + "the configured provider."
+    );
+
     renderQwenVoiceDesignPlacementSelection();
+  }
+);
+
+
+speechEndpoint.addEventListener(
+  "input",
+  () => {
+    speechProviderObservation.textContent = (
+      "Save these speech settings to check "
+      + "the configured provider."
+    );
+  }
+);
+
+
+speechDeployment.addEventListener(
+  "change",
+  () => {
+    speechProviderObservation.textContent = (
+      "Save these speech settings to check "
+      + "the configured provider."
+    );
   }
 );
 
@@ -2125,6 +2471,8 @@ speechProviderForm.addEventListener(
         "Saved."
       );
 
+      await refreshSpeechProviderStatus();
+
     } catch (error) {
       showError(
         speechProviderError,
@@ -2166,6 +2514,33 @@ refreshHardwareButton.addEventListener(
 
     } finally {
       refreshHardwareButton.disabled = false;
+    }
+  }
+);
+
+
+refreshSpeechStatusButton.addEventListener(
+  "click",
+  async () => {
+    clearError(
+      speechProviderError
+    );
+
+    refreshSpeechStatusButton.disabled = true;
+
+    try {
+      await refreshSpeechProviderStatus();
+
+    } catch (error) {
+      showError(
+        speechProviderError,
+        error.message
+        || "Speech provider status could not "
+        + "be checked."
+      );
+
+    } finally {
+      refreshSpeechStatusButton.disabled = false;
     }
   }
 );

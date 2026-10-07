@@ -481,3 +481,149 @@ def test_matching_qwen_health_with_invalid_resource_identity_stays_resident():
         for note
         in state.notes
     )
+
+
+def test_qwen_operational_status_reports_unavailable():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        raise requests.ConnectionError(
+            "offline"
+        )
+
+    status = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect_status(
+            qwen_selection(
+                endpoint_url=(
+                    "http://remote.test:9000/"
+                    "api/synthesize"
+                )
+            )
+        )
+    )
+
+    assert status.status == "unavailable"
+
+    assert status.endpoint_url == (
+        "http://remote.test:9000/"
+        "api/synthesize"
+    )
+
+
+def test_qwen_operational_status_reports_not_ready():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        return FakeResponse(
+            {
+                "ready": False,
+                "provider_id": "qwen",
+                "model": MODEL_ID,
+                "attention": "sdpa",
+            }
+        )
+
+    status = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect_status(
+            qwen_selection()
+        )
+    )
+
+    assert status.status == "not_ready"
+
+
+def test_qwen_operational_status_reports_identity_mismatch():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        return FakeResponse(
+            {
+                "ready": True,
+                "provider_id": "qwen",
+                "model": "wrong-model",
+                "attention": "sdpa",
+            }
+        )
+
+    status = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect_status(
+            qwen_selection()
+        )
+    )
+
+    assert (
+        status.status
+        == "identity_mismatch"
+    )
+
+    assert (
+        status.reported_model
+        == "wrong-model"
+    )
+
+
+def test_qwen_operational_status_reports_ready_resource():
+    def get(
+        _url,
+        *,
+        timeout,
+    ):
+        assert timeout == 2.0
+
+        return FakeResponse(
+            {
+                "ready": True,
+                "provider_id": "qwen",
+                "model": MODEL_ID,
+                "attention": "sdpa",
+                "resource_id": (
+                    "nvidia:GPU-example"
+                ),
+            }
+        )
+
+    status = (
+        QwenSpeechWorkloadStateResolver(
+            get=get
+        )
+        .inspect_status(
+            qwen_selection()
+        )
+    )
+
+    assert status.status == "ready"
+
+    assert status.resource_id == (
+        "nvidia:GPU-example"
+    )
+
+    assert (
+        status.configured_model
+        == MODEL_ID
+    )
+
+    assert (
+        status.reported_model
+        == MODEL_ID
+    )

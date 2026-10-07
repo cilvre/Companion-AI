@@ -9,6 +9,13 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
             "creator_compute_resource_id",
             "chat_model",
             "speech_provider",
+        }
+    )
+)
+
+LEGACY_PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
+    frozenset(
+        {
             "qwen_voice_design_installation",
         }
     )
@@ -79,6 +86,7 @@ def blocked_runtime_application_settings(
             set(updates)
             & (
                 PREFLIGHT_ONLY_APPLICATION_SETTINGS
+                | LEGACY_PREFLIGHT_ONLY_APPLICATION_SETTINGS
             )
         )
     )

@@ -1394,7 +1394,7 @@ def test_creator_resource_lifecycle_is_external_without_saved_selection(
     assert lifecycle is None
 
 
-def test_creator_resource_lifecycle_uses_saved_lmstudio_selection(
+def test_creator_resource_lifecycle_stays_external_with_saved_lmstudio_selection(
     monkeypatch,
 ):
     from app.model_selection import (
@@ -1425,49 +1425,7 @@ def test_creator_resource_lifecycle_uses_saved_lmstudio_selection(
         ._create_creator_resource_lifecycle()
     )
 
-    assert isinstance(
-        lifecycle,
-        run_web.LMStudioCreatorResourceLifecycle,
-    )
-
-    assert (
-        lifecycle
-        .selection
-        .model_key
-        == "saved-creator-model"
-    )
-
-
-def test_creator_lifecycle_recorder_updates_only_creator_model(
-    monkeypatch,
-):
-    captured = []
-
-    monkeypatch.setattr(
-        run_web,
-        "APPLICATION_SETTINGS",
-        SimpleNamespace(
-            update=lambda **kwargs: (
-                captured.append(
-                    kwargs
-                )
-            ),
-        ),
-    )
-
-    selection = _saved_model()
-
-    run_web._record_creator_model_selection(
-        selection
-    )
-
-    assert captured == [
-        {
-            "creator_model": (
-                selection
-            ),
-        }
-    ]
+    assert lifecycle is None
 
 
 def test_saved_model_provider_overrides_legacy_environment(
@@ -1921,106 +1879,14 @@ def test_local_hardware_snapshot_preserves_detected_accelerators(
 
 
 
-def _qwen_voice_design_launch_selection(
-    *,
-    deployment="local",
-    execution_target="cpu",
-    resource_id=None,
+def test_saved_chat_model_configures_runtime_environment(
+    monkeypatch,
 ):
-    from app.speech_provider_selection import (
-        SpeechProviderSelection,
-    )
-
-    return SpeechProviderSelection(
-        provider_id="qwen",
+    selection = _saved_model(
         endpoint_url=(
-            "http://127.0.0.1:9000/"
-            "api/synthesize"
+            "http://chat-models.test:5678"
         ),
-        config={
-            "runtime": {
-                "model": "runtime-model",
-            },
-            "voice_design": {
-                "endpoint_url": (
-                    "http://127.0.0.1:9001/"
-                    "api/voice-design"
-                ),
-                "deployment": deployment,
-                "execution_target": (
-                    execution_target
-                ),
-                "resource_id": resource_id,
-                "model": (
-                    "Qwen/"
-                    "Qwen3-TTS-12Hz-"
-                    "1.7B-VoiceDesign"
-                ),
-                "attention": "sdpa",
-                "generation": {},
-            },
-        },
-    )
-
-
-def _qwen_voice_design_installation_settings(
-    python_executable,
-    model_path,
-):
-    from app.qwen_voice_design_installation import (
-        QwenVoiceDesignInstallationSettings,
-    )
-
-    return QwenVoiceDesignInstallationSettings(
-        python_executable=str(
-            python_executable
-        ),
-        model_path=str(
-            model_path
-        ),
-    )
-
-
-def test_qwen_voice_design_launch_plan_materializes_saved_cpu_installation(
-    monkeypatch,
-    tmp_path,
-):
-    from types import SimpleNamespace
-
-    python = (
-        tmp_path
-        / "qwen-env"
-        / "bin"
-        / "python"
-    )
-
-    python.parent.mkdir(
-        parents=True
-    )
-
-    python.write_text(
-        "",
-        encoding="utf-8",
-    )
-
-    model_path = (
-        tmp_path
-        / "voice-design-model"
-    )
-
-    model_path.mkdir()
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            execution_target="cpu"
-        )
-    )
-
-    installation = (
-        _qwen_voice_design_installation_settings(
-            python,
-            model_path,
-        )
+        model_key="saved-chat-model",
     )
 
     monkeypatch.setattr(
@@ -2028,94 +1894,40 @@ def test_qwen_voice_design_launch_plan_materializes_saved_cpu_installation(
         "APPLICATION_SETTINGS",
         SimpleNamespace(
             state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=(
-                    installation
-                ),
+                chat_model=selection,
             ),
         ),
     )
 
-    plan = (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
+    monkeypatch.delenv(
+        run_web.RUNTIME_CHAT_URL_ENV,
+        raising=False,
+    )
+    monkeypatch.delenv(
+        run_web.RUNTIME_CHAT_MODEL_ENV,
+        raising=False,
     )
 
-    assert plan is not None
+    run_web._configure_runtime_chat_model_environment()
 
-    assert plan.command[-2:] == (
-        "--device",
-        "cpu",
+    assert os.environ[
+        run_web.RUNTIME_CHAT_URL_ENV
+    ] == (
+        "http://chat-models.test:5678/"
+        "v1/chat/completions"
     )
 
-    assert (
-        str(python.resolve())
-        == plan.command[0]
-    )
-
-    model_path_index = (
-        plan.command.index(
-            "--model-path"
-        )
-    )
-
-    assert (
-        plan.command[
-            model_path_index + 1
-        ]
-        == str(
-            model_path.resolve()
-        )
-    )
-
-    assert plan.health_url == (
-        "http://127.0.0.1:9001/health"
-    )
+    assert os.environ[
+        run_web.RUNTIME_CHAT_MODEL_ENV
+    ] == "saved-chat-model"
 
 
-def test_qwen_voice_design_launch_plan_materializes_saved_accelerator(
+def test_runtime_chat_model_environment_rejects_unsupported_provider(
     monkeypatch,
-    tmp_path,
 ):
-    from types import SimpleNamespace
-
-    python = (
-        tmp_path
-        / "qwen-env"
-        / "bin"
-        / "python"
-    )
-
-    python.parent.mkdir(
-        parents=True
-    )
-
-    python.write_text(
-        "",
-        encoding="utf-8",
-    )
-
-    model_path = (
-        tmp_path
-        / "voice-design-model"
-    )
-
-    model_path.mkdir()
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            execution_target="accelerator",
-            resource_id=(
-                "nvidia:GPU-selected"
-            ),
-        )
-    )
-
-    installation = (
-        _qwen_voice_design_installation_settings(
-            python,
-            model_path,
-        )
+    selection = _saved_model(
+        provider_id="other-provider",
+        model_key="saved-chat-model",
     )
 
     monkeypatch.setattr(
@@ -2123,205 +1935,51 @@ def test_qwen_voice_design_launch_plan_materializes_saved_accelerator(
         "APPLICATION_SETTINGS",
         SimpleNamespace(
             state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=(
-                    installation
-                ),
+                chat_model=selection,
             ),
         ),
     )
 
-    plan = (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
-    )
-
-    assert plan is not None
-
-    assert plan.command[-2:] == (
-        "--resource-id",
-        "nvidia:GPU-selected",
-    )
-
-    assert "--device" not in plan.command
-    assert "cuda:0" not in plan.command
-
-
-def test_qwen_voice_design_launch_plan_is_absent_for_remote_design(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            deployment="remote",
-            execution_target=None,
-        )
-    )
-
-    monkeypatch.setattr(
-        run_web,
-        "APPLICATION_SETTINGS",
-        SimpleNamespace(
-            state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=None,
-            ),
-        ),
-    )
-
-    assert (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
-        is None
-    )
-
-
-def test_qwen_voice_design_launch_plan_does_not_guess_legacy_local_target(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            deployment="local",
-            execution_target=None,
-        )
-    )
-
-    monkeypatch.setattr(
-        run_web,
-        "APPLICATION_SETTINGS",
-        SimpleNamespace(
-            state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=None,
-            ),
-        ),
-    )
-
-    assert (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
-        is None
-    )
-
-
-def test_qwen_voice_design_launch_plan_requires_saved_installation(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            execution_target="cpu"
-        )
-    )
-
-    monkeypatch.setattr(
-        run_web,
-        "APPLICATION_SETTINGS",
-        SimpleNamespace(
-            state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=None,
-            ),
-        ),
-    )
-
-    assert (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
-        is None
-    )
-
-
-def test_qwen_voice_design_launch_plan_validates_saved_installation_paths(
-    monkeypatch,
-    tmp_path,
-):
-    from types import SimpleNamespace
-
-    selection = (
-        _qwen_voice_design_launch_selection(
-            execution_target="cpu"
-        )
-    )
-
-    installation = (
-        _qwen_voice_design_installation_settings(
-            (
-                tmp_path
-                / "missing-env"
-                / "bin"
-                / "python"
-            ),
-            (
-                tmp_path
-                / "missing-model"
-            ),
-        )
-    )
-
-    monkeypatch.setattr(
-        run_web,
-        "APPLICATION_SETTINGS",
-        SimpleNamespace(
-            state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=(
-                    installation
-                ),
-            ),
-        ),
-    )
-
-    try:
+    with pytest.raises(
+        ValueError,
+        match="Unsupported Chat Model provider",
+    ):
         (
             run_web
-            ._create_qwen_voice_design_launch_plan()
-        )
-    except FileNotFoundError as exc:
-        assert (
-            "python_executable"
-            in str(exc)
-        )
-    else:
-        raise AssertionError(
-            "Expected invalid saved installation "
-            "paths to fail materialization"
+            ._configure_runtime_chat_model_environment()
         )
 
 
-def test_non_qwen_provider_has_no_qwen_voice_design_launch_plan(
+def test_runtime_chat_model_environment_preserves_legacy_fallback_without_selection(
     monkeypatch,
 ):
-    from types import SimpleNamespace
-    from app.speech_provider_selection import (
-        SpeechProviderSelection,
-    )
-
-    selection = SpeechProviderSelection(
-        provider_id="alltalk",
-        endpoint_url=(
-            "http://127.0.0.1:7851/"
-            "api/tts-generate"
-        ),
-    )
-
     monkeypatch.setattr(
         run_web,
         "APPLICATION_SETTINGS",
         SimpleNamespace(
             state=lambda: SimpleNamespace(
-                speech_provider=selection,
-                qwen_voice_design_installation=None,
+                chat_model=None,
             ),
         ),
     )
 
-    assert (
-        run_web
-        ._create_qwen_voice_design_launch_plan()
-        is None
+    monkeypatch.setenv(
+        run_web.RUNTIME_CHAT_URL_ENV,
+        "http://legacy-chat.test/v1/chat/completions",
     )
+    monkeypatch.setenv(
+        run_web.RUNTIME_CHAT_MODEL_ENV,
+        "legacy-chat-model",
+    )
+
+    run_web._configure_runtime_chat_model_environment()
+
+    assert os.environ[
+        run_web.RUNTIME_CHAT_URL_ENV
+    ] == (
+        "http://legacy-chat.test/v1/chat/completions"
+    )
+
+    assert os.environ[
+        run_web.RUNTIME_CHAT_MODEL_ENV
+    ] == "legacy-chat-model"

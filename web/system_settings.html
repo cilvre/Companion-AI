@@ -45,7 +45,7 @@
             <h2>Model server</h2>
             <p>
               Choose the server Companion AI uses to discover
-              and operate local language models.
+              and report on local language models.
             </p>
           </div>
 
@@ -159,6 +159,17 @@
           role="alert"
           hidden
         ></div>
+
+        <div class="settings-field">
+          <p
+            id="model-provider-observation"
+            class="settings-help"
+            role="status"
+            aria-live="polite"
+          >
+            Model server has not been checked yet.
+          </p>
+        </div>
       </section>
     </form>
 
@@ -202,6 +213,15 @@
           <p class="settings-help">
             Used for persona synthesis during Companion
             Creator.
+          </p>
+
+          <p
+            id="creator-model-observation"
+            class="settings-help"
+            role="status"
+            aria-live="polite"
+          >
+            Creator model status has not been checked yet.
           </p>
         </div>
 
@@ -249,6 +269,15 @@
           <p class="settings-help">
             Used for the completed companion's normal
             conversation runtime.
+          </p>
+
+          <p
+            id="chat-model-observation"
+            class="settings-help"
+            role="status"
+            aria-live="polite"
+          >
+            Chat model status has not been checked yet.
           </p>
         </div>
 
@@ -471,6 +500,27 @@
             provisioning behavior, but there is no generic
             speech model field.
           </p>
+        </div>
+
+        <div class="settings-field">
+          <strong>Provider status</strong>
+          <p
+            id="speech-provider-observation"
+            class="settings-help"
+            aria-live="polite"
+          >
+            Speech provider has not been checked yet.
+          </p>
+        </div>
+
+        <div class="settings-actions">
+          <button
+            id="refresh-speech-status"
+            class="secondary-button"
+            type="button"
+          >
+            Refresh status
+          </button>
         </div>
 
         <div class="settings-actions">
