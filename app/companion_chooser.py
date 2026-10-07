@@ -67,6 +67,9 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSource,
     CreatorVoiceCandidateSourceUnavailable,
 )
+from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
+)
 from app.creator.voice_design import (
     CreatorVoiceDesignGenerator,
     CreatorVoiceDesignRequest,
@@ -2904,6 +2907,104 @@ class CompanionChooserState:
 
         return result
 
+    def accept_creator_voice_candidate(
+        self,
+        choice_id,
+    ):
+        """
+        Accept one temporary generated candidate as this companion's canon.
+
+        Browser-facing candidate ids remain opaque. Canonical identity is
+        application-owned and takes the accepted companion display name;
+        provider identity and provider candidate identity remain provenance
+        only.
+
+        This transition does not materialize runtime delivery assets or delete
+        the temporary candidate artifact.
+        """
+
+        if (
+            not isinstance(
+                choice_id,
+                str,
+            )
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "candidate_id is required"
+            )
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        if review is None:
+            raise RuntimeError(
+                "Creator review is not ready"
+            )
+
+        current_resolution = (
+            self._creator_state
+            .voice_setup_resolution()
+        )
+
+        if current_resolution.resolved:
+            raise RuntimeError(
+                "Creator Voice Setup is already resolved"
+            )
+
+        choice_id = (
+            choice_id.strip()
+        )
+
+        matches = [
+            listing.candidate
+            for (
+                candidate_id,
+                listing,
+            )
+            in (
+                self
+                ._creator_voice_candidate_choices()
+            )
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(
+                choice_id
+            )
+
+        if len(matches) != 1:
+            raise ValueError(
+                "Voice candidate acceptance "
+                "choice is ambiguous"
+            )
+
+        canonical_voice = (
+            CanonicalVoiceIdentity
+            .accepted_candidate(
+                matches[0],
+                canonical_voice_id=(
+                    review.display_name
+                ),
+            )
+        )
+
+        resolution = (
+            CreatorVoiceSetupResolution
+            .accepted(
+                canonical_voice
+            )
+        )
+
+        self._creator_state.resolve_voice_setup(
+            resolution
+        )
+
+        return resolution
+
     def serialized_creator_voice_selection(
         self,
     ):
@@ -4309,6 +4410,109 @@ class CompanionChooserRequestHandler(
             content_type=(
                 result.media_type
             ),
+        )
+
+    def _handle_creator_voice_candidate_accept(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if not isinstance(
+            payload,
+            dict,
+        ):
+            self._send_json_error(
+                "Voice candidate acceptance "
+                "request must be an object",
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "candidate_id",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown creator voice candidate "
+                "acceptance field: "
+                + sorted(unknown)[0],
+                status=400,
+            )
+            return
+
+        candidate_id = payload.get(
+            "candidate_id"
+        )
+
+        if (
+            not isinstance(
+                candidate_id,
+                str,
+            )
+            or not candidate_id.strip()
+        ):
+            self._send_json_error(
+                "candidate_id is required",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .accept_creator_voice_candidate(
+                    candidate_id
+                )
+            )
+        except (
+            CreatorVoiceCandidateSourceUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except KeyError:
+            self._send_json_error(
+                "Voice candidate not found",
+                status=404,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
         )
 
     def _handle_creator_voice_no_voice(
@@ -6039,6 +6243,16 @@ class CompanionChooserRequestHandler(
             (
                 self
                 ._handle_creator_voice_candidate_audition()
+            )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice-candidates/accept"
+        ):
+            (
+                self
+                ._handle_creator_voice_candidate_accept()
             )
             return
 

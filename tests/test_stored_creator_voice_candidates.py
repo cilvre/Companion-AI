@@ -567,3 +567,57 @@ def test_stored_candidate_read_access_does_not_touch_draft_timestamp(
         after.updated_at
         == before.updated_at
     )
+
+
+
+def test_stored_candidate_access_returns_empty_inventory_before_first_generation(
+    tmp_path,
+    monkeypatch,
+):
+    from app.creator.creator_draft_storage import (
+        CreatorDraftStore,
+    )
+    from app.creator.stored_voice_candidates import (
+        StoredCreatorVoiceCandidateAccess,
+    )
+    from app.creator.voice_candidate_storage import (
+        CreatorVoiceCandidateStore,
+    )
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            CreatorDraftStore(
+                tmp_path
+                / "creator-drafts"
+            )
+        )
+    )
+
+    def no_candidates(
+        _draft_id,
+    ):
+        raise FileNotFoundError(
+            "no voice candidates"
+        )
+
+    monkeypatch.setattr(
+        candidate_store,
+        "list",
+        no_candidates,
+    )
+
+    access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                lambda: "draft-example"
+            ),
+        )
+    )
+
+    assert (
+        access.list_candidates()
+        == ()
+    )

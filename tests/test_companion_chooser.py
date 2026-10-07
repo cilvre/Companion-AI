@@ -5330,10 +5330,50 @@ def test_creator_javascript_offers_voice_setup_hub(
 
     assert (
         "Use this voice"
-        not in javascript
+        in javascript
     )
 
 
+
+
+
+def test_creator_javascript_wires_real_voice_design_candidate_flow(
+    chooser_server,
+):
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator.js",
+        ),
+        timeout=2,
+    ) as response:
+        javascript = (
+            response
+            .read()
+            .decode(
+                "utf-8"
+            )
+        )
+
+    for expected in (
+        "Describe the voice",
+        "Generate voice preview",
+        "Audition",
+        "Use this voice",
+        "/api/creator/voice-design",
+        "/api/creator/voice-candidates",
+        "/api/creator/voice-candidates/audition",
+        "/api/creator/voice-candidates/accept",
+        "response.blob()",
+        "new Audio(",
+    ):
+        assert expected in javascript
+
+    assert (
+        "Voice Design generation is not available in this "
+        "build yet."
+        not in javascript
+    )
 
 
 def test_creator_javascript_separates_review_and_voice_setup(
@@ -9600,6 +9640,551 @@ def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
         server.server_close()
         thread.join(timeout=2)
 
+
+
+def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
+    tmp_path,
+):
+    candidate = (
+        CreatorVoiceCandidate(
+            provider_id="qwen",
+            candidate_id=(
+                "design-provider-candidate"
+            ),
+            kind="designed",
+        )
+    )
+
+    class FakeCandidateSource:
+        def list_candidates(
+            self,
+        ):
+            return (
+                CreatorVoiceCandidateListing(
+                    candidate=candidate,
+                    label="Designed voice",
+                ),
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_voice_candidate_source=(
+                FakeCandidateSource()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        review = (
+            creator_state.review()
+        )
+
+        assert review is not None
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        browser_id = (
+            catalog[
+                "candidates"
+            ][0][
+                "id"
+            ]
+        )
+
+        assert (
+            browser_id
+            != candidate.candidate_id
+        )
+
+        response = post_json(
+            server,
+            (
+                "/api/creator/"
+                "voice-candidates/accept"
+            ),
+            {
+                "candidate_id": (
+                    browser_id
+                ),
+            },
+        )
+
+        resolution = (
+            creator_state
+            .voice_setup_resolution()
+        )
+
+        canonical = (
+            resolution.canonical_voice
+        )
+
+        assert resolution.resolved is True
+        assert resolution.has_voice is True
+
+        assert canonical is not None
+
+        assert (
+            canonical.canonical_voice_id
+            == review.display_name
+        )
+
+        assert (
+            canonical.source_provider_id
+            == "qwen"
+        )
+
+        assert (
+            canonical.source_candidate_id
+            == "design-provider-candidate"
+        )
+
+        assert (
+            canonical.source_kind.value
+            == "designed"
+        )
+
+        assert (
+            canonical.canonical_voice_id
+            != canonical.source_candidate_id
+        )
+
+        assert (
+            response[
+                "creator"
+            ][
+                "voice_setup"
+            ][
+                "resolution"
+            ][
+                "resolved"
+            ]
+            is True
+        )
+
+        saved = store.load(
+            creator_state.draft_id()
+        )
+
+        assert (
+            saved
+            .voice_setup_resolution
+            .canonical_voice
+            == canonical
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_browser_creator_candidate_accept_rejects_unknown_opaque_id(
+    tmp_path,
+):
+    candidate = (
+        CreatorVoiceCandidate(
+            provider_id="qwen",
+            candidate_id="provider-candidate",
+            kind="designed",
+        )
+    )
+
+    class FakeCandidateSource:
+        def list_candidates(
+            self,
+        ):
+            return (
+                CreatorVoiceCandidateListing(
+                    candidate=candidate,
+                    label="Designed voice",
+                ),
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=(
+                chooser.CreatorDraftStore(
+                    tmp_path
+                    / "creator-drafts"
+                )
+            ),
+            creator_voice_candidate_source=(
+                FakeCandidateSource()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                (
+                    "/api/creator/"
+                    "voice-candidates/accept"
+                ),
+                {
+                    "candidate_id": (
+                        "candidate-does-not-exist"
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .resolved
+            is False
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_browser_creator_candidate_accept_rejects_provider_candidate_id(
+    tmp_path,
+):
+    candidate = (
+        CreatorVoiceCandidate(
+            provider_id="qwen",
+            candidate_id="provider-private-id",
+            kind="designed",
+        )
+    )
+
+    class FakeCandidateSource:
+        def list_candidates(
+            self,
+        ):
+            return (
+                CreatorVoiceCandidateListing(
+                    candidate=candidate,
+                    label="Designed voice",
+                ),
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=(
+                chooser.CreatorDraftStore(
+                    tmp_path
+                    / "creator-drafts"
+                )
+            ),
+            creator_voice_candidate_source=(
+                FakeCandidateSource()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                (
+                    "/api/creator/"
+                    "voice-candidates/accept"
+                ),
+                {
+                    "candidate_id": (
+                        candidate.candidate_id
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .resolved
+            is False
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_browser_creator_candidate_accept_rejects_already_resolved_setup(
+    tmp_path,
+):
+    candidate = (
+        CreatorVoiceCandidate(
+            provider_id="qwen",
+            candidate_id="provider-candidate",
+            kind="designed",
+        )
+    )
+
+    class FakeCandidateSource:
+        def list_candidates(
+            self,
+        ):
+            return (
+                CreatorVoiceCandidateListing(
+                    candidate=candidate,
+                    label="Designed voice",
+                ),
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=(
+                chooser.CreatorDraftStore(
+                    tmp_path
+                    / "creator-drafts"
+                )
+            ),
+            creator_voice_candidate_source=(
+                FakeCandidateSource()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        browser_id = (
+            catalog[
+                "candidates"
+            ][0][
+                "id"
+            ]
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice/defer",
+            {},
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                (
+                    "/api/creator/"
+                    "voice-candidates/accept"
+                ),
+                {
+                    "candidate_id": (
+                        browser_id
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 409
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .disposition
+            .value
+            == "deferred"
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
 
 def test_browser_creator_voice_design_requires_design_flow(
     tmp_path,

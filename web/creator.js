@@ -2102,9 +2102,472 @@ function buildVoiceSetupHub() {
 }
 
 
-function buildVoiceSetupSubflow(
-  flow
+async function creatorVoiceJson(
+  path,
+  {
+    method = "GET",
+    payload = null,
+  } = {}
 ) {
+  clearCreatorError();
+
+  const options = {
+    method,
+    cache: "no-store",
+  };
+
+  if (payload !== null) {
+    options.headers = {
+      "Content-Type": "application/json",
+    };
+
+    options.body = JSON.stringify(
+      payload
+    );
+  }
+
+  const response = await fetch(
+    path,
+    options
+  );
+
+  const responseText = await response.text();
+
+  let result;
+
+  try {
+    result = (
+      responseText
+        ? JSON.parse(
+            responseText
+          )
+        : {}
+    );
+  } catch (_error) {
+    throw new Error(
+      "The creator server returned an unexpected "
+      + `response (HTTP ${response.status}).`
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      result.error
+      || "Could not update Voice Setup."
+    );
+  }
+
+  return result;
+}
+
+
+async function loadCreatorVoiceCandidates() {
+  const payload = await creatorVoiceJson(
+    "/api/creator/voice-candidates"
+  );
+
+  if (
+    !Array.isArray(
+      payload.candidates
+    )
+  ) {
+    throw new Error(
+      "The creator server returned an invalid "
+      + "voice candidate list."
+    );
+  }
+
+  return payload.candidates;
+}
+
+
+async function generateCreatorVoiceCandidates(
+  description
+) {
+  const payload = await creatorVoiceJson(
+    "/api/creator/voice-design",
+    {
+      method: "POST",
+      payload: {
+        description,
+      },
+    }
+  );
+
+  if (
+    !Array.isArray(
+      payload.candidates
+    )
+  ) {
+    throw new Error(
+      "The creator server returned an invalid "
+      + "Voice Design result."
+    );
+  }
+
+  return payload.candidates;
+}
+
+
+async function playCreatorVoiceCandidate(
+  candidateId
+) {
+  clearCreatorError();
+
+  const response = await fetch(
+    "/api/creator/voice-candidates/audition",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(
+        {
+          candidate_id: candidateId,
+        }
+      ),
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    const responseText = await response.text();
+
+    let message = (
+      "Could not audition this voice."
+    );
+
+    if (responseText) {
+      try {
+        const payload = JSON.parse(
+          responseText
+        );
+
+        if (
+          payload
+          && typeof payload.error === "string"
+          && payload.error
+        ) {
+          message = payload.error;
+        }
+      } catch (_error) {
+        // Keep the stable user-facing fallback above.
+      }
+    }
+
+    throw new Error(
+      message
+    );
+  }
+
+  const audioBlob = await response.blob();
+
+  if (
+    !audioBlob
+    || audioBlob.size <= 0
+  ) {
+    throw new Error(
+      "The voice audition returned no audio."
+    );
+  }
+
+  const objectUrl = URL.createObjectURL(
+    audioBlob
+  );
+
+  const audio = new Audio(
+    objectUrl
+  );
+
+  let cleanedUp = false;
+
+  const cleanup = () => {
+    if (cleanedUp) {
+      return;
+    }
+
+    cleanedUp = true;
+
+    URL.revokeObjectURL(
+      objectUrl
+    );
+  };
+
+  audio.addEventListener(
+    "ended",
+    cleanup,
+    {
+      once: true,
+    }
+  );
+
+  audio.addEventListener(
+    "error",
+    cleanup,
+    {
+      once: true,
+    }
+  );
+
+  try {
+    await audio.play();
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+
+async function acceptCreatorVoiceCandidate(
+  candidateId,
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  status.textContent = (
+    "Accepting this voice…"
+  );
+
+  try {
+    const creator = await creatorPost(
+      "/api/creator/voice-candidates/accept",
+      {
+        candidate_id: candidateId,
+      }
+    );
+
+    updateStopForNow(
+      creator
+    );
+
+    if (
+      creator.draft
+      && creator.draft.saved === false
+    ) {
+      status.textContent = (
+        "The voice is accepted for this session, "
+        + "but the draft could not be saved."
+      );
+
+      showCreatorError(
+        "The canonical voice was accepted, "
+        + "but it could not be autosaved"
+        + (
+          creator.draft.error_message
+            ? `: ${creator.draft.error_message}`
+            : "."
+        )
+      );
+
+      button.disabled = false;
+      return;
+    }
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not accept this voice."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not accept this voice."
+    );
+
+    button.disabled = false;
+  }
+}
+
+
+function renderCreatorVoiceDesignCandidates(
+  root,
+  candidates,
+  status
+) {
+  root.replaceChildren();
+
+  const designedCandidates = (
+    candidates.filter(
+      (candidate) => (
+        candidate
+        && candidate.kind === "designed"
+      )
+    )
+  );
+
+  if (
+    designedCandidates.length === 0
+  ) {
+    const empty = document.createElement(
+      "p"
+    );
+
+    empty.textContent = (
+      "No designed voice previews yet."
+    );
+
+    root.appendChild(
+      empty
+    );
+
+    return;
+  }
+
+  for (
+    const candidate
+    of designedCandidates
+  ) {
+    const row = document.createElement(
+      "div"
+    );
+
+    row.className = (
+      "creator-review-section"
+    );
+
+    const name = document.createElement(
+      "strong"
+    );
+
+    name.textContent = (
+      candidate.label
+      || "Designed voice"
+    );
+
+    const actions = document.createElement(
+      "div"
+    );
+
+    actions.className = (
+      "creator-review-actions"
+    );
+
+    const auditionButton = (
+      document.createElement(
+        "button"
+      )
+    );
+
+    auditionButton.type = "button";
+    auditionButton.textContent = (
+      "Audition"
+    );
+
+    auditionButton.addEventListener(
+      "click",
+      async () => {
+        clearCreatorError();
+
+        auditionButton.disabled = true;
+
+        status.textContent = (
+          "Playing voice preview…"
+        );
+
+        try {
+          await playCreatorVoiceCandidate(
+            candidate.id
+          );
+
+          status.textContent = (
+            "Voice preview is playing."
+          );
+        } catch (error) {
+          status.textContent = (
+            error.message
+            || "Could not audition this voice."
+          );
+
+          showCreatorError(
+            error.message
+            || "Could not audition this voice."
+          );
+        } finally {
+          auditionButton.disabled = false;
+        }
+      }
+    );
+
+    const acceptButton = (
+      document.createElement(
+        "button"
+      )
+    );
+
+    acceptButton.type = "button";
+    acceptButton.className = (
+      "primary-button"
+    );
+
+    acceptButton.textContent = (
+      "Use this voice"
+    );
+
+    acceptButton.addEventListener(
+      "click",
+      () => {
+        acceptCreatorVoiceCandidate(
+          candidate.id,
+          acceptButton,
+          status
+        );
+      }
+    );
+
+    actions.append(
+      auditionButton,
+      acceptButton
+    );
+
+    row.append(
+      name,
+      actions
+    );
+
+    root.appendChild(
+      row
+    );
+  }
+}
+
+
+async function refreshCreatorVoiceDesignCandidates(
+  root,
+  status
+) {
+  try {
+    const candidates = (
+      await loadCreatorVoiceCandidates()
+    );
+
+    renderCreatorVoiceDesignCandidates(
+      root,
+      candidates,
+      status
+    );
+  } catch (error) {
+    root.replaceChildren();
+
+    status.textContent = (
+      error.message
+      || "Could not load voice previews."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not load voice previews."
+    );
+  }
+}
+
+
+function buildVoiceDesignSubflow() {
   const section = document.createElement(
     "section"
   );
@@ -2118,9 +2581,7 @@ function buildVoiceSetupSubflow(
   );
 
   heading.textContent = (
-    flow === "clone"
-      ? "Clone from a voice clip"
-      : "Create a voice"
+    "Create a voice"
   );
 
   const guidance = document.createElement(
@@ -2128,17 +2589,120 @@ function buildVoiceSetupSubflow(
   );
 
   guidance.textContent = (
-    flow === "clone"
-      ? (
-          "Voice cloning controls are not available in this "
-          + "build yet. This Clone workspace is resumable, "
-          + "so you can return to Voice Setup without losing it."
-        )
-      : (
-          "Voice Design generation is not available in this "
-          + "build yet. This Design workspace is resumable, "
-          + "so you can return to Voice Setup without losing it."
-        )
+    "Describe the voice you want. You can generate "
+    + "a preview, audition it, and explicitly accept "
+    + "the voice that feels right."
+  );
+
+  const label = document.createElement(
+    "label"
+  );
+
+  label.textContent = (
+    "Describe the voice"
+  );
+
+  const description = document.createElement(
+    "textarea"
+  );
+
+  description.rows = 5;
+  description.maxLength = 500;
+
+  description.placeholder = (
+    "For example: warm, natural adult voice "
+    + "with calm conversational delivery."
+  );
+
+  const generateButton = (
+    document.createElement(
+      "button"
+    )
+  );
+
+  generateButton.type = "button";
+  generateButton.className = (
+    "primary-button"
+  );
+
+  generateButton.textContent = (
+    "Generate voice preview"
+  );
+
+  const candidatesRoot = (
+    document.createElement(
+      "div"
+    )
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  generateButton.addEventListener(
+    "click",
+    async () => {
+      clearCreatorError();
+
+      const value = (
+        description.value.trim()
+      );
+
+      if (!value) {
+        status.textContent = (
+          "Describe the voice before generating a preview."
+        );
+
+        showCreatorError(
+          "Describe the voice before generating a preview."
+        );
+
+        return;
+      }
+
+      generateButton.disabled = true;
+
+      status.textContent = (
+        "Creating voice preview…"
+      );
+
+      try {
+        await generateCreatorVoiceCandidates(
+          value
+        );
+
+        const candidates = (
+          await loadCreatorVoiceCandidates()
+        );
+
+        renderCreatorVoiceDesignCandidates(
+          candidatesRoot,
+          candidates,
+          status
+        );
+
+        status.textContent = (
+          "Voice preview ready. Audition it before "
+          + "deciding whether to use it."
+        );
+      } catch (error) {
+        status.textContent = (
+          error.message
+          || "Could not create a voice preview."
+        );
+
+        showCreatorError(
+          error.message
+          || "Could not create a voice preview."
+        );
+      } finally {
+        generateButton.disabled = false;
+      }
+    }
   );
 
   const backButton = document.createElement(
@@ -2146,6 +2710,84 @@ function buildVoiceSetupSubflow(
   );
 
   backButton.type = "button";
+
+  backButton.textContent = (
+    "Back to Voice Setup"
+  );
+
+  backButton.addEventListener(
+    "click",
+    () => {
+      setCreatorVoiceSetupFlow(
+        null,
+        backButton,
+        status
+      );
+    }
+  );
+
+  label.appendChild(
+    description
+  );
+
+  section.append(
+    heading,
+    guidance,
+    label,
+    generateButton,
+    candidatesRoot,
+    backButton,
+    status
+  );
+
+  refreshCreatorVoiceDesignCandidates(
+    candidatesRoot,
+    status
+  );
+
+  return section;
+}
+
+
+function buildVoiceSetupSubflow(
+  flow
+) {
+  if (flow === "design") {
+    return buildVoiceDesignSubflow();
+  }
+
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-voice-selection"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  heading.textContent = (
+    "Clone from a voice clip"
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "Voice cloning controls are not available in this "
+    + "build yet. This Clone workspace is resumable, "
+    + "so you can return to Voice Setup without losing it."
+  );
+
+  const backButton = document.createElement(
+    "button"
+  );
+
+  backButton.type = "button";
+
   backButton.textContent = (
     "Back to Voice Setup"
   );
@@ -2518,18 +3160,25 @@ function renderVoiceSetup(
   );
 
   if (
-    activeFlow === "design"
-    || activeFlow === "clone"
+    !(
+      voiceSetup.resolution
+      && voiceSetup.resolution.resolved
+    )
   ) {
-    questionsRoot.appendChild(
-      buildVoiceSetupSubflow(
-        activeFlow
-      )
-    );
-  } else {
-    questionsRoot.appendChild(
-      buildVoiceSetupHub()
-    );
+    if (
+      activeFlow === "design"
+      || activeFlow === "clone"
+    ) {
+      questionsRoot.appendChild(
+        buildVoiceSetupSubflow(
+          activeFlow
+        )
+      );
+    } else {
+      questionsRoot.appendChild(
+        buildVoiceSetupHub()
+      );
+    }
   }
 
   const createSection = document.createElement(

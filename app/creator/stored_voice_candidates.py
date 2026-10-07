@@ -114,8 +114,12 @@ class StoredCreatorVoiceCandidateAccess:
                 )
             )
 
+        except FileNotFoundError:
+            # The source is configured and healthy; this draft simply has
+            # not generated any temporary voice candidates yet.
+            return ()
+
         except (
-            FileNotFoundError,
             OSError,
             CreatorVoiceCandidateStorageError,
         ) as exc:
