@@ -67,6 +67,10 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSource,
     CreatorVoiceCandidateSourceUnavailable,
 )
+from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalAssetStager,
+    CreatorVoiceCanonicalizationUnavailable,
+)
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
@@ -1944,11 +1948,28 @@ class CompanionCreatorWebState:
         with self._lock:
             self._require_voice_setup_locked()
 
+            previous_resolution = (
+                self._voice_setup_resolution
+            )
+
             self._voice_setup_resolution = (
                 resolution
             )
 
-            self._autosave_locked()
+            saved = self._autosave_locked()
+
+            if (
+                self._draft_store is not None
+                and saved is None
+            ):
+                self._voice_setup_resolution = (
+                    previous_resolution
+                )
+
+                raise CompanionCreatorPersistenceError(
+                    "Could not durably save "
+                    "Voice Setup resolution"
+                )
 
             return (
                 self
@@ -2094,6 +2115,7 @@ class CompanionChooserState:
         creator_voice_auditioner=None,
         creator_voice_candidate_source=None,
         creator_voice_design_generator=None,
+        creator_voice_canonical_asset_stager=None,
     ):
         if (
             model_info is not None
@@ -2156,6 +2178,21 @@ class CompanionChooserState:
                 "or be None"
             )
 
+        if (
+            creator_voice_canonical_asset_stager
+            is not None
+            and not isinstance(
+                creator_voice_canonical_asset_stager,
+                CreatorVoiceCanonicalAssetStager,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_canonical_asset_stager "
+                "must implement "
+                "CreatorVoiceCanonicalAssetStager "
+                "or be None"
+            )
+
         ordered = sorted(
             companions,
             key=lambda companion: (
@@ -2203,6 +2240,10 @@ class CompanionChooserState:
 
         self._creator_voice_design_generator = (
             creator_voice_design_generator
+        )
+
+        self._creator_voice_canonical_asset_stager = (
+            creator_voice_canonical_asset_stager
         )
 
         self._creator_state = (
@@ -2999,9 +3040,48 @@ class CompanionChooserState:
             )
         )
 
-        self._creator_state.resolve_voice_setup(
-            resolution
+        stager = (
+            self
+            ._creator_voice_canonical_asset_stager
         )
+
+        if stager is None:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Canonical voice acceptance "
+                    "storage is not configured"
+                )
+            )
+
+        staged = False
+
+        try:
+            stager.stage(
+                canonical_voice
+            )
+
+            staged = True
+
+            self._creator_state.resolve_voice_setup(
+                resolution
+            )
+
+        except Exception:
+            if staged:
+                try:
+                    stager.discard(
+                        canonical_voice
+                    )
+                except Exception as rollback_exc:
+                    raise (
+                        CreatorVoiceCanonicalizationUnavailable(
+                            "Canonical voice acceptance "
+                            "failed and staged source "
+                            "rollback also failed"
+                        )
+                    ) from rollback_exc
+
+            raise
 
         return resolution
 
@@ -3274,9 +3354,30 @@ class CompanionChooserState:
                 ),
             )
 
-            companion = create_companion(
-                seed
-            )
+            if seed.canonical_voice is None:
+                companion = create_companion(
+                    seed
+                )
+            else:
+                publisher = (
+                    self
+                    ._creator_voice_canonical_asset_stager
+                )
+
+                if publisher is None:
+                    raise (
+                        CreatorVoiceCanonicalizationUnavailable(
+                            "Canonical voice creation "
+                            "storage is not configured"
+                        )
+                    )
+
+                companion = create_companion(
+                    seed,
+                    canonical_voice_asset_publisher=(
+                        publisher
+                    ),
+                )
 
             if not isinstance(
                 companion,
@@ -4188,6 +4289,14 @@ class CompanionChooserRequestHandler(
                 status=409,
             )
             return
+        except (
+            CreatorVoiceCanonicalizationUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=500,
+            )
+            return
         except RuntimeError as exc:
             self._send_json_error(
                 str(exc),
@@ -4476,7 +4585,8 @@ class CompanionChooserRequestHandler(
                 )
             )
         except (
-            CreatorVoiceCandidateSourceUnavailable
+            CreatorVoiceCandidateSourceUnavailable,
+            CreatorVoiceCanonicalizationUnavailable,
         ) as exc:
             self._send_json_error(
                 str(exc),
@@ -4487,6 +4597,12 @@ class CompanionChooserRequestHandler(
             self._send_json_error(
                 "Voice candidate not found",
                 status=404,
+            )
+            return
+        except CompanionCreatorPersistenceError as exc:
+            self._send_json_error(
+                str(exc),
+                status=500,
             )
             return
         except RuntimeError as exc:
@@ -6375,6 +6491,7 @@ def create_companion_chooser_server(
     creator_voice_auditioner=None,
     creator_voice_candidate_source=None,
     creator_voice_design_generator=None,
+    creator_voice_canonical_asset_stager=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -6404,6 +6521,9 @@ def create_companion_chooser_server(
         ),
         creator_voice_design_generator=(
             creator_voice_design_generator
+        ),
+        creator_voice_canonical_asset_stager=(
+            creator_voice_canonical_asset_stager
         ),
     )
 

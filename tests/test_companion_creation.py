@@ -729,6 +729,121 @@ def test_create_companion_rolls_back_partial_creation(
     ).exists()
 
 
+def test_canonical_voice_publication_is_required_and_rolls_back(
+    tmp_path,
+):
+    import app.companion_creation as creation
+    from app.creator.voice_identity import (
+        CanonicalVoiceIdentity,
+        CreatorVoiceCandidate,
+    )
+
+    definitions = (
+        tmp_path
+        / "definitions"
+    )
+
+    data_home = (
+        tmp_path
+        / "data"
+    )
+
+    candidate = CreatorVoiceCandidate(
+        provider_id="qwen",
+        candidate_id="candidate-001",
+        kind="designed",
+    )
+
+    canonical = (
+        CanonicalVoiceIdentity
+        .accepted_candidate(
+            candidate,
+            canonical_voice_id="Rowan",
+        )
+    )
+
+    seed = creation.CompanionSeed(
+        id="rowan",
+        display_name="Rowan",
+        prompt_template=(
+            complete_prompt_template()
+        ),
+        canonical_voice=canonical,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="asset publisher",
+    ):
+        creation.create_companion(
+            seed,
+            definitions_dir=definitions,
+            data_home=data_home,
+        )
+
+    assert not (
+        definitions
+        / "rowan"
+    ).exists()
+
+    assert not (
+        data_home
+        / "companions"
+        / "rowan"
+    ).exists()
+
+    expected_data_dir = (
+        data_home
+        / "companions"
+        / "rowan"
+    )
+
+    class FailingPublisher:
+        def publish(
+            self,
+            identity,
+            companion_data_dir,
+        ):
+            assert identity == canonical
+
+            assert (
+                companion_data_dir
+                == expected_data_dir
+            )
+
+            (
+                companion_data_dir
+                / "canonical-publication-started"
+            ).write_text(
+                "temporary",
+                encoding="utf-8",
+            )
+
+            raise RuntimeError(
+                "simulated canonical publication failure"
+            )
+
+    with pytest.raises(
+        RuntimeError,
+        match="simulated canonical publication failure",
+    ):
+        creation.create_companion(
+            seed,
+            definitions_dir=definitions,
+            data_home=data_home,
+            canonical_voice_asset_publisher=(
+                FailingPublisher()
+            ),
+        )
+
+    assert not (
+        definitions
+        / "rowan"
+    ).exists()
+
+    assert not expected_data_dir.exists()
+
+
 def test_create_companion_does_not_change_active_runtime(
     tmp_path,
     monkeypatch,

@@ -6,11 +6,15 @@ import pytest
 from app.companion_chooser import (
     CompanionCreatorWebState,
 )
+from app.creator.canonical_voice_asset import (
+    CanonicalVoiceAssetStore,
+)
 from app.creator.creator_draft_storage import (
     CreatorDraftStore,
 )
 from app.creator.stored_voice_candidates import (
     StoredCreatorVoiceCandidateAccess,
+    StoredCreatorVoiceCanonicalAssetStager,
 )
 from app.creator.voice_audition import (
     CreatorVoiceAuditionRequest,
@@ -25,7 +29,11 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSource,
     CreatorVoiceCandidateSourceUnavailable,
 )
+from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalizationUnavailable,
+)
 from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
     CreatorVoiceCandidate,
 )
 
@@ -620,4 +628,180 @@ def test_stored_candidate_access_returns_empty_inventory_before_first_generation
     assert (
         access.list_candidates()
         == ()
+    )
+
+
+def test_canonical_stager_reuses_exact_existing_stage_after_restart(
+    tmp_path,
+):
+    creator, candidate_store, _access = (
+        environment(
+            tmp_path
+        )
+    )
+
+    stored = save_candidate(
+        creator,
+        candidate_store,
+    )
+
+    draft_id = creator.draft_id()
+
+    assert draft_id is not None
+
+    identity = (
+        CanonicalVoiceIdentity
+        .accepted_candidate(
+            stored.listing.candidate,
+            canonical_voice_id=(
+                "Rowan Vale"
+            ),
+        )
+    )
+
+    staged_store = (
+        CanonicalVoiceAssetStore
+        .for_creator_draft(
+            candidate_store.draft_store,
+            draft_id,
+        )
+    )
+
+    first = staged_store.promote(
+        identity,
+        stored,
+    )
+
+    before_audio = (
+        first.audio_path.read_bytes()
+    )
+
+    stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=(
+                candidate_store
+                .draft_store
+            ),
+            draft_id_provider=(
+                creator.draft_id
+            ),
+        )
+    )
+
+    recovered = stager.stage(
+        identity
+    )
+
+    assert recovered.identity == identity
+
+    assert (
+        recovered.reference_text
+        == stored.reference_text
+    )
+
+    assert (
+        recovered.language
+        == stored.language
+    )
+
+    assert (
+        recovered.media_type
+        == stored.media_type
+    )
+
+    assert (
+        recovered.audio_path
+        .read_bytes()
+        == before_audio
+        == stored.audio_path.read_bytes()
+    )
+
+    assert (
+        recovered.audio_path
+        == first.audio_path
+    )
+
+
+def test_canonical_stager_rejects_existing_stage_with_modified_audio(
+    tmp_path,
+):
+    creator, candidate_store, _access = (
+        environment(
+            tmp_path
+        )
+    )
+
+    stored = save_candidate(
+        creator,
+        candidate_store,
+    )
+
+    draft_id = creator.draft_id()
+
+    assert draft_id is not None
+
+    identity = (
+        CanonicalVoiceIdentity
+        .accepted_candidate(
+            stored.listing.candidate,
+            canonical_voice_id=(
+                "Rowan Vale"
+            ),
+        )
+    )
+
+    staged_store = (
+        CanonicalVoiceAssetStore
+        .for_creator_draft(
+            candidate_store.draft_store,
+            draft_id,
+        )
+    )
+
+    staged = staged_store.promote(
+        identity,
+        stored,
+    )
+
+    staged.audio_path.write_bytes(
+        b"not-the-original-candidate-audio"
+    )
+
+    stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=(
+                candidate_store
+                .draft_store
+            ),
+            draft_id_provider=(
+                creator.draft_id
+            ),
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceCanonicalizationUnavailable,
+        match="does not match",
+    ):
+        stager.stage(
+            identity
+        )
+
+    assert (
+        staged_store
+        .load()
+        .identity
+        == identity
+    )
+
+    assert (
+        stored.audio_path
+        .read_bytes()
+        == wav_bytes()
     )

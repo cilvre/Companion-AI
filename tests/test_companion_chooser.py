@@ -1,7 +1,9 @@
 import ast
+from io import BytesIO
 import json
 from pathlib import Path
 from threading import Event, Thread
+import wave
 from urllib.error import HTTPError
 from urllib.request import (
     Request,
@@ -14,6 +16,16 @@ import app.companion_chooser as chooser
 from app.companion import CompanionProfile
 from app.voice_catalog import (
     AvailableVoice,
+)
+from app.creator.canonical_voice_asset import (
+    CanonicalVoiceAssetStore,
+)
+from app.creator.stored_voice_candidates import (
+    StoredCreatorVoiceCandidateAccess,
+    StoredCreatorVoiceCanonicalAssetStager,
+)
+from app.creator.voice_candidate_storage import (
+    CreatorVoiceCandidateStore,
 )
 from app.creator.voice_candidates import (
     CreatorVoiceCandidateListing,
@@ -9644,31 +9656,52 @@ def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
 
 def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
     tmp_path,
+    monkeypatch,
 ):
-    candidate = (
-        CreatorVoiceCandidate(
-            provider_id="qwen",
-            candidate_id=(
-                "design-provider-candidate"
-            ),
-            kind="designed",
-        )
-    )
-
-    class FakeCandidateSource:
-        def list_candidates(
-            self,
-        ):
-            return (
-                CreatorVoiceCandidateListing(
-                    candidate=candidate,
-                    label="Designed voice",
-                ),
-            )
-
     store = chooser.CreatorDraftStore(
         tmp_path
         / "creator-drafts"
+    )
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            store
+        )
+    )
+
+    server_holder = {}
+
+    def active_draft_id():
+        return (
+            server_holder[
+                "server"
+            ]
+            .chooser_state
+            .creator_state()
+            .draft_id()
+        )
+
+    candidate_access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
+    )
+
+    canonical_stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=store,
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
     )
 
     server = (
@@ -9689,13 +9722,23 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
                 )
             ),
             draft_store=store,
+            creator_voice_auditioner=(
+                candidate_access
+            ),
             creator_voice_candidate_source=(
-                FakeCandidateSource()
+                candidate_access
+            ),
+            creator_voice_canonical_asset_stager=(
+                canonical_stager
             ),
             host="127.0.0.1",
             port=0,
         )
     )
+
+    server_holder[
+        "server"
+    ] = server
 
     server.creator_draft_store = store
     server.chooser_state.refresh_model_readiness()
@@ -9724,6 +9767,54 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
             server,
             "/api/creator/review/accept",
             {},
+        )
+
+        draft_id = (
+            creator_state.draft_id()
+        )
+
+        assert draft_id is not None
+
+        output = BytesIO()
+
+        with wave.open(
+            output,
+            "wb",
+        ) as wav:
+            wav.setnchannels(
+                1
+            )
+            wav.setsampwidth(
+                2
+            )
+            wav.setframerate(
+                24000
+            )
+            wav.writeframes(
+                b"\\x00\\x00"
+                * 240
+            )
+
+        stored_candidate = (
+            candidate_store.save_wav(
+                draft_id,
+                provider_id="qwen",
+                kind="designed",
+                label="Designed voice",
+                content=(
+                    output.getvalue()
+                ),
+                reference_text=(
+                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+                ),
+                language="English",
+            )
+        )
+
+        candidate = (
+            stored_candidate
+            .listing
+            .candidate
         )
 
         catalog = read_json(
@@ -9783,7 +9874,7 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
 
         assert (
             canonical.source_candidate_id
-            == "design-provider-candidate"
+            == candidate.candidate_id
         )
 
         assert (
@@ -9810,7 +9901,7 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
         )
 
         saved = store.load(
-            creator_state.draft_id()
+            draft_id
         )
 
         assert (
@@ -9818,6 +9909,638 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
             .voice_setup_resolution
             .canonical_voice
             == canonical
+        )
+
+        canonical_asset = (
+            CanonicalVoiceAssetStore
+            .for_creator_draft(
+                store,
+                draft_id,
+            )
+            .load()
+        )
+
+        assert (
+            canonical_asset.identity
+            == canonical
+        )
+
+        assert (
+            canonical_asset.reference_text
+            == DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        )
+
+        assert (
+            canonical_asset.language
+            == "English"
+        )
+
+        assert (
+            canonical_asset.audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        definitions_dir, data_home = (
+            redirect_browser_creation_storage(
+                monkeypatch,
+                tmp_path,
+            )
+        )
+
+        original_publish = (
+            canonical_stager.publish
+        )
+
+        def fail_publish(
+            identity,
+            companion_data_dir,
+        ):
+            assert identity == canonical
+
+            assert companion_data_dir == (
+                data_home
+                / "companions"
+                / "rowan-vale"
+            )
+
+            raise (
+                chooser
+                .CreatorVoiceCanonicalizationUnavailable(
+                    "simulated canonical publication failure"
+                )
+            )
+
+        monkeypatch.setattr(
+            canonical_stager,
+            "publish",
+            fail_publish,
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/create",
+                {},
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 500
+        finally:
+            error.close()
+
+        assert (
+            server
+            .chooser_state
+            .created_companion()
+            is None
+        )
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .canonical_voice
+            == canonical
+        )
+
+        assert (
+            store.root
+            / draft_id
+        ).is_dir()
+
+        preserved_asset = (
+            CanonicalVoiceAssetStore
+            .for_creator_draft(
+                store,
+                draft_id,
+            )
+            .load()
+        )
+
+        assert (
+            preserved_asset.identity
+            == canonical
+        )
+
+        assert (
+            preserved_asset.audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        assert not (
+            definitions_dir
+            / "rowan-vale"
+        ).exists()
+
+        assert not (
+            data_home
+            / "companions"
+            / "rowan-vale"
+        ).exists()
+
+        monkeypatch.setattr(
+            canonical_stager,
+            "publish",
+            original_publish,
+        )
+
+        created_payload = post_json(
+            server,
+            "/api/creator/create",
+            {},
+        )
+
+        assert created_payload[
+            "created"
+        ] == {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        }
+
+        created = (
+            server
+            .chooser_state
+            .created_companion()
+        )
+
+        assert created is not None
+
+        assert created.definition_dir == (
+            definitions_dir
+            / "rowan-vale"
+        )
+
+        assert created.data_dir == (
+            data_home
+            / "companions"
+            / "rowan-vale"
+        )
+
+        assert (
+            created.canonical_voice
+            == canonical
+        )
+
+        finished_asset = (
+            CanonicalVoiceAssetStore(
+                created.data_dir
+            )
+            .load()
+        )
+
+        assert (
+            finished_asset.identity
+            == canonical
+        )
+
+        assert (
+            finished_asset.reference_text
+            == DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        )
+
+        assert (
+            finished_asset.language
+            == "English"
+        )
+
+        assert (
+            finished_asset.audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        assert not (
+            store.root
+            / draft_id
+        ).exists()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+def test_browser_creator_candidate_accept_autosave_failure_rolls_back_canon(
+    tmp_path,
+    monkeypatch,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            store
+        )
+    )
+
+    server_holder = {}
+
+    def active_draft_id():
+        return (
+            server_holder[
+                "server"
+            ]
+            .chooser_state
+            .creator_state()
+            .draft_id()
+        )
+
+    candidate_access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
+    )
+
+    canonical_stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=store,
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_voice_auditioner=(
+                candidate_access
+            ),
+            creator_voice_candidate_source=(
+                candidate_access
+            ),
+            creator_voice_canonical_asset_stager=(
+                canonical_stager
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server_holder[
+        "server"
+    ] = server
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        draft_id = (
+            creator_state.draft_id()
+        )
+
+        assert draft_id is not None
+
+        output = BytesIO()
+
+        with wave.open(
+            output,
+            "wb",
+        ) as wav:
+            wav.setnchannels(
+                1
+            )
+            wav.setsampwidth(
+                2
+            )
+            wav.setframerate(
+                24000
+            )
+            wav.writeframes(
+                b"\x00\x00"
+                * 240
+            )
+
+        stored_candidate = (
+            candidate_store.save_wav(
+                draft_id,
+                provider_id="qwen",
+                kind="designed",
+                label="Designed voice",
+                content=(
+                    output.getvalue()
+                ),
+                reference_text=(
+                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+                ),
+                language="English",
+            )
+        )
+
+        candidate = (
+            stored_candidate
+            .listing
+            .candidate
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        assert len(
+            catalog[
+                "candidates"
+            ]
+        ) == 1
+
+        browser_id = (
+            catalog[
+                "candidates"
+            ][0][
+                "id"
+            ]
+        )
+
+        before = store.load(
+            draft_id
+        )
+
+        assert (
+            before
+            .voice_setup_resolution
+            .resolved
+            is False
+        )
+
+        original_save_existing = (
+            store.save_existing
+        )
+
+        def fail_save(
+            _draft,
+        ):
+            raise OSError(
+                "simulated canonical acceptance "
+                "autosave failure"
+            )
+
+        monkeypatch.setattr(
+            store,
+            "save_existing",
+            fail_save,
+        )
+
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                (
+                    "/api/creator/"
+                    "voice-candidates/accept"
+                ),
+                {
+                    "candidate_id": (
+                        browser_id
+                    ),
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 500
+        finally:
+            error.close()
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .resolved
+            is False
+        )
+
+        after_failure = store.load(
+            draft_id
+        )
+
+        assert (
+            after_failure
+            .voice_setup_resolution
+            == before
+            .voice_setup_resolution
+        )
+
+        assert (
+            after_failure.updated_at
+            == before.updated_at
+        )
+
+        staged_store = (
+            CanonicalVoiceAssetStore
+            .for_creator_draft(
+                store,
+                draft_id,
+            )
+        )
+
+        assert not (
+            staged_store
+            .root
+            .exists()
+        )
+
+        preserved_candidate = (
+            candidate_store.load(
+                draft_id,
+                candidate.candidate_id,
+            )
+        )
+
+        assert (
+            preserved_candidate
+            .listing
+            .candidate
+            == candidate
+        )
+
+        assert (
+            preserved_candidate
+            .audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        serialized = (
+            creator_state
+            .serialized_state()
+        )
+
+        assert (
+            serialized[
+                "draft"
+            ][
+                "saved"
+            ]
+            is False
+        )
+
+        assert (
+            serialized[
+                "draft"
+            ][
+                "error_message"
+            ]
+            == (
+                "simulated canonical acceptance "
+                "autosave failure"
+            )
+        )
+
+        monkeypatch.setattr(
+            store,
+            "save_existing",
+            original_save_existing,
+        )
+
+        response = post_json(
+            server,
+            (
+                "/api/creator/"
+                "voice-candidates/accept"
+            ),
+            {
+                "candidate_id": (
+                    browser_id
+                ),
+            },
+        )
+
+        resolution = (
+            creator_state
+            .voice_setup_resolution()
+        )
+
+        assert resolution.resolved is True
+        assert resolution.has_voice is True
+
+        canonical = (
+            resolution.canonical_voice
+        )
+
+        assert canonical is not None
+
+        assert (
+            canonical.source_candidate_id
+            == candidate.candidate_id
+        )
+
+        assert (
+            response[
+                "creator"
+            ][
+                "voice_setup"
+            ][
+                "resolution"
+            ][
+                "resolved"
+            ]
+            is True
+        )
+
+        staged = (
+            CanonicalVoiceAssetStore
+            .for_creator_draft(
+                store,
+                draft_id,
+            )
+            .load()
+        )
+
+        assert (
+            staged.identity
+            == canonical
+        )
+
+        assert (
+            staged.audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        saved_after_retry = store.load(
+            draft_id
+        )
+
+        assert (
+            saved_after_retry
+            .voice_setup_resolution
+            .canonical_voice
+            == canonical
+        )
+
+        serialized_after_retry = (
+            creator_state
+            .serialized_state()
+        )
+
+        assert (
+            serialized_after_retry[
+                "draft"
+            ][
+                "saved"
+            ]
+            is True
+        )
+
+        assert (
+            serialized_after_retry[
+                "draft"
+            ][
+                "error_message"
+            ]
+            is None
         )
 
     finally:

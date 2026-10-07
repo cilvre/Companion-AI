@@ -19,6 +19,7 @@ from app.creator.creator_draft_storage import (
 )
 from app.creator.stored_voice_candidates import (
     StoredCreatorVoiceCandidateAccess,
+    StoredCreatorVoiceCanonicalAssetStager,
 )
 from app.creator.voice_candidate_storage import (
     CreatorVoiceCandidateStore,
@@ -703,6 +704,20 @@ def _choose_companion(
         )
     )
 
+    canonical_voice_stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=(
+                draft_store
+            ),
+            draft_id_provider=(
+                active_creator_draft_id
+            ),
+        )
+    )
+
     voice_design_generator = (
         _create_creator_voice_design_generator(
             candidate_store=(
@@ -748,6 +763,9 @@ def _choose_companion(
         ),
         creator_voice_design_generator=(
             voice_design_generator
+        ),
+        creator_voice_canonical_asset_stager=(
+            canonical_voice_stager
         ),
         host=host,
         port=port,

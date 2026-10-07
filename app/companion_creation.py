@@ -7,6 +7,9 @@ import unicodedata
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
+from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalAssetPublisher,
+)
 from app.creator.voice_resolution import (
     CreatorVoiceSetupResolution,
 )
@@ -556,6 +559,7 @@ def create_companion(
     *,
     definitions_dir: Path | None = None,
     data_home: Path | None = None,
+    canonical_voice_asset_publisher=None,
 ):
     """
     Create one new companion from validated bootstrap input.
@@ -570,6 +574,31 @@ def create_companion(
     if not isinstance(seed, CompanionSeed):
         raise TypeError(
             "seed must be a CompanionSeed"
+        )
+
+    if (
+        canonical_voice_asset_publisher
+        is not None
+        and not isinstance(
+            canonical_voice_asset_publisher,
+            CreatorVoiceCanonicalAssetPublisher,
+        )
+    ):
+        raise TypeError(
+            "canonical_voice_asset_publisher "
+            "must implement "
+            "CreatorVoiceCanonicalAssetPublisher "
+            "or be None"
+        )
+
+    if (
+        seed.canonical_voice is not None
+        and canonical_voice_asset_publisher
+        is None
+    ):
+        raise ValueError(
+            "Canonical voice creation requires "
+            "a canonical voice asset publisher"
         )
 
     _validate_creation_seed(seed)
@@ -598,6 +627,15 @@ def create_companion(
         )
 
         created_data_dir = True
+
+        if seed.canonical_voice is not None:
+            (
+                canonical_voice_asset_publisher
+                .publish(
+                    seed.canonical_voice,
+                    identity.data_dir,
+                )
+            )
 
         manifest_path = (
             identity.definition_dir

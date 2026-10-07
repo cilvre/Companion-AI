@@ -3,6 +3,13 @@ from app.creator.voice_audition import (
     CreatorVoiceAuditionResult,
     CreatorVoiceAuditionUnavailable,
 )
+from app.creator.canonical_voice_asset import (
+    CanonicalVoiceAssetStorageError,
+    CanonicalVoiceAssetStore,
+)
+from app.creator.creator_draft_storage import (
+    CreatorDraftStore,
+)
 from app.creator.voice_candidate_storage import (
     CreatorVoiceCandidateStorageError,
     CreatorVoiceCandidateStore,
@@ -10,7 +17,11 @@ from app.creator.voice_candidate_storage import (
 from app.creator.voice_candidates import (
     CreatorVoiceCandidateSourceUnavailable,
 )
+from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalizationUnavailable,
+)
 from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
     CreatorVoiceCandidate,
 )
 
@@ -244,4 +255,337 @@ class StoredCreatorVoiceCandidateAccess:
             raise CreatorVoiceAuditionUnavailable(
                 "Stored creator voice candidate "
                 "audio is invalid"
+            ) from exc
+
+class StoredCreatorVoiceCanonicalAssetStager:
+    """
+    Promote one stored temporary candidate into draft-owned canonical storage.
+
+    Listing and audition remain read-only capabilities. This separate adapter
+    is injected only into the acceptance path that is allowed to preserve an
+    accepted candidate as application-owned canonical source material.
+    """
+
+    def __init__(
+        self,
+        *,
+        candidate_store,
+        draft_store,
+        draft_id_provider,
+    ):
+        if not isinstance(
+            candidate_store,
+            CreatorVoiceCandidateStore,
+        ):
+            raise TypeError(
+                "candidate_store must be a "
+                "CreatorVoiceCandidateStore"
+            )
+
+        if not isinstance(
+            draft_store,
+            CreatorDraftStore,
+        ):
+            raise TypeError(
+                "draft_store must be a "
+                "CreatorDraftStore"
+            )
+
+        if not callable(
+            draft_id_provider
+        ):
+            raise TypeError(
+                "draft_id_provider must be callable"
+            )
+
+        self._candidate_store = (
+            candidate_store
+        )
+        self._draft_store = (
+            draft_store
+        )
+        self._draft_id_provider = (
+            draft_id_provider
+        )
+
+    def _active_draft_id(
+        self,
+    ):
+        try:
+            draft_id = (
+                self._draft_id_provider()
+            )
+        except Exception as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Active creator draft could "
+                    "not be resolved for canonical "
+                    "voice acceptance"
+                )
+            ) from exc
+
+        if (
+            not isinstance(
+                draft_id,
+                str,
+            )
+            or not draft_id.strip()
+        ):
+            raise CreatorVoiceCanonicalizationUnavailable(
+                "Canonical voice acceptance "
+                "requires an active creator draft"
+            )
+
+        return draft_id.strip()
+
+    def _store_for(
+        self,
+        draft_id,
+    ):
+        try:
+            return (
+                CanonicalVoiceAssetStore
+                .for_creator_draft(
+                    self._draft_store,
+                    draft_id,
+                )
+            )
+        except (
+            FileNotFoundError,
+            OSError,
+            ValueError,
+            CanonicalVoiceAssetStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Canonical voice staging "
+                    "could not access the active "
+                    "creator draft"
+                )
+            ) from exc
+
+    def stage(
+        self,
+        identity,
+    ):
+        if not isinstance(
+            identity,
+            CanonicalVoiceIdentity,
+        ):
+            raise TypeError(
+                "identity must be a "
+                "CanonicalVoiceIdentity"
+            )
+
+        draft_id = (
+            self._active_draft_id()
+        )
+
+        try:
+            candidate = (
+                self._candidate_store
+                .load(
+                    draft_id,
+                    identity
+                    .source_candidate_id,
+                )
+            )
+        except (
+            FileNotFoundError,
+            OSError,
+            TypeError,
+            ValueError,
+            CreatorVoiceCandidateStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Accepted creator voice "
+                    "candidate could not be loaded"
+                )
+            ) from exc
+
+        store = self._store_for(
+            draft_id
+        )
+
+        try:
+            return store.promote(
+                identity,
+                candidate,
+            )
+
+        except FileExistsError:
+            try:
+                staged = store.load()
+
+                candidate_audio = (
+                    candidate
+                    .audio_path
+                    .read_bytes()
+                )
+
+                staged_audio = (
+                    staged
+                    .audio_path
+                    .read_bytes()
+                )
+
+            except (
+                FileNotFoundError,
+                OSError,
+                TypeError,
+                ValueError,
+                CanonicalVoiceAssetStorageError,
+            ) as exc:
+                raise (
+                    CreatorVoiceCanonicalizationUnavailable(
+                        "Existing canonical voice "
+                        "staging could not be "
+                        "validated for recovery"
+                    )
+                ) from exc
+
+            matches_existing_stage = (
+                staged.identity
+                == identity
+                and staged.reference_text
+                == candidate.reference_text
+                and staged.language
+                == candidate.language
+                and staged.media_type
+                == candidate.media_type
+                and staged_audio
+                == candidate_audio
+            )
+
+            if not matches_existing_stage:
+                raise (
+                    CreatorVoiceCanonicalizationUnavailable(
+                        "Existing canonical voice "
+                        "staging does not match "
+                        "the accepted candidate"
+                    )
+                )
+
+            return staged
+
+        except (
+            OSError,
+            TypeError,
+            ValueError,
+            CanonicalVoiceAssetStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Accepted creator voice "
+                    "could not be staged as canon"
+                )
+            ) from exc
+
+    def discard(
+        self,
+        identity,
+    ):
+        if not isinstance(
+            identity,
+            CanonicalVoiceIdentity,
+        ):
+            raise TypeError(
+                "identity must be a "
+                "CanonicalVoiceIdentity"
+            )
+
+        draft_id = (
+            self._active_draft_id()
+        )
+
+        try:
+            return (
+                self._store_for(
+                    draft_id
+                )
+                .discard(
+                    identity
+                )
+            )
+        except (
+            OSError,
+            TypeError,
+            ValueError,
+            CanonicalVoiceAssetStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Canonical voice staging "
+                    "rollback failed"
+                )
+            ) from exc
+
+    def publish(
+        self,
+        identity,
+        companion_data_dir,
+    ):
+        """
+        Copy this draft's accepted canonical source into finished storage.
+
+        The staged source remains intact until normal Creator draft cleanup.
+        That lets create_companion() roll back its own new filesystem paths
+        without destroying the durable unfinished Creator checkpoint.
+        """
+
+        if not isinstance(
+            identity,
+            CanonicalVoiceIdentity,
+        ):
+            raise TypeError(
+                "identity must be a "
+                "CanonicalVoiceIdentity"
+            )
+
+        draft_id = (
+            self._active_draft_id()
+        )
+
+        store = self._store_for(
+            draft_id
+        )
+
+        try:
+            staged = store.load()
+
+            if staged.identity != identity:
+                raise ValueError(
+                    "staged canonical voice identity "
+                    "does not match creation request"
+                )
+
+            published = (
+                store
+                .publish_to_companion_data_dir(
+                    companion_data_dir
+                )
+            )
+
+            if published.identity != identity:
+                raise ValueError(
+                    "published canonical voice identity "
+                    "does not match creation request"
+                )
+
+            return published
+
+        except (
+            FileNotFoundError,
+            OSError,
+            TypeError,
+            ValueError,
+            CanonicalVoiceAssetStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalizationUnavailable(
+                    "Accepted canonical voice "
+                    "could not be published into "
+                    "companion storage"
+                )
             ) from exc
