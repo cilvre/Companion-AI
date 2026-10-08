@@ -1,10 +1,54 @@
 import pytest
 
 from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryAttempt,
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
     mark_voice_delivery_interrupted,
 )
+
+
+def test_delivery_attempt_normalizes_provider_identity():
+    attempt = CreatorVoiceDeliveryAttempt(
+        provider_id=" qwen ",
+        attempt_number=3,
+    )
+
+    assert attempt.provider_id == "qwen"
+    assert attempt.attempt_number == 3
+
+
+@pytest.mark.parametrize(
+    "attempt_number",
+    (
+        0,
+        -1,
+        True,
+        1.5,
+    ),
+)
+def test_delivery_attempt_requires_positive_integer(
+    attempt_number,
+):
+    with pytest.raises(
+        ValueError,
+        match="positive integer",
+    ):
+        CreatorVoiceDeliveryAttempt(
+            provider_id="qwen",
+            attempt_number=attempt_number,
+        )
+
+
+def test_delivery_attempt_requires_provider():
+    with pytest.raises(
+        ValueError,
+        match="provider_id",
+    ):
+        CreatorVoiceDeliveryAttempt(
+            provider_id="   ",
+            attempt_number=1,
+        )
 
 
 def test_delivery_defaults_to_not_started():

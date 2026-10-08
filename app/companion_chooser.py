@@ -72,6 +72,7 @@ from app.creator.voice_canonicalization import (
     CreatorVoiceCanonicalizationUnavailable,
 )
 from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryAttempt,
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
 )
@@ -2051,12 +2052,55 @@ class CompanionCreatorWebState:
 
         return self._voice_delivery_state
 
+    def _require_current_voice_delivery_attempt_locked(
+        self,
+        attempt,
+    ):
+        if not isinstance(
+            attempt,
+            CreatorVoiceDeliveryAttempt,
+        ):
+            raise TypeError(
+                "attempt must be a "
+                "CreatorVoiceDeliveryAttempt"
+            )
+
+        current = (
+            self._voice_delivery_state
+        )
+
+        if (
+            current.status
+            is not CreatorVoiceDeliveryStatus
+            .PROVISIONING
+        ):
+            raise RuntimeError(
+                "Voice delivery provisioning "
+                "is not in progress"
+            )
+
+        if (
+            current.provider_id
+            != attempt.provider_id
+            or current.attempt_number
+            != attempt.attempt_number
+        ):
+            raise RuntimeError(
+                "Voice delivery attempt "
+                "has been superseded"
+            )
+
+        return current
+
     def begin_voice_delivery(
         self,
         provider_id,
     ):
         """
         Start or retry one provider-neutral delivery attempt.
+
+        Returns an immutable process-local attempt token. Only that exact
+        attempt may later record success or failure.
 
         This only records durable Creator state. It does not call, start,
         stop, load, unload, or otherwise manage any external provider.
@@ -2104,7 +2148,7 @@ class CompanionCreatorWebState:
                 )
             )
 
-            return (
+            live = (
                 self
                 ._save_voice_delivery_transition_locked(
                     next_state,
@@ -2115,30 +2159,33 @@ class CompanionCreatorWebState:
                 )
             )
 
+            return CreatorVoiceDeliveryAttempt(
+                provider_id=(
+                    live.provider_id
+                ),
+                attempt_number=(
+                    live.attempt_number
+                ),
+            )
+
     def fail_voice_delivery(
         self,
+        attempt,
         error_message,
     ):
         """
-        Record a recoverable failure for the active delivery attempt.
+        Record failure only for the exact active delivery attempt.
         """
 
         with self._lock:
             self._require_voice_setup_locked()
 
             current = (
-                self._voice_delivery_state
-            )
-
-            if (
-                current.status
-                is not CreatorVoiceDeliveryStatus
-                .PROVISIONING
-            ):
-                raise RuntimeError(
-                    "Voice delivery provisioning "
-                    "is not in progress"
+                self
+                ._require_current_voice_delivery_attempt_locked(
+                    attempt
                 )
+            )
 
             next_state = (
                 CreatorVoiceDeliveryState
@@ -2166,28 +2213,22 @@ class CompanionCreatorWebState:
 
     def complete_voice_delivery(
         self,
+        attempt,
         voice_id,
     ):
         """
-        Record provider-owned runtime identity for the active delivery attempt.
+        Record a result only for the exact active delivery attempt.
         """
 
         with self._lock:
             self._require_voice_setup_locked()
 
             current = (
-                self._voice_delivery_state
-            )
-
-            if (
-                current.status
-                is not CreatorVoiceDeliveryStatus
-                .PROVISIONING
-            ):
-                raise RuntimeError(
-                    "Voice delivery provisioning "
-                    "is not in progress"
+                self
+                ._require_current_voice_delivery_attempt_locked(
+                    attempt
                 )
+            )
 
             next_state = (
                 CreatorVoiceDeliveryState

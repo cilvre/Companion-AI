@@ -35,6 +35,7 @@ from app.creator.voice_identity import (
     CreatorVoiceCandidate,
 )
 from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryAttempt,
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
 )
@@ -4516,11 +4517,24 @@ def test_creator_voice_delivery_start_is_live_but_durable_checkpoint_is_interrup
         )
     )
 
-    live = (
+    attempt = (
         creator_state
         .begin_voice_delivery(
             "qwen"
         )
+    )
+
+    assert isinstance(
+        attempt,
+        CreatorVoiceDeliveryAttempt,
+    )
+
+    assert attempt.attempt_number == 1
+    assert attempt.provider_id == "qwen"
+
+    live = (
+        creator_state
+        .voice_delivery_state()
     )
 
     assert (
@@ -4648,13 +4662,23 @@ def test_creator_voice_delivery_resume_and_retry_preserve_canonical_voice(
         )
     )
 
+    assert isinstance(
+        retried,
+        CreatorVoiceDeliveryAttempt,
+    )
+
+    assert retried.attempt_number == 2
+    assert retried.provider_id == "qwen"
+
+    live = resumed.voice_delivery_state()
+
     assert (
-        retried.status
+        live.status
         is CreatorVoiceDeliveryStatus
         .PROVISIONING
     )
 
-    assert retried.attempt_number == 2
+    assert live.attempt_number == 2
 
     saved = (
         chooser_server
@@ -4714,14 +4738,17 @@ def test_creator_voice_delivery_failure_is_retryable_and_durable(
         )
     )
 
-    creator_state.begin_voice_delivery(
-        "qwen"
+    attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
     )
 
     failed = (
         creator_state
         .fail_voice_delivery(
-            "Provider unavailable."
+            attempt,
+            "Provider unavailable.",
         )
     )
 
@@ -4785,14 +4812,17 @@ def test_creator_voice_delivery_completion_is_durable(
         )
     )
 
-    creator_state.begin_voice_delivery(
-        "qwen"
+    attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
     )
 
     ready = (
         creator_state
         .complete_voice_delivery(
-            "rowan-runtime-001"
+            attempt,
+            "rowan-runtime-001",
         )
     )
 
@@ -4836,6 +4866,87 @@ def test_creator_voice_delivery_completion_is_durable(
             "error_message": None,
         }
     )
+
+
+def test_creator_voice_delivery_stale_attempt_cannot_settle_retry(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    first = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    creator_state.fail_voice_delivery(
+        first,
+        "First attempt failed.",
+    )
+
+    second = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    assert second.attempt_number == 2
+
+    with pytest.raises(
+        RuntimeError,
+        match="superseded",
+    ):
+        creator_state.complete_voice_delivery(
+            first,
+            "stale-runtime-voice",
+        )
+
+    with pytest.raises(
+        RuntimeError,
+        match="superseded",
+    ):
+        creator_state.fail_voice_delivery(
+            first,
+            "Late stale failure.",
+        )
+
+    current = (
+        creator_state
+        .voice_delivery_state()
+    )
+
+    assert (
+        current.status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
+
+    assert current.attempt_number == 2
+    assert current.provider_id == "qwen"
+    assert current.voice_id is None
+    assert current.error_message is None
 
 
 def test_creator_voice_delivery_start_requires_canonical_voice(

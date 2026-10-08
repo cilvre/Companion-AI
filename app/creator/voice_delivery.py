@@ -112,6 +112,65 @@ def _require_exact_keys(
 @dataclass(
     frozen=True,
 )
+class CreatorVoiceDeliveryAttempt:
+    """
+    Process-local authority to settle one live provisioning attempt.
+
+    provider_id plus attempt_number identify the exact in-memory attempt that
+    a worker is allowed to complete or fail. The token is deliberately not
+    persisted: durable Creator state already records those values, while a
+    restart invalidates every old process-local worker.
+    """
+
+    provider_id: str
+    attempt_number: int
+
+    def __post_init__(
+        self,
+    ):
+        provider_id = (
+            _clean_required_text(
+                self.provider_id,
+                "provider_id",
+            )
+        )
+
+        attempt_number = (
+            self.attempt_number
+        )
+
+        if (
+            isinstance(
+                attempt_number,
+                bool,
+            )
+            or not isinstance(
+                attempt_number,
+                int,
+            )
+            or attempt_number < 1
+        ):
+            raise ValueError(
+                "attempt_number must be "
+                "a positive integer"
+            )
+
+        object.__setattr__(
+            self,
+            "provider_id",
+            provider_id,
+        )
+
+        object.__setattr__(
+            self,
+            "attempt_number",
+            attempt_number,
+        )
+
+
+@dataclass(
+    frozen=True,
+)
 class CreatorVoiceDeliveryState:
     """
     Provider-neutral durable delivery-provisioning state.
