@@ -6,7 +6,10 @@ from datetime import (
 )
 import math
 import unicodedata
-from uuid import UUID
+from uuid import (
+    UUID,
+    uuid5,
+)
 
 from app.creator.flow import (
     DEFAULT_CREATION_STAGES,
@@ -67,7 +70,83 @@ from app.creator.voice_workspace import (
 )
 
 
-CREATOR_DRAFT_SCHEMA_VERSION = 4
+def _schema_four_voice_delivery_from_mapping(
+    value,
+    *,
+    draft_id,
+):
+    """
+    Upgrade schema-4 delivery state with restart-stable operation identity.
+
+    Schema 4 predates operation_id. Historical started delivery is assigned a
+    deterministic UUID derived only from the opaque Creator draft UUID and the
+    provider identity. Human companion/canonical voice identity is not used.
+    """
+
+    _require_exact_keys(
+        value,
+        {
+            "status",
+            "attempt_number",
+            "provider_id",
+            "voice_id",
+            "error_message",
+        },
+        label=(
+            "creator voice delivery state"
+        ),
+    )
+
+    migrated = dict(
+        value
+    )
+
+    operation_id = None
+
+    if (
+        value[
+            "status"
+        ]
+        != "not_started"
+    ):
+        provider_id = _clean_nonempty_text(
+            value[
+                "provider_id"
+            ],
+            label=(
+                "creator voice delivery "
+                "provider_id"
+            ),
+        )
+
+        operation_id = str(
+            uuid5(
+                UUID(
+                    _clean_draft_id(
+                        draft_id
+                    )
+                ),
+                (
+                    "companion-ai:"
+                    "creator-voice-delivery:"
+                    f"{provider_id}"
+                ),
+            )
+        )
+
+    migrated[
+        "operation_id"
+    ] = operation_id
+
+    return (
+        CreatorVoiceDeliveryState
+        .from_mapping(
+            migrated
+        )
+    )
+
+
+CREATOR_DRAFT_SCHEMA_VERSION = 5
 
 _STAGE_IDS = tuple(
     stage.id
@@ -2299,6 +2378,7 @@ class CreatorDraft:
                 1,
                 2,
                 3,
+                4,
                 CREATOR_DRAFT_SCHEMA_VERSION,
             }
         ):
@@ -2505,7 +2585,19 @@ class CreatorDraft:
             CreatorVoiceDeliveryState()
         )
 
-        if schema_version >= 4:
+        if schema_version == 4:
+            voice_delivery_state = (
+                _schema_four_voice_delivery_from_mapping(
+                    value[
+                        "voice_delivery"
+                    ],
+                    draft_id=value[
+                        "draft_id"
+                    ],
+                )
+            )
+
+        elif schema_version >= 5:
             voice_delivery_state = (
                 CreatorVoiceDeliveryState
                 .from_mapping(

@@ -4545,6 +4545,9 @@ def test_creator_voice_delivery_start_is_live_but_durable_checkpoint_is_interrup
 
     assert live.attempt_number == 1
     assert live.provider_id == "qwen"
+    assert live.operation_id
+
+    operation_id = live.operation_id
 
     saved = (
         chooser_server
@@ -4581,6 +4584,13 @@ def test_creator_voice_delivery_start_is_live_but_durable_checkpoint_is_interrup
         .voice_delivery_state
         .provider_id
         == "qwen"
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .operation_id
+        == operation_id
     )
 
 
@@ -4655,6 +4665,11 @@ def test_creator_voice_delivery_resume_and_retry_preserve_canonical_voice(
 
     assert interrupted.retryable is True
     assert interrupted.attempt_number == 1
+    assert interrupted.operation_id
+
+    operation_id = (
+        interrupted.operation_id
+    )
 
     retried = (
         resumed.begin_voice_delivery(
@@ -4679,6 +4694,11 @@ def test_creator_voice_delivery_resume_and_retry_preserve_canonical_voice(
     )
 
     assert live.attempt_number == 2
+
+    assert (
+        live.operation_id
+        == operation_id
+    )
 
     saved = (
         chooser_server
@@ -4708,6 +4728,13 @@ def test_creator_voice_delivery_resume_and_retry_preserve_canonical_voice(
         .voice_delivery_state
         .attempt_number
         == 2
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .operation_id
+        == operation_id
     )
 
 
@@ -4947,6 +4974,80 @@ def test_creator_voice_delivery_stale_attempt_cannot_settle_retry(
     assert current.provider_id == "qwen"
     assert current.voice_id is None
     assert current.error_message is None
+
+
+def test_creator_voice_delivery_provider_change_starts_new_operation(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    first = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    first_operation_id = (
+        creator_state
+        .voice_delivery_state()
+        .operation_id
+    )
+
+    creator_state.fail_voice_delivery(
+        first,
+        "Qwen unavailable.",
+    )
+
+    second = (
+        creator_state.begin_voice_delivery(
+            "future-provider"
+        )
+    )
+
+    current = (
+        creator_state
+        .voice_delivery_state()
+    )
+
+    assert (
+        second.provider_id
+        == "future-provider"
+    )
+
+    assert (
+        current.provider_id
+        == "future-provider"
+    )
+
+    assert current.attempt_number == 2
+    assert current.operation_id
+
+    assert (
+        current.operation_id
+        != first_operation_id
+    )
 
 
 def test_creator_voice_delivery_start_requires_canonical_voice(

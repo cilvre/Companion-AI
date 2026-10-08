@@ -972,6 +972,28 @@ def schema_three_payload(
     return payload
 
 
+def schema_four_payload(
+    draft,
+):
+    payload = json.loads(
+        json.dumps(
+            draft.to_mapping()
+        )
+    )
+
+    payload[
+        "schema_version"
+    ] = 4
+
+    payload[
+        "voice_delivery"
+    ].pop(
+        "operation_id"
+    )
+
+    return payload
+
+
 def test_creator_draft_schema_three_migrates_delivery_to_not_started():
     voice = CanonicalVoiceIdentity(
         canonical_voice_id=(
@@ -1018,6 +1040,213 @@ def test_creator_draft_schema_three_migrates_delivery_to_not_started():
     )
 
 
+def test_creator_draft_schema_four_migrates_not_started_delivery():
+    draft = review_ready_draft_with_voice(
+        None
+    )
+
+    restored = CreatorDraft.from_mapping(
+        schema_four_payload(
+            draft
+        )
+    )
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        restored.voice_delivery_state
+        == CreatorVoiceDeliveryState()
+    )
+
+
+def test_creator_draft_schema_four_migrates_started_delivery_stably():
+    voice = CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    delivery = (
+        CreatorVoiceDeliveryState
+        .failed(
+            "qwen",
+            operation_id=(
+                "schema-five-operation"
+            ),
+            attempt_number=2,
+            error_message=(
+                "Provider unavailable."
+            ),
+        )
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+        voice_delivery_state=delivery,
+    )
+
+    payload = schema_four_payload(
+        draft
+    )
+
+    first = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    second = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    first_delivery = (
+        first.voice_delivery_state
+    )
+
+    second_delivery = (
+        second.voice_delivery_state
+    )
+
+    assert (
+        first_delivery.status
+        is CreatorVoiceDeliveryStatus
+        .FAILED
+    )
+
+    assert first_delivery.provider_id == "qwen"
+    assert first_delivery.attempt_number == 2
+
+    assert (
+        first_delivery.error_message
+        == "Provider unavailable."
+    )
+
+    assert first_delivery.operation_id
+
+    assert (
+        first_delivery.operation_id
+        == second_delivery.operation_id
+    )
+
+    assert (
+        first_delivery.operation_id
+        != "schema-five-operation"
+    )
+
+
+def test_creator_draft_schema_four_migrates_inflight_delivery_as_interrupted_with_stable_operation():
+    voice = CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+        voice_delivery_state=(
+            CreatorVoiceDeliveryState
+            .provisioning(
+                "qwen",
+                operation_id=(
+                    "schema-five-operation"
+                ),
+                attempt_number=3,
+            )
+        ),
+    )
+
+    payload = schema_four_payload(
+        draft
+    )
+
+    first = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    second = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    first_delivery = (
+        first.voice_delivery_state
+    )
+
+    second_delivery = (
+        second.voice_delivery_state
+    )
+
+    assert (
+        first_delivery.status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
+
+    assert first_delivery.provider_id == "qwen"
+    assert first_delivery.attempt_number == 3
+    assert first_delivery.operation_id
+
+    assert (
+        first_delivery.operation_id
+        == second_delivery.operation_id
+    )
+
+    assert (
+        first_delivery.operation_id
+        != "schema-five-operation"
+    )
+
+    assert (
+        first_delivery.error_message
+        == (
+            "Voice delivery provisioning "
+            "was interrupted before completion."
+        )
+    )
+
+
 def test_creator_draft_round_trips_ready_delivery_state():
     voice = CanonicalVoiceIdentity(
         canonical_voice_id=(
@@ -1035,6 +1264,7 @@ def test_creator_draft_round_trips_ready_delivery_state():
         .provisioned(
             "qwen",
             "rowan-runtime-001",
+            operation_id="operation-2",
             attempt_number=2,
         )
     )
@@ -1098,6 +1328,7 @@ def test_creator_draft_restores_inflight_delivery_as_interrupted():
         "status": "provisioning",
         "attempt_number": 3,
         "provider_id": "qwen",
+        "operation_id": "operation-3",
         "voice_id": None,
         "error_message": None,
     }
@@ -1147,13 +1378,14 @@ def test_creator_draft_rejects_delivery_without_canonical_voice(
             voice_delivery_state=(
                 CreatorVoiceDeliveryState
                 .provisioning(
-                    "qwen"
+                    "qwen",
+                    operation_id="operation-1",
                 )
             ),
         )
 
 
-def test_creator_draft_schema_four_round_trips_voice_setup_state():
+def test_creator_draft_schema_five_round_trips_voice_setup_state():
     workspace = CreatorVoiceSetupWorkspace(
         active_flow="clone",
         clone=CreatorVoiceCloneWorkspace(
@@ -1278,7 +1510,7 @@ def test_creator_draft_schema_four_round_trips_voice_setup_state():
         .no_voice(),
     ),
 )
-def test_creator_draft_schema_four_round_trips_non_voice_resolution(
+def test_creator_draft_schema_five_round_trips_non_voice_resolution(
     resolution,
 ):
     draft = replace(

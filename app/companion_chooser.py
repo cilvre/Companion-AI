@@ -2137,16 +2137,44 @@ class CompanionCreatorWebState:
                     "Voice delivery is already ready"
                 )
 
-            next_state = (
+            next_attempt_number = (
+                current.attempt_number
+                + 1
+            )
+
+            candidate = (
                 CreatorVoiceDeliveryState
                 .provisioning(
                     provider_id,
+                    operation_id=str(
+                        uuid4()
+                    ),
                     attempt_number=(
-                        current.attempt_number
-                        + 1
+                        next_attempt_number
                     ),
                 )
             )
+
+            if (
+                current.retryable
+                and current.provider_id
+                == candidate.provider_id
+            ):
+                next_state = (
+                    CreatorVoiceDeliveryState
+                    .provisioning(
+                        candidate.provider_id,
+                        operation_id=(
+                            current.operation_id
+                        ),
+                        attempt_number=(
+                            next_attempt_number
+                        ),
+                    )
+                )
+
+            else:
+                next_state = candidate
 
             live = (
                 self
@@ -2191,6 +2219,9 @@ class CompanionCreatorWebState:
                 CreatorVoiceDeliveryState
                 .failed(
                     current.provider_id,
+                    operation_id=(
+                        current.operation_id
+                    ),
                     attempt_number=(
                         current.attempt_number
                     ),
@@ -2235,6 +2266,9 @@ class CompanionCreatorWebState:
                 .provisioned(
                     current.provider_id,
                     voice_id,
+                    operation_id=(
+                        current.operation_id
+                    ),
                     attempt_number=(
                         current.attempt_number
                     ),
@@ -2286,7 +2320,7 @@ class CompanionCreatorWebState:
             "delivery": (
                 self
                 ._voice_delivery_state
-                .to_mapping()
+                .to_public_mapping()
             ),
         }
 

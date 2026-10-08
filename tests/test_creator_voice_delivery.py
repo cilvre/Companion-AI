@@ -62,6 +62,7 @@ def test_delivery_defaults_to_not_started():
 
     assert state.attempt_number == 0
     assert state.provider_id is None
+    assert state.operation_id is None
     assert state.voice_id is None
     assert state.error_message is None
     assert state.started is False
@@ -74,6 +75,7 @@ def test_provisioning_identifies_provider_and_attempt():
         CreatorVoiceDeliveryState
         .provisioning(
             " qwen ",
+            operation_id="operation-2",
             attempt_number=2,
         )
     )
@@ -86,6 +88,7 @@ def test_provisioning_identifies_provider_and_attempt():
 
     assert state.provider_id == "qwen"
     assert state.attempt_number == 2
+    assert state.operation_id == "operation-2"
     assert state.voice_id is None
     assert state.error_message is None
 
@@ -96,12 +99,14 @@ def test_ready_delivery_owns_provider_runtime_identity():
         .provisioned(
             "qwen",
             "rowan-runtime-001",
+            operation_id="operation-3",
             attempt_number=3,
         )
     )
 
     assert state.ready is True
     assert state.provider_id == "qwen"
+    assert state.operation_id == "operation-3"
     assert (
         state.voice_id
         == "rowan-runtime-001"
@@ -130,6 +135,7 @@ def test_ready_delivery_owns_provider_runtime_identity():
                 CreatorVoiceDeliveryState
                 .interrupted(
                     "qwen",
+                    operation_id="operation-1",
                     attempt_number=1,
                     error_message=(
                         "Request was interrupted."
@@ -144,6 +150,7 @@ def test_ready_delivery_owns_provider_runtime_identity():
                 CreatorVoiceDeliveryState
                 .failed(
                     "qwen",
+                    operation_id="operation-1",
                     attempt_number=1,
                     error_message=(
                         "Provider unavailable."
@@ -172,6 +179,7 @@ def test_inflight_delivery_becomes_interrupted():
         CreatorVoiceDeliveryState
         .provisioning(
             "qwen",
+            operation_id="operation-4",
             attempt_number=4,
         )
     )
@@ -190,6 +198,7 @@ def test_inflight_delivery_becomes_interrupted():
 
     assert restored.attempt_number == 4
     assert restored.provider_id == "qwen"
+    assert restored.operation_id == "operation-4"
 
     assert (
         restored.error_message
@@ -200,12 +209,38 @@ def test_inflight_delivery_becomes_interrupted():
     )
 
 
+def test_delivery_public_mapping_hides_operation_identity():
+    state = (
+        CreatorVoiceDeliveryState
+        .provisioned(
+            "qwen",
+            "rowan-runtime-001",
+            operation_id="operation-2",
+            attempt_number=2,
+        )
+    )
+
+    assert state.to_public_mapping() == {
+        "status": "ready",
+        "attempt_number": 2,
+        "provider_id": "qwen",
+        "voice_id": "rowan-runtime-001",
+        "error_message": None,
+    }
+
+    assert (
+        "operation_id"
+        not in state.to_public_mapping()
+    )
+
+
 def test_delivery_mapping_round_trips_ready_state():
     state = (
         CreatorVoiceDeliveryState
         .provisioned(
             "qwen",
             "rowan-runtime-001",
+            operation_id="operation-2",
             attempt_number=2,
         )
     )
@@ -218,6 +253,28 @@ def test_delivery_mapping_round_trips_ready_state():
     )
 
     assert restored == state
+
+
+def test_started_delivery_requires_operation_identity():
+    with pytest.raises(
+        ValueError,
+        match="operation_id",
+    ):
+        CreatorVoiceDeliveryState(
+            status="provisioning",
+            attempt_number=1,
+            provider_id="qwen",
+        )
+
+
+def test_not_started_rejects_operation_identity():
+    with pytest.raises(
+        ValueError,
+        match="not-started",
+    ):
+        CreatorVoiceDeliveryState(
+            operation_id="operation-1",
+        )
 
 
 def test_not_started_rejects_provider_identity():
@@ -239,6 +296,7 @@ def test_provisioning_rejects_runtime_voice_id():
             status="provisioning",
             attempt_number=1,
             provider_id="qwen",
+            operation_id="operation-1",
             voice_id="too-early",
         )
 
@@ -252,6 +310,7 @@ def test_failed_delivery_requires_error():
             status="failed",
             attempt_number=1,
             provider_id="qwen",
+            operation_id="operation-1",
         )
 
 
@@ -264,6 +323,7 @@ def test_ready_delivery_requires_runtime_voice_id():
             status="ready",
             attempt_number=1,
             provider_id="qwen",
+            operation_id="operation-1",
         )
 
 

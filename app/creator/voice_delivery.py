@@ -176,8 +176,9 @@ class CreatorVoiceDeliveryState:
     Provider-neutral durable delivery-provisioning state.
 
     provider_id identifies the configured delivery provider for an attempted
-    provisioning operation. voice_id is provider-owned runtime identity and is
-    present only after provisioning succeeds.
+    provisioning operation. operation_id is the durable opaque idempotency
+    identity for that provider operation. voice_id is provider-owned runtime
+    identity and is present only after provisioning succeeds.
 
     An in-flight request is process-local. CreatorDraft converts PROVISIONING
     to INTERRUPTED before durable restoration so restart never claims an
@@ -191,6 +192,7 @@ class CreatorVoiceDeliveryState:
 
     attempt_number: int = 0
     provider_id: str | None = None
+    operation_id: str | None = None
     voice_id: str | None = None
     error_message: str | None = None
 
@@ -238,6 +240,13 @@ class CreatorVoiceDeliveryState:
             )
         )
 
+        operation_id = (
+            _clean_optional_text(
+                self.operation_id,
+                "operation_id",
+            )
+        )
+
         voice_id = (
             _clean_optional_text(
                 self.voice_id,
@@ -260,6 +269,7 @@ class CreatorVoiceDeliveryState:
             if (
                 attempt_number != 0
                 or provider_id is not None
+                or operation_id is not None
                 or voice_id is not None
                 or error_message is not None
             ):
@@ -279,6 +289,12 @@ class CreatorVoiceDeliveryState:
                 raise ValueError(
                     "started delivery requires "
                     "provider_id"
+                )
+
+            if operation_id is None:
+                raise ValueError(
+                    "started delivery requires "
+                    "operation_id"
                 )
 
         if (
@@ -350,6 +366,12 @@ class CreatorVoiceDeliveryState:
 
         object.__setattr__(
             self,
+            "operation_id",
+            operation_id,
+        )
+
+        object.__setattr__(
+            self,
             "voice_id",
             voice_id,
         )
@@ -396,6 +418,7 @@ class CreatorVoiceDeliveryState:
         cls,
         provider_id,
         *,
+        operation_id,
         attempt_number=1,
     ):
         return cls(
@@ -405,6 +428,7 @@ class CreatorVoiceDeliveryState:
             ),
             attempt_number=attempt_number,
             provider_id=provider_id,
+            operation_id=operation_id,
         )
 
     @classmethod
@@ -412,6 +436,7 @@ class CreatorVoiceDeliveryState:
         cls,
         provider_id,
         *,
+        operation_id,
         attempt_number,
         error_message,
     ):
@@ -422,6 +447,7 @@ class CreatorVoiceDeliveryState:
             ),
             attempt_number=attempt_number,
             provider_id=provider_id,
+            operation_id=operation_id,
             error_message=error_message,
         )
 
@@ -430,6 +456,7 @@ class CreatorVoiceDeliveryState:
         cls,
         provider_id,
         *,
+        operation_id,
         attempt_number,
         error_message,
     ):
@@ -440,6 +467,7 @@ class CreatorVoiceDeliveryState:
             ),
             attempt_number=attempt_number,
             provider_id=provider_id,
+            operation_id=operation_id,
             error_message=error_message,
         )
 
@@ -449,6 +477,7 @@ class CreatorVoiceDeliveryState:
         provider_id,
         voice_id,
         *,
+        operation_id,
         attempt_number,
     ):
         return cls(
@@ -458,8 +487,31 @@ class CreatorVoiceDeliveryState:
             ),
             attempt_number=attempt_number,
             provider_id=provider_id,
+            operation_id=operation_id,
             voice_id=voice_id,
         )
+
+    def to_public_mapping(
+        self,
+    ):
+        """
+        Browser-safe delivery state.
+
+        operation_id is internal provider idempotency state and is deliberately
+        excluded from the public Creator payload.
+        """
+
+        return {
+            "status": self.status.value,
+            "attempt_number": (
+                self.attempt_number
+            ),
+            "provider_id": self.provider_id,
+            "voice_id": self.voice_id,
+            "error_message": (
+                self.error_message
+            ),
+        }
 
     def to_mapping(
         self,
@@ -470,6 +522,9 @@ class CreatorVoiceDeliveryState:
                 self.attempt_number
             ),
             "provider_id": self.provider_id,
+            "operation_id": (
+                self.operation_id
+            ),
             "voice_id": self.voice_id,
             "error_message": (
                 self.error_message
@@ -487,6 +542,7 @@ class CreatorVoiceDeliveryState:
                 "status",
                 "attempt_number",
                 "provider_id",
+                "operation_id",
                 "voice_id",
                 "error_message",
             },
@@ -501,6 +557,9 @@ class CreatorVoiceDeliveryState:
             ],
             provider_id=value[
                 "provider_id"
+            ],
+            operation_id=value[
+                "operation_id"
             ],
             voice_id=value[
                 "voice_id"
@@ -538,6 +597,9 @@ def mark_voice_delivery_interrupted(
         CreatorVoiceDeliveryState
         .interrupted(
             state.provider_id,
+            operation_id=(
+                state.operation_id
+            ),
             attempt_number=(
                 state.attempt_number
             ),
