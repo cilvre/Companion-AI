@@ -1,3 +1,4 @@
+import base64
 import json
 from pathlib import Path
 
@@ -10,7 +11,10 @@ from services.qwen_tts_service import (
     QwenVoiceAssetError,
     QwenVoiceAssetNotFound,
     QwenVoiceAssetStore,
+    QwenVoiceProvisioningConflict,
+    QwenVoiceProvisioningError,
     create_app,
+    parse_provisioning_request,
     parse_runtime_request,
     resolve_cuda_device_for_resource_id,
     resolve_model_device,
@@ -75,6 +79,36 @@ def write_voice(
     )
 
     return voice_dir
+
+
+def provisioning_payload(
+    *,
+    operation_id="operation-001",
+    transcript=(
+        "This is the exact reference transcript."
+    ),
+    language="English",
+):
+    audio = (
+        b"RIFF"
+        b"\x00\x00\x00\x00"
+        b"WAVE"
+        b"reference"
+    )
+
+    return {
+        "operation_id": operation_id,
+        "audio_base64": (
+            base64.b64encode(
+                audio
+            ).decode(
+                "ascii"
+            )
+        ),
+        "reference_text": transcript,
+        "language": language,
+        "media_type": "audio/wav",
+    }
 
 
 def request_payload(
@@ -193,6 +227,317 @@ def service(
         model,
         encoded,
     )
+
+
+def test_provisioning_request_keeps_only_provider_asset_contract():
+    payload = provisioning_payload()
+
+    parsed = parse_provisioning_request(
+        payload
+    )
+
+    assert parsed[
+        "operation_id"
+    ] == "operation-001"
+
+    assert parsed[
+        "reference_text"
+    ] == (
+        "This is the exact reference transcript."
+    )
+
+    assert parsed[
+        "language"
+    ] == "English"
+
+    assert parsed[
+        "media_type"
+    ] == "audio/wav"
+
+    assert parsed[
+        "audio"
+    ].startswith(
+        b"RIFF"
+    )
+
+    assert (
+        "voice_id"
+        not in parsed
+    )
+
+    assert (
+        "canonical_voice_id"
+        not in parsed
+    )
+
+    assert (
+        "model"
+        not in parsed
+    )
+
+
+def test_voice_store_provisions_provider_owned_runtime_identity(
+    tmp_path,
+):
+    store = QwenVoiceAssetStore(
+        tmp_path
+        / "voices"
+    )
+
+    asset = store.provision(
+        **parse_provisioning_request(
+            provisioning_payload()
+        )
+    )
+
+    assert asset.voice_id.startswith(
+        "op-"
+    )
+
+    assert (
+        asset.voice_id
+        != "Rowan Vale"
+    )
+
+    voice_dir = (
+        store.voice_directory(
+            asset.voice_id
+        )
+    )
+
+    assert {
+        path.name
+        for path
+        in voice_dir.iterdir()
+    } == {
+        "metadata.json",
+        "provisioning.json",
+        "reference.txt",
+        "reference.wav",
+    }
+
+    receipt = json.loads(
+        (
+            voice_dir
+            / "provisioning.json"
+        ).read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert receipt[
+        "provider_id"
+    ] == "qwen"
+
+    assert receipt[
+        "operation_id"
+    ] == "operation-001"
+
+    assert receipt[
+        "voice_id"
+    ] == asset.voice_id
+
+    assert receipt[
+        "source_digest"
+    ]
+
+    loaded = store.load(
+        asset.voice_id
+    )
+
+    assert (
+        loaded.voice_id
+        == asset.voice_id
+    )
+
+    assert (
+        loaded.reference_text
+        == (
+            "This is the exact "
+            "reference transcript."
+        )
+    )
+
+    assert loaded.language == "English"
+
+
+def test_voice_store_replays_same_operation_idempotently(
+    tmp_path,
+):
+    store = QwenVoiceAssetStore(
+        tmp_path
+        / "voices"
+    )
+
+    request = (
+        parse_provisioning_request(
+            provisioning_payload()
+        )
+    )
+
+    first = store.provision(
+        **request
+    )
+
+    second = store.provision(
+        **request
+    )
+
+    assert (
+        second.voice_id
+        == first.voice_id
+    )
+
+    assert (
+        second.reference_text
+        == first.reference_text
+    )
+
+
+def test_voice_store_missing_receipt_is_provider_failure(
+    tmp_path,
+):
+    store = QwenVoiceAssetStore(
+        tmp_path
+        / "voices"
+    )
+
+    asset = store.provision(
+        **parse_provisioning_request(
+            provisioning_payload()
+        )
+    )
+
+    (
+        store
+        .voice_directory(
+            asset.voice_id
+        )
+        .joinpath(
+            "provisioning.json"
+        )
+        .unlink()
+    )
+
+    with pytest.raises(
+        QwenVoiceProvisioningError,
+        match="provisioning receipt",
+    ):
+        store.provision(
+            **parse_provisioning_request(
+                provisioning_payload()
+            )
+        )
+
+
+def test_voice_store_incomplete_replay_asset_is_provider_failure(
+    tmp_path,
+):
+    store = QwenVoiceAssetStore(
+        tmp_path
+        / "voices"
+    )
+
+    asset = store.provision(
+        **parse_provisioning_request(
+            provisioning_payload()
+        )
+    )
+
+    (
+        store
+        .voice_directory(
+            asset.voice_id
+        )
+        .joinpath(
+            "reference.wav"
+        )
+        .unlink()
+    )
+
+    with pytest.raises(
+        QwenVoiceProvisioningError,
+        match="asset is incomplete",
+    ):
+        store.provision(
+            **parse_provisioning_request(
+                provisioning_payload()
+            )
+        )
+
+
+def test_voice_store_rejects_conflicting_operation_replay(
+    tmp_path,
+):
+    store = QwenVoiceAssetStore(
+        tmp_path
+        / "voices"
+    )
+
+    store.provision(
+        **parse_provisioning_request(
+            provisioning_payload()
+        )
+    )
+
+    with pytest.raises(
+        QwenVoiceProvisioningConflict,
+        match="different source material",
+    ):
+        store.provision(
+            **parse_provisioning_request(
+                provisioning_payload(
+                    transcript=(
+                        "A different transcript."
+                    )
+                )
+            )
+        )
+
+
+def test_runtime_service_provisions_without_model_inference(
+    tmp_path,
+):
+    value, model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    result = value.provision_voice(
+        provisioning_payload()
+    )
+
+    assert result[
+        "provider_id"
+    ] == "qwen"
+
+    assert result[
+        "voice_id"
+    ].startswith(
+        "op-"
+    )
+
+    assert model.prompt_calls == []
+    assert model.generate_calls == []
+
+    audio = value.synthesize(
+        request_payload(
+            voice_id=(
+                result[
+                    "voice_id"
+                ]
+            )
+        )
+    )
+
+    assert audio.startswith(
+        b"RIFF"
+    )
+
+    assert len(
+        model.prompt_calls
+    ) == 1
 
 
 def test_runtime_request_keeps_only_runtime_contract():
@@ -709,6 +1054,168 @@ def test_runtime_health_exposes_resident_identity(
     }
 
 
+def test_fastapi_provisioning_maps_invalid_request_to_400(
+    tmp_path,
+):
+    fastapi = pytest.importorskip(
+        "fastapi"
+    )
+
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    app = create_app(
+        value
+    )
+
+    endpoint = next(
+        route.endpoint
+        for route
+        in app.routes
+        if route.path
+        == "/api/voices/provision"
+    )
+
+    payload = provisioning_payload()
+
+    payload[
+        "audio_base64"
+    ] = "not-valid-base64%%"
+
+    with pytest.raises(
+        fastapi.HTTPException,
+    ) as captured:
+        endpoint(
+            payload
+        )
+
+    assert (
+        captured.value.status_code
+        == 400
+    )
+
+
+def test_fastapi_provisioning_maps_operation_conflict_to_409(
+    tmp_path,
+):
+    fastapi = pytest.importorskip(
+        "fastapi"
+    )
+
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    app = create_app(
+        value
+    )
+
+    endpoint = next(
+        route.endpoint
+        for route
+        in app.routes
+        if route.path
+        == "/api/voices/provision"
+    )
+
+    endpoint(
+        provisioning_payload()
+    )
+
+    with pytest.raises(
+        fastapi.HTTPException,
+    ) as captured:
+        endpoint(
+            provisioning_payload(
+                transcript=(
+                    "A different transcript."
+                )
+            )
+        )
+
+    assert (
+        captured.value.status_code
+        == 409
+    )
+
+    assert (
+        "different source material"
+        in str(
+            captured.value.detail
+        )
+    )
+
+
+def test_fastapi_provisioning_maps_corrupt_provider_state_to_503(
+    tmp_path,
+):
+    fastapi = pytest.importorskip(
+        "fastapi"
+    )
+
+    value, _model, _encoded = (
+        service(
+            tmp_path
+        )
+    )
+
+    app = create_app(
+        value
+    )
+
+    endpoint = next(
+        route.endpoint
+        for route
+        in app.routes
+        if route.path
+        == "/api/voices/provision"
+    )
+
+    result = endpoint(
+        provisioning_payload()
+    )
+
+    receipt_path = (
+        value
+        .voice_store
+        .voice_directory(
+            result[
+                "voice_id"
+            ]
+        )
+        / "provisioning.json"
+    )
+
+    receipt_path.write_text(
+        "{not-json",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        fastapi.HTTPException,
+    ) as captured:
+        endpoint(
+            provisioning_payload()
+        )
+
+    assert (
+        captured.value.status_code
+        == 503
+    )
+
+    assert (
+        "provisioning receipt"
+        in str(
+            captured.value.detail
+        ).lower()
+    )
+
+
 def test_fastapi_app_owns_expected_routes(
     tmp_path,
 ):
@@ -736,6 +1243,11 @@ def test_fastapi_app_owns_expected_routes(
 
     assert (
         "/api/synthesize"
+        in routes
+    )
+
+    assert (
+        "/api/voices/provision"
         in routes
     )
 
