@@ -68,6 +68,8 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSourceUnavailable,
 )
 from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalAssetSource,
+    CreatorVoiceCanonicalAssetSourceUnavailable,
     CreatorVoiceCanonicalAssetStager,
     CreatorVoiceCanonicalizationUnavailable,
 )
@@ -75,6 +77,12 @@ from app.creator.voice_delivery import (
     CreatorVoiceDeliveryAttempt,
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
+)
+from app.creator.voice_provisioning import (
+    CreatorVoiceDeliveryProvisioner,
+    CreatorVoiceDeliveryProvisioningRequest,
+    CreatorVoiceDeliveryProvisioningResult,
+    CreatorVoiceDeliveryProvisioningUnavailable,
 )
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
@@ -2055,6 +2063,8 @@ class CompanionCreatorWebState:
     def _require_current_voice_delivery_attempt_locked(
         self,
         attempt,
+        *,
+        expected_operation_id=None,
     ):
         if not isinstance(
             attempt,
@@ -2084,6 +2094,12 @@ class CompanionCreatorWebState:
             != attempt.provider_id
             or current.attempt_number
             != attempt.attempt_number
+            or (
+                expected_operation_id
+                is not None
+                and current.operation_id
+                != expected_operation_id
+            )
         ):
             raise RuntimeError(
                 "Voice delivery attempt "
@@ -2200,6 +2216,8 @@ class CompanionCreatorWebState:
         self,
         attempt,
         error_message,
+        *,
+        expected_operation_id=None,
     ):
         """
         Record failure only for the exact active delivery attempt.
@@ -2211,7 +2229,10 @@ class CompanionCreatorWebState:
             current = (
                 self
                 ._require_current_voice_delivery_attempt_locked(
-                    attempt
+                    attempt,
+                    expected_operation_id=(
+                        expected_operation_id
+                    ),
                 )
             )
 
@@ -2246,6 +2267,8 @@ class CompanionCreatorWebState:
         self,
         attempt,
         voice_id,
+        *,
+        expected_operation_id=None,
     ):
         """
         Record a result only for the exact active delivery attempt.
@@ -2257,7 +2280,10 @@ class CompanionCreatorWebState:
             current = (
                 self
                 ._require_current_voice_delivery_attempt_locked(
-                    attempt
+                    attempt,
+                    expected_operation_id=(
+                        expected_operation_id
+                    ),
                 )
             )
 
@@ -2431,6 +2457,8 @@ class CompanionChooserState:
         creator_voice_candidate_source=None,
         creator_voice_design_generator=None,
         creator_voice_canonical_asset_stager=None,
+        creator_voice_canonical_asset_source=None,
+        creator_voice_delivery_provisioner=None,
     ):
         if (
             model_info is not None
@@ -2508,6 +2536,36 @@ class CompanionChooserState:
                 "or be None"
             )
 
+        if (
+            creator_voice_canonical_asset_source
+            is not None
+            and not isinstance(
+                creator_voice_canonical_asset_source,
+                CreatorVoiceCanonicalAssetSource,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_canonical_asset_source "
+                "must implement "
+                "CreatorVoiceCanonicalAssetSource "
+                "or be None"
+            )
+
+        if (
+            creator_voice_delivery_provisioner
+            is not None
+            and not isinstance(
+                creator_voice_delivery_provisioner,
+                CreatorVoiceDeliveryProvisioner,
+            )
+        ):
+            raise TypeError(
+                "creator_voice_delivery_provisioner "
+                "must implement "
+                "CreatorVoiceDeliveryProvisioner "
+                "or be None"
+            )
+
         ordered = sorted(
             companions,
             key=lambda companion: (
@@ -2559,6 +2617,14 @@ class CompanionChooserState:
 
         self._creator_voice_canonical_asset_stager = (
             creator_voice_canonical_asset_stager
+        )
+
+        self._creator_voice_canonical_asset_source = (
+            creator_voice_canonical_asset_source
+        )
+
+        self._creator_voice_delivery_provisioner = (
+            creator_voice_delivery_provisioner
         )
 
         self._creator_state = (
@@ -3263,6 +3329,276 @@ class CompanionChooserState:
 
         return result
 
+    def _fail_creator_voice_delivery_worker(
+        self,
+        attempt,
+        operation_id,
+        error_message,
+    ):
+        """
+        Settle one worker failure without allowing an obsolete worker to win.
+
+        Persistence failures remain visible rather than being mistaken for a
+        stale worker result.
+        """
+
+        try:
+            self._creator_state.fail_voice_delivery(
+                attempt,
+                error_message,
+                expected_operation_id=(
+                    operation_id
+                ),
+            )
+        except CompanionCreatorPersistenceError:
+            raise
+        except RuntimeError:
+            # The creation session or delivery attempt changed while the
+            # external request was in flight. Newer state is authoritative.
+            return
+
+    def _run_creator_voice_delivery(
+        self,
+        *,
+        attempt,
+        canonical_voice,
+        operation_id,
+        source,
+        provisioner,
+    ):
+        """
+        Provision one accepted canonical voice without holding Creator locks.
+
+        The durable operation id provides provider-side idempotency. The
+        process-local attempt token prevents an obsolete worker from settling
+        into a newer Creator state.
+        """
+
+        try:
+            canonical_asset = (
+                source.load(
+                    canonical_voice
+                )
+            )
+
+            if (
+                canonical_asset.identity
+                != canonical_voice
+            ):
+                raise (
+                    CreatorVoiceCanonicalAssetSourceUnavailable(
+                        "Accepted canonical voice source "
+                        "does not match Creator state"
+                    )
+                )
+
+            request = (
+                CreatorVoiceDeliveryProvisioningRequest(
+                    canonical_asset=(
+                        canonical_asset
+                    ),
+                    operation_id=(
+                        operation_id
+                    ),
+                )
+            )
+
+            result = provisioner.provision(
+                request
+            )
+
+            if not isinstance(
+                result,
+                CreatorVoiceDeliveryProvisioningResult,
+            ):
+                raise (
+                    CreatorVoiceDeliveryProvisioningUnavailable(
+                        "Voice delivery provisioner "
+                        "returned an invalid result"
+                    )
+                )
+
+            if (
+                result.provider_id
+                != attempt.provider_id
+            ):
+                raise (
+                    CreatorVoiceDeliveryProvisioningUnavailable(
+                        "Voice delivery provisioner "
+                        "returned the wrong provider"
+                    )
+                )
+
+        except (
+            CreatorVoiceCanonicalAssetSourceUnavailable,
+            CreatorVoiceDeliveryProvisioningUnavailable,
+        ) as exc:
+            message = str(
+                exc
+            ).strip()
+
+            self._fail_creator_voice_delivery_worker(
+                attempt,
+                operation_id,
+                (
+                    message
+                    or (
+                        "Creator voice delivery "
+                        "provisioning failed"
+                    )
+                ),
+            )
+
+            return
+
+        except Exception:
+            self._fail_creator_voice_delivery_worker(
+                attempt,
+                operation_id,
+                (
+                    "Creator voice delivery "
+                    "provisioning failed"
+                ),
+            )
+
+            return
+
+        try:
+            self._creator_state.complete_voice_delivery(
+                attempt,
+                result.voice_id,
+                expected_operation_id=(
+                    operation_id
+                ),
+            )
+        except CompanionCreatorPersistenceError:
+            raise
+        except RuntimeError:
+            # A later session/retry superseded this worker.
+            return
+
+    def start_creator_voice_delivery(
+        self,
+    ):
+        """
+        Start hidden delivery provisioning for the accepted canonical voice.
+
+        Durable PROVISIONING state is committed before the worker starts.
+        External provider latency therefore never blocks the request thread or
+        holds the Creator mutable-state lock.
+        """
+
+        provisioner = (
+            self._creator_voice_delivery_provisioner
+        )
+
+        if provisioner is None:
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Creator voice delivery "
+                    "provisioning is not configured"
+                )
+            )
+
+        source = (
+            self._creator_voice_canonical_asset_source
+        )
+
+        if source is None:
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Accepted canonical voice "
+                    "source is not configured"
+                )
+            )
+
+        resolution = (
+            self._creator_state
+            .voice_setup_resolution()
+        )
+
+        canonical_voice = (
+            resolution.canonical_voice
+        )
+
+        if canonical_voice is None:
+            raise RuntimeError(
+                "Voice delivery requires an "
+                "accepted canonical voice"
+            )
+
+        attempt = (
+            self._creator_state
+            .begin_voice_delivery(
+                provisioner.provider_id
+            )
+        )
+
+        live = (
+            self._creator_state
+            .voice_delivery_state()
+        )
+
+        if (
+            live.status
+            is not CreatorVoiceDeliveryStatus
+            .PROVISIONING
+            or live.provider_id
+            != attempt.provider_id
+            or live.attempt_number
+            != attempt.attempt_number
+            or live.operation_id
+            is None
+        ):
+            raise RuntimeError(
+                "Voice delivery start did not "
+                "produce a current provisioning state"
+            )
+
+        worker = Thread(
+            target=(
+                self._run_creator_voice_delivery
+            ),
+            kwargs={
+                "attempt": attempt,
+                "canonical_voice": (
+                    canonical_voice
+                ),
+                "operation_id": (
+                    live.operation_id
+                ),
+                "source": source,
+                "provisioner": provisioner,
+            },
+            name=(
+                "creator-voice-delivery-"
+                f"{attempt.provider_id}-"
+                f"{attempt.attempt_number}"
+            ),
+            daemon=True,
+        )
+
+        try:
+            worker.start()
+        except Exception as exc:
+            self._fail_creator_voice_delivery_worker(
+                attempt,
+                live.operation_id,
+                (
+                    "Creator voice delivery worker "
+                    "could not be started"
+                ),
+            )
+
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Creator voice delivery worker "
+                    "could not be started"
+                )
+            ) from exc
+
+        return attempt
+
     def accept_creator_voice_candidate(
         self,
         choice_id,
@@ -3397,6 +3733,15 @@ class CompanionChooserState:
                     ) from rollback_exc
 
             raise
+
+        # Canonical acceptance is already durable at this point.
+        # Delivery is a separate transaction and must never participate in
+        # staged-canonical rollback.
+        if (
+            self._creator_voice_delivery_provisioner
+            is not None
+        ):
+            self.start_creator_voice_delivery()
 
         return resolution
 
@@ -4902,6 +5247,7 @@ class CompanionChooserRequestHandler(
         except (
             CreatorVoiceCandidateSourceUnavailable,
             CreatorVoiceCanonicalizationUnavailable,
+            CreatorVoiceDeliveryProvisioningUnavailable,
         ) as exc:
             self._send_json_error(
                 str(exc),
@@ -6807,6 +7153,8 @@ def create_companion_chooser_server(
     creator_voice_candidate_source=None,
     creator_voice_design_generator=None,
     creator_voice_canonical_asset_stager=None,
+    creator_voice_canonical_asset_source=None,
+    creator_voice_delivery_provisioner=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -6839,6 +7187,12 @@ def create_companion_chooser_server(
         ),
         creator_voice_canonical_asset_stager=(
             creator_voice_canonical_asset_stager
+        ),
+        creator_voice_canonical_asset_source=(
+            creator_voice_canonical_asset_source
+        ),
+        creator_voice_delivery_provisioner=(
+            creator_voice_delivery_provisioner
         ),
     )
 

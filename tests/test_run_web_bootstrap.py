@@ -332,6 +332,16 @@ def test_web_chooser_receives_creator_synthesis_backend(
         ),
     )
 
+    voice_delivery_provisioner = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_creator_voice_delivery_provisioner",
+        lambda: (
+            voice_delivery_provisioner
+        ),
+    )
+
     captured = {}
 
     class FakeChooserState:
@@ -436,6 +446,29 @@ def test_web_chooser_receives_creator_synthesis_backend(
             "creator_voice_design_generator"
         ]
         is voice_design_generator
+    )
+
+    canonical_stager = captured[
+        "creator_voice_canonical_asset_stager"
+    ]
+
+    assert isinstance(
+        canonical_stager,
+        run_web.StoredCreatorVoiceCanonicalAssetStager,
+    )
+
+    assert (
+        captured[
+            "creator_voice_canonical_asset_source"
+        ]
+        is canonical_stager
+    )
+
+    assert (
+        captured[
+            "creator_voice_delivery_provisioner"
+        ]
+        is voice_delivery_provisioner
     )
 
     model_info = captured[
@@ -851,6 +884,161 @@ def test_non_qwen_speech_provider_does_not_configure_voice_design(
                 lambda: "unused-draft-id"
             ),
         )
+        is None
+    )
+
+
+def test_qwen_creator_voice_delivery_uses_explicit_saved_provisioning_endpoint(
+    monkeypatch,
+):
+    from app.qwen_voice_provisioning import (
+        QwenCreatorVoiceDeliveryProvisioner,
+    )
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://runtime.test:9000/"
+            "api/synthesize"
+        ),
+        config={
+            "runtime": {
+                "model": "runtime-model",
+            },
+            "provisioning": {
+                "endpoint_url": (
+                    "http://delivery.test:9002/"
+                    "api/voices/provision"
+                ),
+                "timeout_seconds": 17,
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+            ),
+        ),
+    )
+
+    provisioner = (
+        run_web
+        ._create_creator_voice_delivery_provisioner()
+    )
+
+    assert isinstance(
+        provisioner,
+        QwenCreatorVoiceDeliveryProvisioner,
+    )
+
+    assert (
+        provisioner
+        .provisioning_config[
+            "endpoint_url"
+        ]
+        == (
+            "http://delivery.test:9002/"
+            "api/voices/provision"
+        )
+    )
+
+    assert (
+        provisioner
+        .provisioning_config[
+            "endpoint_url"
+        ]
+        != selection.endpoint_url
+    )
+
+    assert (
+        provisioner
+        .provisioning_config[
+            "timeout_seconds"
+        ]
+        == 17
+    )
+
+
+def test_qwen_runtime_only_settings_leave_voice_delivery_unconfigured(
+    monkeypatch,
+):
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="qwen",
+        endpoint_url=(
+            "http://runtime.test:9000/"
+            "api/synthesize"
+        ),
+        config={
+            "runtime": {
+                "model": "runtime-model",
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_creator_voice_delivery_provisioner()
+        is None
+    )
+
+
+def test_non_qwen_speech_provider_does_not_configure_voice_delivery(
+    monkeypatch,
+):
+    from app.speech_provider_selection import (
+        SpeechProviderSelection,
+    )
+
+    selection = SpeechProviderSelection(
+        provider_id="alltalk",
+        endpoint_url=(
+            "http://speech.test/"
+            "api/tts-generate"
+        ),
+        config={
+            "provisioning": {
+                "endpoint_url": (
+                    "http://ignored.test/"
+                    "api/voices/provision"
+                ),
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=selection,
+            ),
+        ),
+    )
+
+    assert (
+        run_web
+        ._create_creator_voice_delivery_provisioner()
         is None
     )
 

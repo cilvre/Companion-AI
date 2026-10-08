@@ -50,6 +50,9 @@ from app.qwen_speech_workload_state import (
 from app.qwen_voice_design import (
     QwenCreatorVoiceDesignGenerator,
 )
+from app.qwen_voice_provisioning import (
+    QwenCreatorVoiceDeliveryProvisioner,
+)
 from app.resource_fitment import (
     LocalHardwareSnapshot,
 )
@@ -398,6 +401,57 @@ def _create_creator_voice_design_generator(
     )
 
 
+def _create_creator_voice_delivery_provisioner():
+    """
+    Build hidden runtime-delivery provisioning from durable speech config.
+
+    Qwen is currently the only supported delivery provisioner.
+
+    The ordinary speech endpoint is deliberately ignored here. Delivery
+    provisioning requires its own explicit provider-owned endpoint under
+    config.provisioning and never gains provider lifecycle authority.
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "speech_provider",
+        None,
+    )
+
+    if (
+        selection is None
+        or selection.provider_id
+        != "qwen"
+    ):
+        return None
+
+    config = selection.config
+
+    if not isinstance(
+        config,
+        dict,
+    ):
+        return None
+
+    if not isinstance(
+        config.get(
+            "provisioning"
+        ),
+        dict,
+    ):
+        return None
+
+    return (
+        QwenCreatorVoiceDeliveryProvisioner(
+            config=config,
+        )
+    )
+
+
 def _create_creator_voice_catalog():
     """
     Build pre-runtime installed-voice discovery without importing app.config.
@@ -729,6 +783,10 @@ def _choose_companion(
         )
     )
 
+    voice_delivery_provisioner = (
+        _create_creator_voice_delivery_provisioner()
+    )
+
     server = create_companion_chooser_server(
         companions,
         model_catalog_factory=(
@@ -766,6 +824,12 @@ def _choose_companion(
         ),
         creator_voice_canonical_asset_stager=(
             canonical_voice_stager
+        ),
+        creator_voice_canonical_asset_source=(
+            canonical_voice_stager
+        ),
+        creator_voice_delivery_provisioner=(
+            voice_delivery_provisioner
         ),
         host=host,
         port=port,

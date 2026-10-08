@@ -18,6 +18,7 @@ from app.voice_catalog import (
     AvailableVoice,
 )
 from app.creator.canonical_voice_asset import (
+    CanonicalVoiceAsset,
     CanonicalVoiceAssetStore,
 )
 from app.creator.stored_voice_candidates import (
@@ -38,6 +39,10 @@ from app.creator.voice_delivery import (
     CreatorVoiceDeliveryAttempt,
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
+)
+from app.creator.voice_provisioning import (
+    CreatorVoiceDeliveryProvisioningResult,
+    CreatorVoiceDeliveryProvisioningUnavailable,
 )
 
 from app.creator.voice_audition import (
@@ -4974,6 +4979,486 @@ def test_creator_voice_delivery_stale_attempt_cannot_settle_retry(
     assert current.provider_id == "qwen"
     assert current.voice_id is None
     assert current.error_message is None
+
+
+def test_creator_voice_delivery_worker_runs_async_and_records_runtime_identity(
+    tmp_path,
+):
+    gate = Event()
+    started = Event()
+    calls = []
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    audio_path = (
+        tmp_path
+        / "canonical.wav"
+    )
+
+    audio_path.write_bytes(
+        b"RIFF"
+        b"\x04\x00\x00\x00"
+        b"WAVE"
+    )
+
+    asset = CanonicalVoiceAsset(
+        identity=canonical,
+        audio_path=audio_path,
+        reference_text=(
+            DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        ),
+        language="English",
+        media_type="audio/wav",
+    )
+
+    class FakeCanonicalSource:
+        def load(
+            self,
+            identity,
+        ):
+            assert identity == canonical
+            return asset
+
+    class FakeProvisioner:
+        provider_id = "qwen"
+
+        def provision(
+            self,
+            request,
+        ):
+            calls.append(
+                request
+            )
+
+            started.set()
+
+            if not gate.wait(
+                timeout=2
+            ):
+                raise RuntimeError(
+                    "test delivery gate timed out"
+                )
+
+            return (
+                CreatorVoiceDeliveryProvisioningResult(
+                    provider_id="qwen",
+                    voice_id="runtime-rowan-001",
+                )
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model="test-model",
+                )
+            ),
+            draft_store=store,
+            creator_voice_canonical_asset_source=(
+                FakeCanonicalSource()
+            ),
+            creator_voice_delivery_provisioner=(
+                FakeProvisioner()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        creator_state.accept_review()
+
+        creator_state.resolve_voice_setup(
+            chooser
+            .CreatorVoiceSetupResolution
+            .accepted(
+                canonical
+            )
+        )
+
+        attempt = (
+            server
+            .chooser_state
+            .start_creator_voice_delivery()
+        )
+
+        assert isinstance(
+            attempt,
+            CreatorVoiceDeliveryAttempt,
+        )
+
+        assert started.wait(
+            timeout=1
+        )
+
+        live = (
+            creator_state
+            .voice_delivery_state()
+        )
+
+        assert (
+            live.status
+            is CreatorVoiceDeliveryStatus
+            .PROVISIONING
+        )
+
+        assert live.operation_id
+
+        assert len(calls) == 1
+
+        assert (
+            calls[0].canonical_asset
+            is asset
+        )
+
+        assert (
+            calls[0].operation_id
+            == live.operation_id
+        )
+
+        gate.set()
+
+        for _ in range(200):
+            current = (
+                creator_state
+                .voice_delivery_state()
+            )
+
+            if current.ready:
+                break
+
+            Event().wait(
+                0.01
+            )
+        else:
+            raise AssertionError(
+                "voice delivery did not become ready"
+            )
+
+        assert (
+            current.provider_id
+            == "qwen"
+        )
+
+        assert (
+            current.voice_id
+            == "runtime-rowan-001"
+        )
+
+        saved = store.load(
+            creator_state.draft_id()
+        )
+
+        assert (
+            saved
+            .voice_setup_resolution
+            .canonical_voice
+            == canonical
+        )
+
+        assert (
+            saved.voice_delivery_state
+            == current
+        )
+
+    finally:
+        gate.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_creator_voice_delivery_worker_failure_preserves_canonical_voice(
+    tmp_path,
+):
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    audio_path = (
+        tmp_path
+        / "canonical.wav"
+    )
+
+    audio_path.write_bytes(
+        b"RIFF"
+        b"\x04\x00\x00\x00"
+        b"WAVE"
+    )
+
+    asset = CanonicalVoiceAsset(
+        identity=canonical,
+        audio_path=audio_path,
+        reference_text=(
+            DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        ),
+        language="English",
+        media_type="audio/wav",
+    )
+
+    class FakeCanonicalSource:
+        def load(
+            self,
+            identity,
+        ):
+            assert identity == canonical
+            return asset
+
+    class FailingProvisioner:
+        provider_id = "qwen"
+
+        def provision(
+            self,
+            request,
+        ):
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Provisioning service unavailable."
+                )
+            )
+
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model="test-model",
+                )
+            ),
+            draft_store=store,
+            creator_voice_canonical_asset_source=(
+                FakeCanonicalSource()
+            ),
+            creator_voice_delivery_provisioner=(
+                FailingProvisioner()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        creator_state.accept_review()
+
+        creator_state.resolve_voice_setup(
+            chooser
+            .CreatorVoiceSetupResolution
+            .accepted(
+                canonical
+            )
+        )
+
+        (
+            server
+            .chooser_state
+            .start_creator_voice_delivery()
+        )
+
+        for _ in range(200):
+            current = (
+                creator_state
+                .voice_delivery_state()
+            )
+
+            if (
+                current.status
+                is CreatorVoiceDeliveryStatus
+                .FAILED
+            ):
+                break
+
+            Event().wait(
+                0.01
+            )
+        else:
+            raise AssertionError(
+                "voice delivery failure "
+                "was not recorded"
+            )
+
+        assert current.retryable is True
+
+        assert (
+            current.error_message
+            == "Provisioning service unavailable."
+        )
+
+        assert (
+            creator_state
+            .voice_setup_resolution()
+            .canonical_voice
+            == canonical
+        )
+
+        saved = store.load(
+            creator_state.draft_id()
+        )
+
+        assert (
+            saved
+            .voice_setup_resolution
+            .canonical_voice
+            == canonical
+        )
+
+        assert (
+            saved.voice_delivery_state
+            == current
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
+def test_creator_voice_delivery_operation_guard_rejects_stale_worker(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    current = (
+        creator_state.voice_delivery_state()
+    )
+
+    assert current.operation_id
+
+    with pytest.raises(
+        RuntimeError,
+        match="superseded",
+    ):
+        creator_state.complete_voice_delivery(
+            attempt,
+            "stale-runtime-voice",
+            expected_operation_id=(
+                "different-operation-id"
+            ),
+        )
+
+    with pytest.raises(
+        RuntimeError,
+        match="superseded",
+    ):
+        creator_state.fail_voice_delivery(
+            attempt,
+            "Late stale failure.",
+            expected_operation_id=(
+                "different-operation-id"
+            ),
+        )
+
+    after = (
+        creator_state.voice_delivery_state()
+    )
+
+    assert after == current
+
+    assert (
+        after.status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
 
 
 def test_creator_voice_delivery_provider_change_starts_new_operation(
@@ -10915,6 +11400,376 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
             timeout=2
         )
 
+def test_browser_creator_candidate_accept_starts_async_delivery_and_reaches_ready(
+    tmp_path,
+):
+    store = chooser.CreatorDraftStore(
+        tmp_path
+        / "creator-drafts"
+    )
+
+    candidate_store = (
+        CreatorVoiceCandidateStore(
+            store
+        )
+    )
+
+    server_holder = {}
+
+    def active_draft_id():
+        return (
+            server_holder[
+                "server"
+            ]
+            .chooser_state
+            .creator_state()
+            .draft_id()
+        )
+
+    candidate_access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
+    )
+
+    canonical_stager = (
+        StoredCreatorVoiceCanonicalAssetStager(
+            candidate_store=(
+                candidate_store
+            ),
+            draft_store=store,
+            draft_id_provider=(
+                active_draft_id
+            ),
+        )
+    )
+
+    provision_started = Event()
+    provision_gate = Event()
+    provision_calls = []
+
+    class FakeDeliveryProvisioner:
+        provider_id = "qwen"
+
+        def provision(
+            self,
+            request,
+        ):
+            provision_calls.append(
+                request
+            )
+
+            provision_started.set()
+
+            if not provision_gate.wait(
+                timeout=2
+            ):
+                raise RuntimeError(
+                    "test provisioning gate "
+                    "timed out"
+                )
+
+            return (
+                CreatorVoiceDeliveryProvisioningResult(
+                    provider_id="qwen",
+                    voice_id=(
+                        "rowan-runtime-browser-001"
+                    ),
+                )
+            )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            synthesis_backend=(
+                FakeCreatorSynthesisBackend()
+            ),
+            model_info=(
+                chooser.BootstrapModelInfo(
+                    host="127.0.0.1:1234",
+                    endpoint=(
+                        "/v1/chat/completions"
+                    ),
+                    requested_model=(
+                        "test-model"
+                    ),
+                )
+            ),
+            draft_store=store,
+            creator_voice_auditioner=(
+                candidate_access
+            ),
+            creator_voice_candidate_source=(
+                candidate_access
+            ),
+            creator_voice_canonical_asset_stager=(
+                canonical_stager
+            ),
+            creator_voice_canonical_asset_source=(
+                canonical_stager
+            ),
+            creator_voice_delivery_provisioner=(
+                FakeDeliveryProvisioner()
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    server_holder[
+        "server"
+    ] = server
+
+    server.creator_draft_store = store
+    server.chooser_state.refresh_model_readiness()
+
+    thread = Thread(
+        target=server.serve_forever,
+        daemon=True,
+    )
+
+    thread.start()
+
+    try:
+        creator_state, _state = (
+            complete_browser_creator_to_review(
+                server
+            )
+        )
+
+        review = creator_state.review()
+
+        assert review is not None
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        draft_id = (
+            creator_state.draft_id()
+        )
+
+        assert draft_id is not None
+
+        output = BytesIO()
+
+        with wave.open(
+            output,
+            "wb",
+        ) as wav:
+            wav.setnchannels(
+                1
+            )
+            wav.setsampwidth(
+                2
+            )
+            wav.setframerate(
+                24000
+            )
+            wav.writeframes(
+                b"\x00\x00"
+                * 240
+            )
+
+        stored_candidate = (
+            candidate_store.save_wav(
+                draft_id,
+                provider_id="qwen",
+                kind="designed",
+                label="Designed voice",
+                content=(
+                    output.getvalue()
+                ),
+                reference_text=(
+                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+                ),
+                language="English",
+            )
+        )
+
+        provider_candidate = (
+            stored_candidate
+            .listing
+            .candidate
+        )
+
+        catalog = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        browser_id = (
+            catalog[
+                "candidates"
+            ][0][
+                "id"
+            ]
+        )
+
+        response = post_json(
+            server,
+            (
+                "/api/creator/"
+                "voice-candidates/accept"
+            ),
+            {
+                "candidate_id": (
+                    browser_id
+                ),
+            },
+        )
+
+        assert provision_started.wait(
+            timeout=1
+        )
+
+        delivery = (
+            response[
+                "creator"
+            ][
+                "voice_setup"
+            ][
+                "delivery"
+            ]
+        )
+
+        assert delivery == {
+            "status": "provisioning",
+            "attempt_number": 1,
+            "provider_id": "qwen",
+            "voice_id": None,
+            "error_message": None,
+        }
+
+        assert (
+            "operation_id"
+            not in json.dumps(
+                response
+            )
+        )
+
+        canonical = (
+            creator_state
+            .voice_setup_resolution()
+            .canonical_voice
+        )
+
+        assert canonical is not None
+
+        assert (
+            canonical.canonical_voice_id
+            == review.display_name
+        )
+
+        assert (
+            canonical.source_candidate_id
+            == provider_candidate.candidate_id
+        )
+
+        assert len(
+            provision_calls
+        ) == 1
+
+        request = provision_calls[0]
+
+        assert (
+            request
+            .canonical_asset
+            .identity
+            == canonical
+        )
+
+        assert request.operation_id
+
+        assert (
+            request
+            .canonical_asset
+            .audio_path
+            .read_bytes()
+            == output.getvalue()
+        )
+
+        assert (
+            request
+            .canonical_asset
+            .reference_text
+            == DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        )
+
+        assert (
+            request
+            .canonical_asset
+            .language
+            == "English"
+        )
+
+        provision_gate.set()
+
+        for _ in range(200):
+            current = (
+                creator_state
+                .voice_delivery_state()
+            )
+
+            if current.ready:
+                break
+
+            Event().wait(
+                0.01
+            )
+        else:
+            raise AssertionError(
+                "browser-triggered voice delivery "
+                "did not become ready"
+            )
+
+        assert (
+            current.provider_id
+            == "qwen"
+        )
+
+        assert (
+            current.voice_id
+            == "rowan-runtime-browser-001"
+        )
+
+        assert (
+            current.operation_id
+            == request.operation_id
+        )
+
+        saved = store.load(
+            draft_id
+        )
+
+        assert (
+            saved
+            .voice_setup_resolution
+            .canonical_voice
+            == canonical
+        )
+
+        assert (
+            saved.voice_delivery_state
+            == current
+        )
+
+    finally:
+        provision_gate.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(
+            timeout=2
+        )
+
+
 def test_browser_creator_candidate_accept_autosave_failure_rolls_back_canon(
     tmp_path,
     monkeypatch,
@@ -12317,6 +13172,42 @@ def test_chooser_rejects_invalid_voice_design_generator():
             [],
             creator_voice_design_generator=(
                 NotVoiceDesignGenerator()
+            ),
+        )
+
+
+def test_chooser_rejects_invalid_creator_voice_canonical_asset_source():
+    class NotCanonicalAssetSource:
+        pass
+
+    with pytest.raises(
+        TypeError,
+        match=(
+            "creator_voice_canonical_asset_source"
+        ),
+    ):
+        chooser.CompanionChooserState(
+            [],
+            creator_voice_canonical_asset_source=(
+                NotCanonicalAssetSource()
+            ),
+        )
+
+
+def test_chooser_rejects_invalid_creator_voice_delivery_provisioner():
+    class NotDeliveryProvisioner:
+        pass
+
+    with pytest.raises(
+        TypeError,
+        match=(
+            "creator_voice_delivery_provisioner"
+        ),
+    ):
+        chooser.CompanionChooserState(
+            [],
+            creator_voice_delivery_provisioner=(
+                NotDeliveryProvisioner()
             ),
         )
 
