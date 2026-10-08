@@ -71,6 +71,10 @@ from app.creator.voice_canonicalization import (
     CreatorVoiceCanonicalAssetStager,
     CreatorVoiceCanonicalizationUnavailable,
 )
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+    CreatorVoiceDeliveryStatus,
+)
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
@@ -413,6 +417,9 @@ class CompanionCreatorWebState:
         self._voice_setup_resolution = (
             CreatorVoiceSetupResolution()
         )
+        self._voice_delivery_state = (
+            CreatorVoiceDeliveryState()
+        )
 
         self._reset_resource_release_state_locked()
 
@@ -660,6 +667,9 @@ class CompanionCreatorWebState:
             voice_setup_resolution=(
                 self._voice_setup_resolution
             ),
+            voice_delivery_state=(
+                self._voice_delivery_state
+            ),
             review=self._review,
         )
 
@@ -756,6 +766,9 @@ class CompanionCreatorWebState:
                 )
                 self._voice_setup_resolution = (
                     CreatorVoiceSetupResolution()
+                )
+                self._voice_delivery_state = (
+                    CreatorVoiceDeliveryState()
                 )
 
                 self._draft_id = None
@@ -901,6 +914,9 @@ class CompanionCreatorWebState:
             self._voice_setup_resolution = (
                 CreatorVoiceSetupResolution()
             )
+            self._voice_delivery_state = (
+                CreatorVoiceDeliveryState()
+            )
 
             self._reset_resource_release_state_locked()
 
@@ -1036,6 +1052,9 @@ class CompanionCreatorWebState:
             )
             self._voice_setup_resolution = (
                 draft.voice_setup_resolution
+            )
+            self._voice_delivery_state = (
+                draft.voice_delivery_state
             )
 
             self._reset_resource_release_state_locked()
@@ -1868,6 +1887,12 @@ class CompanionCreatorWebState:
                 ._voice_setup_resolution
             )
 
+    def voice_delivery_state(
+        self,
+    ):
+        with self._lock:
+            return self._voice_delivery_state
+
     def _require_voice_setup_locked(
         self,
     ):
@@ -1948,6 +1973,17 @@ class CompanionCreatorWebState:
         with self._lock:
             self._require_voice_setup_locked()
 
+            if (
+                self._voice_delivery_state.started
+                and resolution
+                != self._voice_setup_resolution
+            ):
+                raise RuntimeError(
+                    "Voice Setup resolution cannot "
+                    "change after delivery provisioning "
+                    "has started"
+                )
+
             previous_resolution = (
                 self._voice_setup_resolution
             )
@@ -1974,6 +2010,205 @@ class CompanionCreatorWebState:
             return (
                 self
                 ._voice_setup_resolution
+            )
+
+    def _save_voice_delivery_transition_locked(
+        self,
+        next_state,
+        *,
+        failure_message,
+    ):
+        if not isinstance(
+            next_state,
+            CreatorVoiceDeliveryState,
+        ):
+            raise TypeError(
+                "next_state must be a "
+                "CreatorVoiceDeliveryState"
+            )
+
+        previous_state = (
+            self._voice_delivery_state
+        )
+
+        self._voice_delivery_state = (
+            next_state
+        )
+
+        saved = self._autosave_locked()
+
+        if (
+            self._draft_store is not None
+            and saved is None
+        ):
+            self._voice_delivery_state = (
+                previous_state
+            )
+
+            raise CompanionCreatorPersistenceError(
+                failure_message
+            )
+
+        return self._voice_delivery_state
+
+    def begin_voice_delivery(
+        self,
+        provider_id,
+    ):
+        """
+        Start or retry one provider-neutral delivery attempt.
+
+        This only records durable Creator state. It does not call, start,
+        stop, load, unload, or otherwise manage any external provider.
+        """
+
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            if not (
+                self._voice_setup_resolution
+                .has_voice
+            ):
+                raise RuntimeError(
+                    "Voice delivery requires an "
+                    "accepted canonical voice"
+                )
+
+            current = (
+                self._voice_delivery_state
+            )
+
+            if (
+                current.status
+                is CreatorVoiceDeliveryStatus
+                .PROVISIONING
+            ):
+                raise RuntimeError(
+                    "Voice delivery provisioning "
+                    "is already in progress"
+                )
+
+            if current.ready:
+                raise RuntimeError(
+                    "Voice delivery is already ready"
+                )
+
+            next_state = (
+                CreatorVoiceDeliveryState
+                .provisioning(
+                    provider_id,
+                    attempt_number=(
+                        current.attempt_number
+                        + 1
+                    ),
+                )
+            )
+
+            return (
+                self
+                ._save_voice_delivery_transition_locked(
+                    next_state,
+                    failure_message=(
+                        "Could not durably start "
+                        "voice delivery provisioning"
+                    ),
+                )
+            )
+
+    def fail_voice_delivery(
+        self,
+        error_message,
+    ):
+        """
+        Record a recoverable failure for the active delivery attempt.
+        """
+
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            current = (
+                self._voice_delivery_state
+            )
+
+            if (
+                current.status
+                is not CreatorVoiceDeliveryStatus
+                .PROVISIONING
+            ):
+                raise RuntimeError(
+                    "Voice delivery provisioning "
+                    "is not in progress"
+                )
+
+            next_state = (
+                CreatorVoiceDeliveryState
+                .failed(
+                    current.provider_id,
+                    attempt_number=(
+                        current.attempt_number
+                    ),
+                    error_message=(
+                        error_message
+                    ),
+                )
+            )
+
+            return (
+                self
+                ._save_voice_delivery_transition_locked(
+                    next_state,
+                    failure_message=(
+                        "Could not durably save "
+                        "voice delivery failure"
+                    ),
+                )
+            )
+
+    def complete_voice_delivery(
+        self,
+        voice_id,
+    ):
+        """
+        Record provider-owned runtime identity for the active delivery attempt.
+        """
+
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            current = (
+                self._voice_delivery_state
+            )
+
+            if (
+                current.status
+                is not CreatorVoiceDeliveryStatus
+                .PROVISIONING
+            ):
+                raise RuntimeError(
+                    "Voice delivery provisioning "
+                    "is not in progress"
+                )
+
+            next_state = (
+                CreatorVoiceDeliveryState
+                .provisioned(
+                    current.provider_id,
+                    voice_id,
+                    attempt_number=(
+                        current.attempt_number
+                    ),
+                )
+            )
+
+            return (
+                self
+                ._save_voice_delivery_transition_locked(
+                    next_state,
+                    failure_message=(
+                        "Could not durably save "
+                        "voice delivery result"
+                    ),
+                )
             )
 
     def _serialize_voice_setup_locked(
@@ -2007,6 +2242,11 @@ class CompanionCreatorWebState:
                     else None
                 ),
             },
+            "delivery": (
+                self
+                ._voice_delivery_state
+                .to_mapping()
+            ),
         }
 
 

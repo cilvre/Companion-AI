@@ -53,6 +53,10 @@ from app.creator.voice_selection import (
     ExistingVoiceSelection,
     VoiceCloneSample,
 )
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+    CreatorVoiceDeliveryStatus,
+)
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
@@ -935,6 +939,10 @@ def schema_two_payload(
         "voice_setup"
     )
 
+    payload.pop(
+        "voice_delivery"
+    )
+
     payload[
         "review"
     ][
@@ -944,7 +952,208 @@ def schema_two_payload(
     return payload
 
 
-def test_creator_draft_schema_three_round_trips_voice_setup_state():
+def schema_three_payload(
+    draft,
+):
+    payload = json.loads(
+        json.dumps(
+            draft.to_mapping()
+        )
+    )
+
+    payload[
+        "schema_version"
+    ] = 3
+
+    payload.pop(
+        "voice_delivery"
+    )
+
+    return payload
+
+
+def test_creator_draft_schema_three_migrates_delivery_to_not_started():
+    voice = CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+    )
+
+    restored = CreatorDraft.from_mapping(
+        schema_three_payload(
+            draft
+        )
+    )
+
+    assert (
+        restored.schema_version
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    assert (
+        restored.voice_setup_resolution
+        == draft.voice_setup_resolution
+    )
+
+    assert (
+        restored.voice_delivery_state
+        == CreatorVoiceDeliveryState()
+    )
+
+
+def test_creator_draft_round_trips_ready_delivery_state():
+    voice = CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    delivery = (
+        CreatorVoiceDeliveryState
+        .provisioned(
+            "qwen",
+            "rowan-runtime-001",
+            attempt_number=2,
+        )
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+        voice_delivery_state=delivery,
+    )
+
+    restored = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                draft.to_mapping()
+            )
+        )
+    )
+
+    assert (
+        restored.voice_delivery_state
+        == delivery
+    )
+
+
+def test_creator_draft_restores_inflight_delivery_as_interrupted():
+    voice = CanonicalVoiceIdentity(
+        canonical_voice_id=(
+            "canonical-rowan-voice"
+        ),
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    draft = replace(
+        review_ready_draft_with_voice(
+            None
+        ),
+        voice_setup_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                voice
+            )
+        ),
+    )
+
+    payload = draft.to_mapping()
+
+    payload[
+        "voice_delivery"
+    ] = {
+        "status": "provisioning",
+        "attempt_number": 3,
+        "provider_id": "qwen",
+        "voice_id": None,
+        "error_message": None,
+    }
+
+    restored = CreatorDraft.from_mapping(
+        payload
+    )
+
+    state = (
+        restored
+        .voice_delivery_state
+    )
+
+    assert (
+        state.status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
+
+    assert state.attempt_number == 3
+    assert state.provider_id == "qwen"
+    assert state.retryable is True
+
+
+@pytest.mark.parametrize(
+    "resolution",
+    (
+        CreatorVoiceSetupResolution(),
+        CreatorVoiceSetupResolution
+        .deferred(),
+        CreatorVoiceSetupResolution
+        .no_voice(),
+    ),
+)
+def test_creator_draft_rejects_delivery_without_canonical_voice(
+    resolution,
+):
+    with pytest.raises(
+        ValueError,
+        match="accepted canonical voice",
+    ):
+        replace(
+            review_ready_draft_with_voice(
+                None
+            ),
+            voice_setup_resolution=resolution,
+            voice_delivery_state=(
+                CreatorVoiceDeliveryState
+                .provisioning(
+                    "qwen"
+                )
+            ),
+        )
+
+
+def test_creator_draft_schema_four_round_trips_voice_setup_state():
     workspace = CreatorVoiceSetupWorkspace(
         active_flow="clone",
         clone=CreatorVoiceCloneWorkspace(
@@ -1069,7 +1278,7 @@ def test_creator_draft_schema_three_round_trips_voice_setup_state():
         .no_voice(),
     ),
 )
-def test_creator_draft_schema_three_round_trips_non_voice_resolution(
+def test_creator_draft_schema_four_round_trips_non_voice_resolution(
     resolution,
 ):
     draft = replace(
@@ -1203,6 +1412,10 @@ def test_creator_draft_migrates_schema_one_review_without_voice():
 
     payload.pop(
         "voice_setup"
+    )
+
+    payload.pop(
+        "voice_delivery"
     )
 
     restored = CreatorDraft.from_mapping(

@@ -52,6 +52,10 @@ from app.creator.voice_selection import (
     VoiceCloneSample,
     VoiceSelection,
 )
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+    mark_voice_delivery_interrupted,
+)
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
@@ -63,7 +67,7 @@ from app.creator.voice_workspace import (
 )
 
 
-CREATOR_DRAFT_SCHEMA_VERSION = 3
+CREATOR_DRAFT_SCHEMA_VERSION = 4
 
 _STAGE_IDS = tuple(
     stage.id
@@ -1671,6 +1675,10 @@ class CreatorDraft:
         CreatorVoiceSetupResolution
     ) = CreatorVoiceSetupResolution()
 
+    voice_delivery_state: (
+        CreatorVoiceDeliveryState
+    ) = CreatorVoiceDeliveryState()
+
     schema_version: int = (
         CREATOR_DRAFT_SCHEMA_VERSION
     )
@@ -1879,6 +1887,33 @@ class CreatorDraft:
                 "CreatorVoiceSetupResolution"
             )
 
+        if not isinstance(
+            self.voice_delivery_state,
+            CreatorVoiceDeliveryState,
+        ):
+            raise TypeError(
+                "voice_delivery_state must be a "
+                "CreatorVoiceDeliveryState"
+            )
+
+        restart_safe_voice_delivery = (
+            mark_voice_delivery_interrupted(
+                self.voice_delivery_state
+            )
+        )
+
+        if (
+            restart_safe_voice_delivery.started
+            and not (
+                self.voice_setup_resolution
+                .has_voice
+            )
+        ):
+            raise ValueError(
+                "voice delivery requires an "
+                "accepted canonical voice"
+            )
+
         session_answers = (
             self.session
             .answer_mapping()
@@ -2017,6 +2052,12 @@ class CreatorDraft:
             synthesis_state,
         )
 
+        object.__setattr__(
+            self,
+            "voice_delivery_state",
+            restart_safe_voice_delivery,
+        )
+
     @classmethod
     def capture(
         cls,
@@ -2031,6 +2072,7 @@ class CreatorDraft:
         review=None,
         voice_setup_workspace=None,
         voice_setup_resolution=None,
+        voice_delivery_state=None,
     ):
         """
         Capture restart-safe state from the current in-memory creator.
@@ -2074,6 +2116,11 @@ class CreatorDraft:
         if voice_setup_resolution is None:
             voice_setup_resolution = (
                 CreatorVoiceSetupResolution()
+            )
+
+        if voice_delivery_state is None:
+            voice_delivery_state = (
+                CreatorVoiceDeliveryState()
             )
 
         session_state = (
@@ -2132,6 +2179,9 @@ class CreatorDraft:
             ),
             voice_setup_resolution=(
                 voice_setup_resolution
+            ),
+            voice_delivery_state=(
+                voice_delivery_state
             ),
         )
 
@@ -2205,6 +2255,11 @@ class CreatorDraft:
                     )
                 ),
             },
+            "voice_delivery": (
+                self
+                .voice_delivery_state
+                .to_mapping()
+            ),
         }
 
     @classmethod
@@ -2243,6 +2298,7 @@ class CreatorDraft:
             not in {
                 1,
                 2,
+                3,
                 CREATOR_DRAFT_SCHEMA_VERSION,
             }
         ):
@@ -2264,12 +2320,14 @@ class CreatorDraft:
             "review",
         }
 
-        if (
-            schema_version
-            == CREATOR_DRAFT_SCHEMA_VERSION
-        ):
+        if schema_version >= 3:
             expected_fields.add(
                 "voice_setup"
+            )
+
+        if schema_version >= 4:
+            expected_fields.add(
+                "voice_delivery"
             )
 
         _require_exact_keys(
@@ -2401,10 +2459,7 @@ class CreatorDraft:
             CreatorVoiceSetupResolution()
         )
 
-        if (
-            schema_version
-            == CREATOR_DRAFT_SCHEMA_VERSION
-        ):
+        if schema_version >= 3:
             voice_setup_value = value[
                 "voice_setup"
             ]
@@ -2444,6 +2499,20 @@ class CreatorDraft:
             voice_setup_resolution = (
                 CreatorVoiceSetupResolution
                 .deferred()
+            )
+
+        voice_delivery_state = (
+            CreatorVoiceDeliveryState()
+        )
+
+        if schema_version >= 4:
+            voice_delivery_state = (
+                CreatorVoiceDeliveryState
+                .from_mapping(
+                    value[
+                        "voice_delivery"
+                    ]
+                )
             )
 
         return cls(
@@ -2504,6 +2573,9 @@ class CreatorDraft:
             ),
             voice_setup_resolution=(
                 voice_setup_resolution
+            ),
+            voice_delivery_state=(
+                voice_delivery_state
             ),
             schema_version=(
                 CREATOR_DRAFT_SCHEMA_VERSION

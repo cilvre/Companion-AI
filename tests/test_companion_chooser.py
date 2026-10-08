@@ -31,7 +31,12 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateListing,
 )
 from app.creator.voice_identity import (
+    CanonicalVoiceIdentity,
     CreatorVoiceCandidate,
+)
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+    CreatorVoiceDeliveryStatus,
 )
 
 from app.creator.voice_audition import (
@@ -4441,6 +4446,578 @@ def test_creator_voice_setup_state_autosaves_and_restores(
         }
     )
 
+
+
+def test_creator_voice_delivery_state_starts_not_started(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    state = (
+        creator_state
+        .voice_delivery_state()
+    )
+
+    assert (
+        state
+        == CreatorVoiceDeliveryState()
+    )
+
+    serialized = (
+        creator_state.serialized_state()
+    )
+
+    assert (
+        serialized[
+            "voice_setup"
+        ][
+            "delivery"
+        ]
+        == {
+            "status": "not_started",
+            "attempt_number": 0,
+            "provider_id": None,
+            "voice_id": None,
+            "error_message": None,
+        }
+    )
+
+
+def test_creator_voice_delivery_start_is_live_but_durable_checkpoint_is_interrupted(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    live = (
+        creator_state
+        .begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    assert (
+        live.status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
+
+    assert live.attempt_number == 1
+    assert live.provider_id == "qwen"
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved
+        .voice_setup_resolution
+        .canonical_voice
+        == canonical
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .attempt_number
+        == 1
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .provider_id
+        == "qwen"
+    )
+
+
+def test_creator_voice_delivery_resume_and_retry_preserve_canonical_voice(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    creator_state.begin_voice_delivery(
+        "qwen"
+    )
+
+    draft_id = (
+        creator_state.draft_id()
+    )
+
+    resumed = chooser.CompanionCreatorWebState(
+        FakeCreatorSynthesisBackend(),
+        draft_store=(
+            chooser_server
+            .creator_draft_store
+        ),
+    )
+
+    session = resumed.resume(
+        draft_id
+    )
+
+    assert (
+        session.current_stage.id
+        == "voice_setup"
+    )
+
+    assert (
+        resumed
+        .voice_setup_resolution()
+        .canonical_voice
+        == canonical
+    )
+
+    interrupted = (
+        resumed.voice_delivery_state()
+    )
+
+    assert (
+        interrupted.status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
+
+    assert interrupted.retryable is True
+    assert interrupted.attempt_number == 1
+
+    retried = (
+        resumed.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    assert (
+        retried.status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
+
+    assert retried.attempt_number == 2
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            draft_id
+        )
+    )
+
+    assert (
+        saved
+        .voice_setup_resolution
+        .canonical_voice
+        == canonical
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .attempt_number
+        == 2
+    )
+
+
+def test_creator_voice_delivery_failure_is_retryable_and_durable(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    creator_state.begin_voice_delivery(
+        "qwen"
+    )
+
+    failed = (
+        creator_state
+        .fail_voice_delivery(
+            "Provider unavailable."
+        )
+    )
+
+    assert (
+        failed.status
+        is CreatorVoiceDeliveryStatus
+        .FAILED
+    )
+
+    assert failed.retryable is True
+    assert (
+        failed.error_message
+        == "Provider unavailable."
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved.voice_delivery_state
+        == failed
+    )
+
+    assert (
+        saved
+        .voice_setup_resolution
+        .canonical_voice
+        == canonical
+    )
+
+
+def test_creator_voice_delivery_completion_is_durable(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    creator_state.begin_voice_delivery(
+        "qwen"
+    )
+
+    ready = (
+        creator_state
+        .complete_voice_delivery(
+            "rowan-runtime-001"
+        )
+    )
+
+    assert ready.ready is True
+    assert ready.provider_id == "qwen"
+    assert (
+        ready.voice_id
+        == "rowan-runtime-001"
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved.voice_delivery_state
+        == ready
+    )
+
+    serialized = (
+        creator_state.serialized_state()
+    )
+
+    assert (
+        serialized[
+            "voice_setup"
+        ][
+            "delivery"
+        ]
+        == {
+            "status": "ready",
+            "attempt_number": 1,
+            "provider_id": "qwen",
+            "voice_id": (
+                "rowan-runtime-001"
+            ),
+            "error_message": None,
+        }
+    )
+
+
+def test_creator_voice_delivery_start_requires_canonical_voice(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .deferred()
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="accepted canonical voice",
+    ):
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+
+
+def test_creator_voice_delivery_start_rolls_back_on_autosave_failure(
+    chooser_server,
+    monkeypatch,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    before = (
+        creator_state
+        .voice_delivery_state()
+    )
+
+    def fail_save(
+        _draft,
+    ):
+        raise OSError(
+            "simulated delivery autosave failure"
+        )
+
+    monkeypatch.setattr(
+        chooser_server
+        .creator_draft_store,
+        "save_existing",
+        fail_save,
+    )
+
+    with pytest.raises(
+        chooser.CompanionCreatorPersistenceError,
+        match=(
+            "durably start voice delivery"
+        ),
+    ):
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+
+    assert (
+        creator_state
+        .voice_delivery_state()
+        == before
+    )
+
+
+def test_creator_voice_resolution_cannot_change_after_delivery_starts(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    original = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    replacement = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-99-option-1"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            original
+        )
+    )
+
+    creator_state.begin_voice_delivery(
+        "qwen"
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            "cannot change after delivery "
+            "provisioning has started"
+        ),
+    ):
+        creator_state.resolve_voice_setup(
+            chooser.CreatorVoiceSetupResolution
+            .accepted(
+                replacement
+            )
+        )
+
+    assert (
+        creator_state
+        .voice_setup_resolution()
+        .canonical_voice
+        == original
+    )
+
+    assert (
+        creator_state
+        .voice_delivery_state()
+        .status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved
+        .voice_setup_resolution
+        .canonical_voice
+        == original
+    )
+
+    assert (
+        saved
+        .voice_delivery_state
+        .status
+        is CreatorVoiceDeliveryStatus
+        .INTERRUPTED
+    )
 
 
 def test_creator_installed_voice_catalog_route_is_not_exposed(
