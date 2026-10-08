@@ -3,6 +3,9 @@ from typing import (
     runtime_checkable,
 )
 
+from app.creator.canonical_voice_asset import (
+    CanonicalVoiceAsset,
+)
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
@@ -13,6 +16,14 @@ class CreatorVoiceCanonicalizationUnavailable(
 ):
     """
     Accepted creator voice source material could not be durably staged.
+    """
+
+
+class CreatorVoiceCanonicalAssetSourceUnavailable(
+    RuntimeError
+):
+    """
+    Accepted canonical voice source material could not be safely recovered.
     """
 
 
@@ -38,6 +49,25 @@ class CreatorVoiceCanonicalAssetStager(
         self,
         identity: CanonicalVoiceIdentity,
     ) -> bool:
+        ...
+
+
+@runtime_checkable
+class CreatorVoiceCanonicalAssetSource(
+    Protocol
+):
+    """
+    Recover one already-accepted canonical voice asset from durable staging.
+
+    This boundary is read-only and provider-neutral. It exposes the exact
+    application-owned source material needed for downstream delivery
+    provisioning without exposing storage layout or temporary candidates.
+    """
+
+    def load(
+        self,
+        identity: CanonicalVoiceIdentity,
+    ) -> CanonicalVoiceAsset:
         ...
 
 

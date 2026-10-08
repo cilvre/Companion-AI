@@ -18,6 +18,7 @@ from app.creator.voice_candidates import (
     CreatorVoiceCandidateSourceUnavailable,
 )
 from app.creator.voice_canonicalization import (
+    CreatorVoiceCanonicalAssetSourceUnavailable,
     CreatorVoiceCanonicalizationUnavailable,
 )
 from app.creator.voice_identity import (
@@ -481,6 +482,64 @@ class StoredCreatorVoiceCanonicalAssetStager:
                     "could not be staged as canon"
                 )
             ) from exc
+
+    def load(
+        self,
+        identity,
+    ):
+        """
+        Recover this draft's accepted canonical source without mutation.
+
+        The expected canonical identity is supplied by durable Creator state.
+        Matching it here prevents downstream provisioning from consuming a
+        stale or unrelated staging asset.
+        """
+
+        if not isinstance(
+            identity,
+            CanonicalVoiceIdentity,
+        ):
+            raise TypeError(
+                "identity must be a "
+                "CanonicalVoiceIdentity"
+            )
+
+        try:
+            draft_id = (
+                self._active_draft_id()
+            )
+
+            staged = (
+                self._store_for(
+                    draft_id
+                )
+                .load()
+            )
+
+        except (
+            CreatorVoiceCanonicalizationUnavailable,
+            FileNotFoundError,
+            OSError,
+            TypeError,
+            ValueError,
+            CanonicalVoiceAssetStorageError,
+        ) as exc:
+            raise (
+                CreatorVoiceCanonicalAssetSourceUnavailable(
+                    "Accepted canonical voice "
+                    "source could not be recovered"
+                )
+            ) from exc
+
+        if staged.identity != identity:
+            raise (
+                CreatorVoiceCanonicalAssetSourceUnavailable(
+                    "Staged canonical voice identity "
+                    "does not match the accepted voice"
+                )
+            )
+
+        return staged
 
     def discard(
         self,
