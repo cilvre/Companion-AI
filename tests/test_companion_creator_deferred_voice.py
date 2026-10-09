@@ -155,3 +155,70 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         "Not now — add a voice later"
         in javascript
     )
+
+def test_creator_voice_delivery_ui_surfaces_progress_retry_and_polling():
+    from pathlib import Path
+
+    project_root = (
+        Path(__file__)
+        .resolve()
+        .parents[1]
+    )
+
+    javascript = (
+        project_root
+        / "web"
+        / "creator.js"
+    ).read_text(
+        encoding="utf-8"
+    )
+
+    assert (
+        "/api/creator/voice-delivery/retry"
+        in javascript
+    )
+
+    assert (
+        "Finding their voice..."
+        in javascript
+    )
+
+    assert (
+        "Retry voice setup"
+        in javascript
+    )
+
+    assert (
+        'delivery.status === "provisioning"'
+        in javascript
+    )
+
+    assert (
+        "deliveryProvisioning"
+        in javascript
+    )
+
+    assert (
+        'document.body.dataset.creatorStage\n        !== "voice_setup"'
+        in javascript
+    )
+
+    assert (
+        "preserveQuestionForm,"
+        in javascript
+    )
+
+    assert (
+        'delivery.status === "failed"'
+        in javascript
+    )
+
+    assert (
+        'delivery.status === "interrupted"'
+        in javascript
+    )
+
+    assert (
+        'delivery.status === "ready"'
+        in javascript
+    )

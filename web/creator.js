@@ -1641,7 +1641,7 @@ function scheduleSynthesisPoll(
     synthesisPollTimer = null;
   }
 
-  const generating = Object.values(
+  const synthesisGenerating = Object.values(
     creator.synthesis
   ).some(
     (generation) => (
@@ -1650,7 +1650,21 @@ function scheduleSynthesisPoll(
     )
   );
 
-  if (!generating) {
+  const voiceDelivery = (
+    creator.voice_setup
+    && creator.voice_setup.delivery
+  );
+
+  const deliveryProvisioning = Boolean(
+    voiceDelivery
+    && voiceDelivery.status
+    === "provisioning"
+  );
+
+  if (
+    !synthesisGenerating
+    && !deliveryProvisioning
+  ) {
     return;
   }
 
@@ -1658,9 +1672,14 @@ function scheduleSynthesisPoll(
     () => {
       synthesisPollTimer = null;
 
+      const preserveQuestionForm = (
+        document.body.dataset.creatorStage
+        !== "voice_setup"
+      );
+
       loadCreatorState({
         preserveError: true,
-        preserveQuestionForm: true,
+        preserveQuestionForm,
       });
     },
     700
@@ -3068,6 +3087,186 @@ function renderFinalReview(
 }
 
 
+async function retryCreatorVoiceDelivery(
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  status.textContent = (
+    "Retrying voice delivery…"
+  );
+
+  try {
+    const creator = await creatorPost(
+      "/api/creator/voice-delivery/retry",
+      {}
+    );
+
+    updateStopForNow(
+      creator
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not retry voice delivery."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not retry voice delivery."
+    );
+
+    button.disabled = false;
+  }
+}
+
+
+function buildVoiceDeliveryStatus(
+  voiceSetup
+) {
+  const resolution = (
+    voiceSetup.resolution
+    || {}
+  );
+
+  if (
+    !resolution.resolved
+    || !resolution.has_voice
+  ) {
+    return null;
+  }
+
+  const delivery = (
+    voiceSetup.delivery
+    || {
+      status: "not_started",
+      attempt_number: 0,
+      provider_id: null,
+      voice_id: null,
+      error_message: null,
+    }
+  );
+
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-review-section"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  if (
+    delivery.status === "provisioning"
+  ) {
+    heading.textContent = (
+      "Finding their voice..."
+    );
+
+    status.textContent = (
+      "Preparing the accepted voice for conversation. "
+      + "You can leave this page and resume later."
+    );
+  } else if (
+    delivery.status === "ready"
+  ) {
+    heading.textContent = (
+      "Voice ready"
+    );
+
+    status.textContent = (
+      "Their accepted voice is ready for conversation."
+    );
+  } else if (
+    delivery.status === "failed"
+    || delivery.status === "interrupted"
+  ) {
+    heading.textContent = (
+      delivery.status === "interrupted"
+        ? "Voice setup was interrupted"
+        : "Voice setup needs another try"
+    );
+
+    status.textContent = (
+      delivery.error_message
+      || (
+        delivery.status === "interrupted"
+          ? (
+              "Voice delivery was interrupted "
+              + "before it finished."
+            )
+          : (
+              "Voice delivery could not be prepared."
+            )
+      )
+    );
+
+    const retryButton = document.createElement(
+      "button"
+    );
+
+    retryButton.type = "button";
+    retryButton.className = "primary-button";
+
+    retryButton.textContent = (
+      "Retry voice setup"
+    );
+
+    retryButton.addEventListener(
+      "click",
+      () => {
+        retryCreatorVoiceDelivery(
+          retryButton,
+          status
+        );
+      }
+    );
+
+    section.append(
+      heading,
+      status,
+      retryButton
+    );
+
+    return section;
+  } else {
+    heading.textContent = (
+      "Voice accepted"
+    );
+
+    status.textContent = (
+      "Their canonical voice is accepted. "
+      + "Runtime voice delivery has not started."
+    );
+  }
+
+  section.append(
+    heading,
+    status
+  );
+
+  return section;
+}
+
+
 function renderVoiceSetup(
   creator
 ) {
@@ -3179,6 +3378,18 @@ function renderVoiceSetup(
         buildVoiceSetupHub()
       );
     }
+  }
+
+  const deliverySection = (
+    buildVoiceDeliveryStatus(
+      voiceSetup
+    )
+  );
+
+  if (deliverySection) {
+    questionsRoot.appendChild(
+      deliverySection
+    );
   }
 
   const createSection = document.createElement(
@@ -3386,8 +3597,19 @@ function renderCreatorState(
     creator.stage.id === "voice_setup"
     && creator.review.status === "ready"
   ) {
+    const delivery = (
+      creator.voice_setup
+      && creator.voice_setup.delivery
+    );
+
     progressText.textContent = (
-      "Create or clone a voice, choose Not now, or choose No voice."
+      delivery
+      && delivery.status === "provisioning"
+        ? "Finding their voice..."
+        : (
+            "Create or clone a voice, choose Not now, "
+            + "or choose No voice."
+          )
     );
   } else if (
     creator.stage.id === "persona_synthesis"

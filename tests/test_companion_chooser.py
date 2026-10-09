@@ -4981,6 +4981,104 @@ def test_creator_voice_delivery_stale_attempt_cannot_settle_retry(
     assert current.error_message is None
 
 
+def test_creator_voice_delivery_retry_route_starts_hidden_delivery(
+    chooser_server,
+    monkeypatch,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    calls = []
+
+    def start_delivery():
+        calls.append(
+            True
+        )
+
+        return (
+            creator_state
+            .begin_voice_delivery(
+                "qwen"
+            )
+        )
+
+    monkeypatch.setattr(
+        chooser_server
+        .chooser_state,
+        "start_creator_voice_delivery",
+        start_delivery,
+    )
+
+    response = post_json(
+        chooser_server,
+        "/api/creator/voice-delivery/retry",
+        {},
+    )
+
+    assert calls == [
+        True,
+    ]
+
+    delivery = (
+        response[
+            "creator"
+        ][
+            "voice_setup"
+        ][
+            "delivery"
+        ]
+    )
+
+    assert delivery == {
+        "status": "provisioning",
+        "attempt_number": 1,
+        "provider_id": "qwen",
+        "voice_id": None,
+        "error_message": None,
+    }
+
+    assert (
+        "operation_id"
+        not in json.dumps(
+            response
+        )
+    )
+
+    live = (
+        creator_state
+        .voice_delivery_state()
+    )
+
+    assert (
+        live.status
+        is CreatorVoiceDeliveryStatus
+        .PROVISIONING
+    )
+
+    assert live.operation_id
+
+
 def test_creator_voice_delivery_worker_runs_async_and_records_runtime_identity(
     tmp_path,
 ):
@@ -8084,7 +8182,22 @@ def test_creator_frontend_preserves_active_form_during_synthesis_poll(
         )
 
     assert (
-        "preserveQuestionForm: true"
+        "const preserveQuestionForm = ("
+        in javascript
+    )
+
+    assert (
+        'document.body.dataset.creatorStage'
+        in javascript
+    )
+
+    assert (
+        '!== "voice_setup"'
+        in javascript
+    )
+
+    assert (
+        "preserveQuestionForm,"
         in javascript
     )
 

@@ -5292,6 +5292,86 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _handle_creator_voice_delivery_retry(
+        self,
+    ):
+        """
+        Retry hidden delivery provisioning for an accepted canonical voice.
+
+        The chooser owns retry/idempotency semantics. This HTTP boundary does
+        not accept provider, operation, canonical, or runtime voice identity
+        from the browser.
+        """
+
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if (
+            not isinstance(
+                payload,
+                dict,
+            )
+            or payload
+        ):
+            self._send_json_error(
+                "Voice delivery retry request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .start_creator_voice_delivery()
+            )
+        except (
+            CreatorVoiceDeliveryProvisioningUnavailable
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except CompanionCreatorPersistenceError as exc:
+            self._send_json_error(
+                str(exc),
+                status=500,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
+        )
+
+
     def _handle_creator_voice_no_voice(
         self,
     ):
@@ -7030,6 +7110,16 @@ class CompanionChooserRequestHandler(
             (
                 self
                 ._handle_creator_voice_candidate_accept()
+            )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice-delivery/retry"
+        ):
+            (
+                self
+                ._handle_creator_voice_delivery_retry()
             )
             return
 
