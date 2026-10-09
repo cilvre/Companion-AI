@@ -29,6 +29,9 @@ from app.memory_user import save_user_memory
 from app.prompt_template import (
     missing_prompt_markers,
 )
+from app.runtime_conversation import (
+    RuntimeConversationStore,
+)
 
 
 class CompanionCreationConflict(RuntimeError):
@@ -560,6 +563,7 @@ def create_companion(
     definitions_dir: Path | None = None,
     data_home: Path | None = None,
     canonical_voice_asset_publisher=None,
+    ready_greeting=None,
 ):
     """
     Create one new companion from validated bootstrap input.
@@ -600,6 +604,21 @@ def create_companion(
             "Canonical voice creation requires "
             "a canonical voice asset publisher"
         )
+
+    if ready_greeting is not None:
+        if not isinstance(
+            ready_greeting,
+            str,
+        ):
+            raise TypeError(
+                "ready_greeting must be a "
+                "string or None"
+            )
+
+        if not ready_greeting.strip():
+            raise ValueError(
+                "ready_greeting cannot be blank"
+            )
 
     _validate_creation_seed(seed)
 
@@ -701,6 +720,18 @@ def create_companion(
                 memory.key,
                 memory.value,
                 status="APPROVED",
+            )
+
+        if ready_greeting is not None:
+            runtime_store = (
+                RuntimeConversationStore(
+                    identity.data_dir
+                    / "runtime.db"
+                )
+            )
+
+            runtime_store.save_bootstrap_greeting(
+                ready_greeting
             )
 
         return load_companion(

@@ -1055,6 +1055,165 @@ class RuntimeConversationStore:
 
         return record
 
+    def save_bootstrap_greeting(
+        self,
+        greeting,
+        *,
+        source="creator",
+        kind="ready_greeting",
+        completed_at=None,
+    ):
+        """
+        Persist one companion-only bootstrap greeting atomically.
+
+        This is visible transcript state, not a normal conversation turn.
+        No synthetic user message is created. A non-conversation kind keeps
+        the greeting out of inference history and temporal continuity.
+        """
+
+        greeting = _validate_message_text(
+            greeting,
+            label="greeting",
+        )
+
+        source = _clean_nonempty_text(
+            source,
+            label="source",
+        )
+
+        kind = _clean_nonempty_text(
+            kind,
+            label="kind",
+        )
+
+        if kind == "conversation":
+            raise ValueError(
+                "bootstrap greeting kind cannot be "
+                "'conversation'"
+            )
+
+        if completed_at is None:
+            completed_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            completed_at = _clean_datetime(
+                completed_at,
+                label="completed_at",
+            )
+
+        created_at = completed_at
+        timestamp = _datetime_to_text(
+            completed_at
+        )
+
+        exchange_id = _new_id()
+        message_id = _new_id()
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            active = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                ORDER BY sequence ASC
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if active is not None:
+                raise RuntimeConversationError(
+                    "Cannot save a bootstrap greeting "
+                    "while an exchange is in progress."
+                )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_exchanges
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    "complete",
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_messages
+                (
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    message_id,
+                    exchange_id,
+                    "companion",
+                    greeting,
+                    0,
+                    timestamp,
+                ),
+            )
+
+            self._prune_terminal_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_id,
+            source=source,
+            kind=kind,
+            state="complete",
+            created_at=created_at,
+            completed_at=completed_at,
+            updated_at=completed_at,
+            messages=(
+                ConversationMessageRecord(
+                    message_id=message_id,
+                    exchange_id=exchange_id,
+                    role="companion",
+                    text=greeting,
+                    ordinal=0,
+                    created_at=created_at,
+                ),
+            ),
+        )
+
     def save_completed_exchange(
         self,
         user_text,

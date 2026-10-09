@@ -79,6 +79,66 @@ def test_completed_exchange_round_trips_with_stable_ids(
     ]
 
 
+def test_bootstrap_greeting_is_companion_only_and_exact(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    greeting = (
+        "Hey — I’m Rowan.\n"
+        "I’m glad you’re here."
+    )
+
+    saved = store.save_bootstrap_greeting(
+        greeting
+    )
+
+    assert saved.source == "creator"
+    assert saved.kind == "ready_greeting"
+    assert saved.state == "complete"
+
+    assert len(saved.messages) == 1
+
+    message = saved.messages[0]
+
+    assert message.role == "companion"
+    assert message.ordinal == 0
+    assert message.text == greeting
+
+    loaded = store.load_exchanges()
+
+    assert len(loaded) == 1
+
+    assert (
+        loaded[0].messages[0].text
+        == greeting
+    )
+
+    assert (
+        store.latest_completed_conversation_at()
+        is None
+    )
+
+
+def test_bootstrap_greeting_rejects_conversation_kind(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot be 'conversation'",
+    ):
+        store.save_bootstrap_greeting(
+            "Hello.",
+            kind="conversation",
+        )
+
+
 def test_exchange_ids_do_not_repeat(
     tmp_path,
 ):

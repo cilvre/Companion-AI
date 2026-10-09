@@ -65,6 +65,9 @@ from app.creator.openai_synthesis import (
     DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS,
     OpenAICompatibleSynthesisBackend,
 )
+from app.creator.openai_ready_greeting import (
+    OpenAICompatibleReadyGreetingGenerator,
+)
 from app.startup_selection import (
     resolve_startup_companion,
 )
@@ -246,17 +249,16 @@ def _create_lmstudio_loaded_model_post(
     return guarded_post
 
 
-def _create_creator_synthesis_backend():
+def _resolve_creator_model_generation_target():
     """
-    Build the pre-runtime creator backend without importing app.config.
+    Resolve the externally managed Creator Model generation target once.
 
-    A durable Creator Model selection is authoritative when present.
+    Durable Creator Model selection is authoritative when present.
     Legacy creator-specific environment variables remain the fallback for
     installations that have not saved a Creator Model assignment yet.
 
-    Explicit LM Studio selections are guarded against implicit model loading:
-    the selected model must already be loaded before readiness or synthesis
-    traffic is allowed through.
+    Saved LM Studio selections receive the read-only loaded-instance guard.
+    This helper never loads, unloads, starts, stops, or selects a model.
     """
 
     settings = (
@@ -315,7 +317,54 @@ def _create_creator_synthesis_backend():
             )
         )
 
+    return (
+        endpoint_url,
+        model,
+        post,
+    )
+
+
+def _create_creator_synthesis_backend():
+    """
+    Build persona synthesis from the shared Creator Model target.
+    """
+
+    (
+        endpoint_url,
+        model,
+        post,
+    ) = (
+        _resolve_creator_model_generation_target()
+    )
+
     return OpenAICompatibleSynthesisBackend(
+        endpoint_url,
+        model,
+        extra_request_fields=(
+            DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS
+        ),
+        post=post,
+    )
+
+
+def _create_creator_ready_greeting_generator():
+    """
+    Build Ready greeting generation from the same Creator Model target.
+
+    The greeting adapter has its own provider-neutral domain contract but
+    shares Creator Model identity, endpoint policy, provider extensions, and
+    the LM Studio loaded-instance guard with persona synthesis.
+    """
+
+    (
+        endpoint_url,
+        model,
+        post,
+    ) = (
+        _resolve_creator_model_generation_target()
+    )
+
+    return OpenAICompatibleReadyGreetingGenerator(
         endpoint_url,
         model,
         extra_request_fields=(
@@ -702,6 +751,10 @@ def _choose_companion(
         _create_creator_synthesis_backend()
     )
 
+    ready_greeting_generator = (
+        _create_creator_ready_greeting_generator()
+    )
+
     model_info = (
         _create_creator_model_info(
             synthesis_backend
@@ -806,6 +859,9 @@ def _choose_companion(
         ),
         synthesis_backend=(
             synthesis_backend
+        ),
+        creator_ready_greeting_generator=(
+            ready_greeting_generator
         ),
         model_info=model_info,
         draft_store=draft_store,

@@ -4454,6 +4454,811 @@ def test_creator_voice_setup_state_autosaves_and_restores(
 
 
 
+def test_creator_ready_greeting_restores_serializes_and_survives_autosave(
+    chooser_server,
+):
+    from dataclasses import replace
+
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.set_voice_setup_flow(
+        "clone"
+    )
+
+    draft_id = (
+        creator_state.draft_id()
+    )
+
+    store = (
+        chooser_server
+        .creator_draft_store
+    )
+
+    greeting = (
+        "Hey — I’m Rowan. "
+        "I’m glad you’re here."
+    )
+
+    saved = store.load(
+        draft_id
+    )
+
+    store.save_existing(
+        replace(
+            saved,
+            ready_greeting_state=(
+                chooser
+                .CreatorReadyGreetingState
+                .succeeded(
+                    attempt_number=1
+                )
+            ),
+            ready_greeting=greeting,
+        )
+    )
+
+    resumed = (
+        chooser.CompanionCreatorWebState(
+            FakeCreatorSynthesisBackend(),
+            draft_store=store,
+        )
+    )
+
+    session = resumed.resume(
+        draft_id
+    )
+
+    assert (
+        session.current_stage.id
+        == "voice_setup"
+    )
+
+    assert (
+        resumed.ready_greeting()
+        == greeting
+    )
+
+    assert (
+        resumed
+        .ready_greeting_state()
+        .ready
+        is True
+    )
+
+    serialized = (
+        resumed.serialized_state()
+    )
+
+    assert (
+        serialized[
+            "ready_greeting_generation"
+        ][
+            "status"
+        ]
+        == "ready"
+    )
+
+    assert (
+        serialized[
+            "ready_greeting"
+        ]
+        == greeting
+    )
+
+    resumed.set_voice_setup_flow(
+        None
+    )
+
+    reloaded = store.load(
+        draft_id
+    )
+
+    assert (
+        reloaded.ready_greeting
+        == greeting
+    )
+
+    resumed.delete_draft(
+        draft_id
+    )
+
+    assert (
+        resumed.ready_greeting()
+        is None
+    )
+
+    resumed.start()
+
+    assert (
+        resumed.ready_greeting()
+        is None
+    )
+
+    assert (
+        resumed.serialized_state()[
+            "ready_greeting"
+        ]
+        is None
+    )
+
+
+def test_creator_ready_greeting_generation_start_is_live_but_durable_checkpoint_is_interrupted(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .no_voice()
+    )
+
+    attempt = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    assert isinstance(
+        attempt,
+        chooser.CreatorReadyGreetingAttempt,
+    )
+
+    live = (
+        creator_state
+        .ready_greeting_state()
+    )
+
+    assert (
+        live.status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .GENERATING
+    )
+
+    assert live.attempt_number == 1
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved.ready_greeting_state.status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .INTERRUPTED
+    )
+
+    assert (
+        saved
+        .ready_greeting_state
+        .attempt_number
+        == 1
+    )
+
+    assert saved.ready_greeting is None
+
+
+def test_creator_ready_greeting_completion_is_exact_and_durable(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .deferred()
+    )
+
+    attempt = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    greeting = (
+        creator_state
+        .complete_ready_greeting_generation(
+            attempt,
+            (
+                "  Hey — I’m Rowan. "
+                "I’m glad you’re here.  "
+            ),
+        )
+    )
+
+    assert (
+        greeting
+        == (
+            "Hey — I’m Rowan. "
+            "I’m glad you’re here."
+        )
+    )
+
+    assert (
+        creator_state
+        .ready_greeting()
+        == greeting
+    )
+
+    assert (
+        creator_state
+        .ready_greeting_state()
+        .ready
+        is True
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved.ready_greeting
+        == greeting
+    )
+
+    assert (
+        saved
+        .ready_greeting_state
+        .ready
+        is True
+    )
+
+
+def test_creator_ready_greeting_failure_retry_rejects_stale_attempt(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .no_voice()
+    )
+
+    first = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    failed = (
+        creator_state
+        .fail_ready_greeting_generation(
+            first,
+            "Creator Model unavailable.",
+        )
+    )
+
+    assert failed.retryable is True
+    assert failed.attempt_number == 1
+
+    second = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    assert second.attempt_number == 2
+
+    with pytest.raises(
+        RuntimeError,
+        match="superseded",
+    ):
+        creator_state.complete_ready_greeting_generation(
+            first,
+            "Stale greeting.",
+        )
+
+    creator_state.complete_ready_greeting_generation(
+        second,
+        "Current greeting.",
+    )
+
+    assert (
+        creator_state.ready_greeting()
+        == "Current greeting."
+    )
+
+
+def test_creator_ready_greeting_waits_for_accepted_voice_delivery(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = (
+        chooser.CanonicalVoiceIdentity(
+            canonical_voice_id=(
+                "Rowan Vale"
+            ),
+            source_provider_id="qwen",
+            source_candidate_id=(
+                "design-run-42-option-2"
+            ),
+            source_kind="designed",
+        )
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Voice delivery must be ready",
+    ):
+        creator_state.begin_ready_greeting_generation()
+
+    delivery_attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    operation_id = (
+        creator_state
+        .voice_delivery_state()
+        .operation_id
+    )
+
+    creator_state.complete_voice_delivery(
+        delivery_attempt,
+        "runtime-rowan-001",
+        expected_operation_id=(
+            operation_id
+        ),
+    )
+
+    greeting_attempt = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    assert greeting_attempt.attempt_number == 1
+
+
+
+@pytest.mark.parametrize(
+    (
+        "action_name",
+        "expected_disposition",
+    ),
+    (
+        (
+            "defer_creator_voice",
+            "deferred",
+        ),
+        (
+            "choose_no_creator_voice",
+            "no_voice",
+        ),
+    ),
+)
+def test_creator_ready_greeting_worker_starts_after_non_voice_resolution(
+    chooser_server,
+    action_name,
+    expected_disposition,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    review = creator_state.review()
+
+    requests = []
+    called = Event()
+
+    class FakeReadyGreetingGenerator:
+        def generate_ready_greeting(
+            self,
+            request,
+        ):
+            requests.append(
+                request
+            )
+
+            called.set()
+
+            return chooser.ReadyGreetingResult(
+                greeting=(
+                    "Hey — I’m Rowan."
+                )
+            )
+
+    chooser_state = (
+        chooser_server
+        .chooser_state
+    )
+
+    chooser_state._creator_ready_greeting_generator = (
+        FakeReadyGreetingGenerator()
+    )
+
+    resolution = getattr(
+        chooser_state,
+        action_name,
+    )()
+
+    assert (
+        resolution
+        .disposition
+        .value
+        == expected_disposition
+    )
+
+    assert called.wait(
+        timeout=2
+    )
+
+    for _ in range(
+        200
+    ):
+        if (
+            creator_state
+            .ready_greeting_state()
+            .ready
+        ):
+            break
+
+        Event().wait(
+            0.01
+        )
+
+    state = (
+        creator_state
+        .ready_greeting_state()
+    )
+
+    assert state.ready is True
+
+    assert (
+        creator_state.ready_greeting()
+        == "Hey — I’m Rowan."
+    )
+
+    assert len(
+        requests
+    ) == 1
+
+    request = requests[
+        0
+    ]
+
+    assert isinstance(
+        request,
+        chooser.ReadyGreetingRequest,
+    )
+
+    assert (
+        request.display_name
+        == review.display_name
+    )
+
+    assert (
+        request.synthesis
+        == review.synthesis
+    )
+
+    assert (
+        request.starting_context
+        == review.context
+    )
+
+
+def test_creator_ready_greeting_worker_failure_is_durable(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    called = Event()
+
+    class FailingReadyGreetingGenerator:
+        def generate_ready_greeting(
+            self,
+            request,
+        ):
+            called.set()
+
+            raise RuntimeError(
+                "provider internals must not leak"
+            )
+
+    chooser_state = (
+        chooser_server
+        .chooser_state
+    )
+
+    chooser_state._creator_ready_greeting_generator = (
+        FailingReadyGreetingGenerator()
+    )
+
+    chooser_state.choose_no_creator_voice()
+
+    assert called.wait(
+        timeout=2
+    )
+
+    for _ in range(
+        200
+    ):
+        state = (
+            creator_state
+            .ready_greeting_state()
+        )
+
+        if (
+            state.status
+            is chooser
+            .CreatorReadyGreetingStatus
+            .FAILED
+        ):
+            break
+
+        Event().wait(
+            0.01
+        )
+
+    state = (
+        creator_state
+        .ready_greeting_state()
+    )
+
+    assert (
+        state.status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .FAILED
+    )
+
+    assert (
+        state.error_message
+        == (
+            "Ready greeting generation "
+            "failed"
+        )
+    )
+
+    assert (
+        "provider internals"
+        not in state.error_message
+    )
+
+    saved = (
+        chooser_server
+        .creator_draft_store
+        .load(
+            creator_state.draft_id()
+        )
+    )
+
+    assert (
+        saved
+        .ready_greeting_state
+        .status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .FAILED
+    )
+
+    assert saved.ready_greeting is None
+
+
+def test_creator_voice_delivery_completion_triggers_ready_greeting(
+    chooser_server,
+    tmp_path,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = (
+        chooser.CanonicalVoiceIdentity(
+            canonical_voice_id=(
+                "Rowan Vale"
+            ),
+            source_provider_id="qwen",
+            source_candidate_id=(
+                "design-run-42-option-2"
+            ),
+            source_kind="designed",
+        )
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    delivery_attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    operation_id = (
+        creator_state
+        .voice_delivery_state()
+        .operation_id
+    )
+
+    audio_path = (
+        tmp_path
+        / "canonical.wav"
+    )
+
+    audio_path.write_bytes(
+        b"RIFF"
+        b"\x04\x00\x00\x00"
+        b"WAVE"
+    )
+
+    asset = CanonicalVoiceAsset(
+        identity=canonical,
+        audio_path=audio_path,
+        reference_text=(
+            DEFAULT_CREATOR_VOICE_AUDITION_TEXT
+        ),
+        language="English",
+        media_type="audio/wav",
+    )
+
+    class FakeCanonicalSource:
+        def load(
+            self,
+            identity,
+        ):
+            assert identity == canonical
+            return asset
+
+    class FakeProvisioner:
+        provider_id = "qwen"
+
+        def provision(
+            self,
+            request,
+        ):
+            assert (
+                request.operation_id
+                == operation_id
+            )
+
+            return (
+                CreatorVoiceDeliveryProvisioningResult(
+                    provider_id="qwen",
+                    voice_id=(
+                        "runtime-rowan-001"
+                    ),
+                )
+            )
+
+    greeting_started = Event()
+
+    chooser_state = (
+        chooser_server
+        .chooser_state
+    )
+
+    chooser_state.start_creator_ready_greeting_generation = (
+        lambda: greeting_started.set()
+    )
+
+    chooser_state._run_creator_voice_delivery(
+        attempt=delivery_attempt,
+        canonical_voice=canonical,
+        operation_id=operation_id,
+        source=FakeCanonicalSource(),
+        provisioner=FakeProvisioner(),
+    )
+
+    assert (
+        creator_state
+        .voice_delivery_state()
+        .ready
+        is True
+    )
+
+    assert greeting_started.is_set()
+
+
+def test_creator_ready_greeting_missing_generator_records_failure(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    chooser_state = (
+        chooser_server
+        .chooser_state
+    )
+
+    chooser_state._creator_ready_greeting_generator = None
+
+    chooser_state.defer_creator_voice()
+
+    state = (
+        creator_state
+        .ready_greeting_state()
+    )
+
+    assert (
+        state.status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .FAILED
+    )
+
+    assert (
+        state.error_message
+        == (
+            "Ready greeting generation "
+            "is not configured"
+        )
+    )
+
+    assert creator_state.ready_greeting() is None
+
+
+
 def test_creator_voice_delivery_state_starts_not_started(
     chooser_server,
 ):
@@ -4979,6 +5784,123 @@ def test_creator_voice_delivery_stale_attempt_cannot_settle_retry(
     assert current.provider_id == "qwen"
     assert current.voice_id is None
     assert current.error_message is None
+
+
+def test_creator_ready_greeting_retry_route_starts_generation(
+    chooser_server,
+    monkeypatch,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .no_voice()
+    )
+
+    first = (
+        creator_state
+        .begin_ready_greeting_generation()
+    )
+
+    creator_state.fail_ready_greeting_generation(
+        first,
+        "Generation failed.",
+    )
+
+    called = []
+
+    original = (
+        chooser_server
+        .chooser_state
+        .start_creator_ready_greeting_generation
+    )
+
+    def start():
+        called.append(
+            True
+        )
+
+        return original()
+
+    monkeypatch.setattr(
+        chooser_server
+        .chooser_state,
+        "start_creator_ready_greeting_generation",
+        start,
+    )
+
+    response = post_json(
+        chooser_server,
+        "/api/creator/ready-greeting/retry",
+        {},
+    )
+
+    assert called == [
+        True,
+    ]
+
+    assert (
+        response[
+            "creator"
+        ][
+            "ready_greeting_generation"
+        ][
+            "status"
+        ]
+        in {
+            "generating",
+            "failed",
+            "ready",
+        }
+    )
+
+    assert (
+        creator_state
+        .ready_greeting_state()
+        .attempt_number
+        == 2
+    )
+
+
+def test_creator_ready_greeting_retry_route_rejects_fields(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .no_voice()
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as error:
+        post_json(
+            chooser_server,
+            "/api/creator/ready-greeting/retry",
+            {
+                "attempt_number": 99,
+            },
+        )
+
+    assert (
+        error.value.code
+        == 400
+    )
 
 
 def test_creator_voice_delivery_retry_route_starts_hidden_delivery(
@@ -6854,11 +7776,68 @@ def redirect_browser_creation_storage(
     )
 
 
+def complete_creator_ready_greeting_for_creation(
+    creator_state,
+):
+    """
+    Cross the final Ready-greeting boundary for creation-mechanics tests.
+
+    These tests are not testing model generation, so they use deterministic
+    greeting text while still exercising the production lifecycle contract.
+    """
+
+    state = (
+        creator_state
+        .ready_greeting_state()
+    )
+
+    if state.ready:
+        greeting = (
+            creator_state
+            .ready_greeting()
+        )
+
+        assert greeting is not None
+
+        return greeting
+
+    if (
+        state.status
+        is chooser
+        .CreatorReadyGreetingStatus
+        .GENERATING
+    ):
+        attempt = (
+            chooser
+            .CreatorReadyGreetingAttempt(
+                attempt_number=(
+                    state.attempt_number
+                )
+            )
+        )
+    else:
+        attempt = (
+            creator_state
+            .begin_ready_greeting_generation()
+        )
+
+    return (
+        creator_state
+        .complete_ready_greeting_generation(
+            attempt,
+            (
+                "Hey — I’m Rowan. "
+                "I’m glad you’re here."
+            ),
+        )
+    )
+
+
 def complete_browser_creator_with_voice(
     server,
 ):
     """
-    Complete the creator through a resolved Voice Setup state.
+    Complete the creator through a fully Ready deferred-voice state.
 
     Generic creation-mechanics tests use deferred Voice Setup because they
     are not testing canonical voice acceptance or runtime provisioning.
@@ -6886,12 +7865,14 @@ def complete_browser_creator_with_voice(
         .deferred()
     )
 
+    complete_creator_ready_greeting_for_creation(
+        creator_state
+    )
+
     return (
         creator_state,
         creator_state.serialized_state(),
     )
-
-
 
 def test_browser_creator_create_requires_final_review(
     chooser_server,
@@ -7051,6 +8032,64 @@ def test_browser_creator_create_requires_voice_setup_decision(
         / draft_id
     ).is_dir()
 
+
+def test_browser_creator_create_requires_ready_greeting(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    draft_id = (
+        creator_state.draft_id()
+    )
+
+    creator_state.accept_review()
+
+    creator_state.resolve_voice_setup(
+        chooser
+        .CreatorVoiceSetupResolution
+        .deferred()
+    )
+
+    assert (
+        creator_state
+        .ready_greeting_state()
+        .ready
+        is False
+    )
+
+    with pytest.raises(
+        HTTPError,
+    ) as exc_info:
+        post_json(
+            chooser_server,
+            "/api/creator/create",
+            {},
+        )
+
+    error = exc_info.value
+
+    try:
+        assert error.code == 409
+    finally:
+        error.close()
+
+    assert (
+        chooser_server
+        .chooser_state
+        .created_companion()
+        is None
+    )
+
+    assert (
+        chooser_server
+        .creator_draft_store
+        .root
+        / draft_id
+    ).is_dir()
 
 @pytest.mark.parametrize(
     "payload",
@@ -7283,6 +8322,67 @@ def test_browser_creator_create_persists_and_registers_profile(
     ) == 1
 
 
+def test_browser_creator_creation_hands_exact_ready_greeting_to_transaction(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    expected = (
+        creator_state
+        .ready_greeting()
+    )
+
+    assert expected is not None
+
+    real_create = (
+        chooser.create_companion
+    )
+
+    captured = []
+
+    def capture_create(
+        seed,
+        **kwargs,
+    ):
+        captured.append(
+            kwargs.get(
+                "ready_greeting"
+            )
+        )
+
+        return real_create(
+            seed,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        chooser,
+        "create_companion",
+        capture_create,
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert captured == [
+        expected,
+    ]
+
+
 def test_browser_creator_collision_preserves_review_and_draft(
     chooser_server,
     tmp_path,
@@ -7393,6 +8493,7 @@ def test_browser_creator_persistence_failure_preserves_review_and_draft(
 
     def fail_creation(
         _seed,
+        **_kwargs,
     ):
         raise OSError(
             "simulated persistence failure"
@@ -7475,13 +8576,15 @@ def test_browser_creator_cleanup_failure_retries_without_recreating(
 
     def counting_create(
         seed,
+        **kwargs,
     ):
         create_calls.append(
             seed.id
         )
 
         return real_create(
-            seed
+            seed,
+            **kwargs,
         )
 
     monkeypatch.setattr(
@@ -7654,6 +8757,7 @@ def test_browser_creator_concurrent_create_requests_persist_once(
 
     def slow_create(
         seed,
+        **kwargs,
     ):
         create_calls.append(
             seed.id
@@ -7669,7 +8773,8 @@ def test_browser_creator_concurrent_create_requests_persist_once(
             )
 
         return real_create(
-            seed
+            seed,
+            **kwargs,
         )
 
     monkeypatch.setattr(
@@ -9022,6 +10127,10 @@ def test_browser_creator_deferred_voice_creates_without_voice_configuration(
         )
     )
 
+    complete_creator_ready_greeting_for_creation(
+        creator_state
+    )
+
     payload = post_json(
         chooser_server,
         "/api/creator/create",
@@ -9154,6 +10263,10 @@ def test_creator_no_voice_resolution_autosaves_and_creates(
     assert (
         saved.voice_setup_resolution
         == resolution
+    )
+
+    complete_creator_ready_greeting_for_creation(
+        creator_state
     )
 
     payload = post_json(
@@ -11335,6 +12448,31 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
             )
         )
 
+        delivery_attempt = (
+            creator_state
+            .begin_voice_delivery(
+                "qwen"
+            )
+        )
+
+        operation_id = (
+            creator_state
+            .voice_delivery_state()
+            .operation_id
+        )
+
+        creator_state.complete_voice_delivery(
+            delivery_attempt,
+            "runtime-rowan-test",
+            expected_operation_id=(
+                operation_id
+            ),
+        )
+
+        complete_creator_ready_greeting_for_creation(
+            creator_state
+        )
+
         original_publish = (
             canonical_stager.publish
         )
@@ -13512,4 +14650,53 @@ def test_speech_status_checks_remote_qwen_provider(
         server.server_close()
         thread.join(
             timeout=2
+        )
+
+
+def test_chooser_server_retains_ready_greeting_generator():
+    class FakeReadyGreetingGenerator:
+        def generate_ready_greeting(
+            self,
+            request,
+        ):
+            raise AssertionError(
+                "wiring test must not generate a greeting"
+            )
+
+    generator = (
+        FakeReadyGreetingGenerator()
+    )
+
+    server = (
+        chooser.create_companion_chooser_server(
+            [],
+            creator_ready_greeting_generator=(
+                generator
+            ),
+            host="127.0.0.1",
+            port=0,
+        )
+    )
+
+    try:
+        assert (
+            server
+            .chooser_state
+            ._creator_ready_greeting_generator
+            is generator
+        )
+    finally:
+        server.server_close()
+
+
+def test_chooser_rejects_invalid_ready_greeting_generator():
+    with pytest.raises(
+        TypeError,
+        match="ReadyGreetingGenerator",
+    ):
+        chooser.CompanionChooserState(
+            [],
+            creator_ready_greeting_generator=(
+                object()
+            ),
         )

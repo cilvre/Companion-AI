@@ -156,6 +156,64 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         in javascript
     )
 
+def test_creator_ready_greeting_ui_surfaces_progress_retry_and_polling():
+    from pathlib import Path
+
+    project_root = (
+        Path(__file__)
+        .resolve()
+        .parents[1]
+    )
+
+    javascript = (
+        project_root
+        / "web"
+        / "creator.js"
+    ).read_text(
+        encoding="utf-8"
+    )
+
+    assert (
+        "/api/creator/ready-greeting/retry"
+        in javascript
+    )
+
+    assert (
+        "Getting ready to say hello..."
+        in javascript
+    )
+
+    assert (
+        "Ready to say hello"
+        in javascript
+    )
+
+    assert (
+        "Retry greeting"
+        in javascript
+    )
+
+    assert (
+        'generation.status === "generating"'
+        in javascript
+    )
+
+    assert (
+        "greetingGenerating"
+        in javascript
+    )
+
+    assert (
+        'generation.status === "failed"'
+        in javascript
+    )
+
+    assert (
+        'generation.status === "interrupted"'
+        in javascript
+    )
+
+
 def test_creator_voice_delivery_ui_surfaces_progress_retry_and_polling():
     from pathlib import Path
 
@@ -220,5 +278,53 @@ def test_creator_voice_delivery_ui_surfaces_progress_retry_and_polling():
 
     assert (
         'delivery.status === "ready"'
+        in javascript
+    )
+
+
+def test_creator_create_button_requires_ready_greeting():
+    from pathlib import Path
+
+    project_root = (
+        Path(__file__)
+        .resolve()
+        .parents[1]
+    )
+
+    javascript = (
+        project_root
+        / "web"
+        / "creator.js"
+    ).read_text(
+        encoding="utf-8"
+    )
+
+    assert (
+        "readyGreetingAvailable"
+        in javascript
+    )
+
+    assert (
+        'greetingGeneration.status'
+        in javascript
+    )
+
+    assert (
+        '=== "ready"'
+        in javascript
+    )
+
+    assert (
+        "voiceSetupResolved"
+        in javascript
+    )
+
+    assert (
+        "&& readyGreetingAvailable"
+        in javascript
+    )
+
+    assert (
+        "Their first greeting must be ready before"
         in javascript
     )

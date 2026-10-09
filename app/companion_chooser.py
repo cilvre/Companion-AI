@@ -115,6 +115,16 @@ from app.creator.synthesis import (
     SynthesisReadiness,
     SynthesisReadinessBackend,
 )
+from app.creator.ready_greeting import (
+    ReadyGreetingGenerator,
+    ReadyGreetingRequest,
+    ReadyGreetingResult,
+)
+from app.creator.ready_greeting_state import (
+    CreatorReadyGreetingAttempt,
+    CreatorReadyGreetingState,
+    CreatorReadyGreetingStatus,
+)
 from app.creator.voice_selection import (
     DeferredVoiceSelection,
     ClonedVoiceSelection,
@@ -429,6 +439,10 @@ class CompanionCreatorWebState:
         self._voice_delivery_state = (
             CreatorVoiceDeliveryState()
         )
+        self._ready_greeting_state = (
+            CreatorReadyGreetingState()
+        )
+        self._ready_greeting = None
 
         self._reset_resource_release_state_locked()
 
@@ -679,6 +693,12 @@ class CompanionCreatorWebState:
             voice_delivery_state=(
                 self._voice_delivery_state
             ),
+            ready_greeting_state=(
+                self._ready_greeting_state
+            ),
+            ready_greeting=(
+                self._ready_greeting
+            ),
             review=self._review,
         )
 
@@ -779,6 +799,10 @@ class CompanionCreatorWebState:
                 self._voice_delivery_state = (
                     CreatorVoiceDeliveryState()
                 )
+                self._ready_greeting_state = (
+                    CreatorReadyGreetingState()
+                )
+                self._ready_greeting = None
 
                 self._draft_id = None
                 self._draft_created_at = None
@@ -926,6 +950,10 @@ class CompanionCreatorWebState:
             self._voice_delivery_state = (
                 CreatorVoiceDeliveryState()
             )
+            self._ready_greeting_state = (
+                CreatorReadyGreetingState()
+            )
+            self._ready_greeting = None
 
             self._reset_resource_release_state_locked()
 
@@ -1064,6 +1092,13 @@ class CompanionCreatorWebState:
             )
             self._voice_delivery_state = (
                 draft.voice_delivery_state
+            )
+            self._ready_greeting_state = (
+                draft.ready_greeting_state
+            )
+
+            self._ready_greeting = (
+                draft.ready_greeting
             )
 
             self._reset_resource_release_state_locked()
@@ -1777,6 +1812,14 @@ class CompanionCreatorWebState:
                 "voice_setup": (
                     self._serialize_voice_setup_locked()
                 ),
+                "ready_greeting_generation": (
+                    self
+                    ._ready_greeting_state
+                    .to_mapping()
+                ),
+                "ready_greeting": (
+                    self._ready_greeting
+                ),
             }
 
     def update_review_synthesis(
@@ -1901,6 +1944,285 @@ class CompanionCreatorWebState:
     ):
         with self._lock:
             return self._voice_delivery_state
+
+    def ready_greeting_state(
+        self,
+    ):
+        with self._lock:
+            return (
+                self._ready_greeting_state
+            )
+
+    def ready_greeting(
+        self,
+    ):
+        with self._lock:
+            return self._ready_greeting
+
+    def _save_ready_greeting_transition_locked(
+        self,
+        next_state,
+        *,
+        greeting,
+        failure_message,
+    ):
+        """
+        Commit one Ready-greeting lifecycle transition durably.
+
+        The exact finalized greeting and its READY lifecycle state cross the
+        persistence boundary together. Failed persistence restores both live
+        values so browser state never outruns the durable Creator draft.
+        """
+
+        if not isinstance(
+            next_state,
+            CreatorReadyGreetingState,
+        ):
+            raise TypeError(
+                "next_state must be a "
+                "CreatorReadyGreetingState"
+            )
+
+        previous_state = (
+            self._ready_greeting_state
+        )
+
+        previous_greeting = (
+            self._ready_greeting
+        )
+
+        self._ready_greeting_state = (
+            next_state
+        )
+
+        self._ready_greeting = greeting
+
+        saved = self._autosave_locked()
+
+        if (
+            self._draft_store is not None
+            and saved is None
+        ):
+            self._ready_greeting_state = (
+                previous_state
+            )
+
+            self._ready_greeting = (
+                previous_greeting
+            )
+
+            raise CompanionCreatorPersistenceError(
+                failure_message
+            )
+
+        return self._ready_greeting_state
+
+    def _require_current_ready_greeting_attempt_locked(
+        self,
+        attempt,
+    ):
+        if not isinstance(
+            attempt,
+            CreatorReadyGreetingAttempt,
+        ):
+            raise TypeError(
+                "attempt must be a "
+                "CreatorReadyGreetingAttempt"
+            )
+
+        current = (
+            self._ready_greeting_state
+        )
+
+        if (
+            current.status
+            is not CreatorReadyGreetingStatus
+            .GENERATING
+        ):
+            raise RuntimeError(
+                "Ready greeting generation "
+                "is not in progress"
+            )
+
+        if (
+            current.attempt_number
+            != attempt.attempt_number
+        ):
+            raise RuntimeError(
+                "Ready greeting generation attempt "
+                "has been superseded"
+            )
+
+        return current
+
+    def begin_ready_greeting_generation(
+        self,
+    ):
+        """
+        Start or retry one provider-neutral Ready-greeting generation attempt.
+
+        This commits live GENERATING state before an external model request is
+        launched. CreatorDraft.capture() converts that in-flight state to an
+        INTERRUPTED durable checkpoint, so process loss never leaves a saved
+        draft claiming that a dead request is still running.
+        """
+
+        with self._lock:
+            self._require_voice_setup_locked()
+
+            resolution = (
+                self._voice_setup_resolution
+            )
+
+            if not resolution.resolved:
+                raise RuntimeError(
+                    "Voice Setup must be resolved before "
+                    "Ready greeting generation"
+                )
+
+            if (
+                resolution.has_voice
+                and not (
+                    self._voice_delivery_state
+                    .ready
+                )
+            ):
+                raise RuntimeError(
+                    "Voice delivery must be ready before "
+                    "Ready greeting generation"
+                )
+
+            current = (
+                self._ready_greeting_state
+            )
+
+            if (
+                current.status
+                is CreatorReadyGreetingStatus
+                .GENERATING
+            ):
+                raise RuntimeError(
+                    "Ready greeting generation "
+                    "is already in progress"
+                )
+
+            if current.ready:
+                raise RuntimeError(
+                    "Ready greeting is already ready"
+                )
+
+            next_state = (
+                CreatorReadyGreetingState
+                .generating(
+                    attempt_number=(
+                        current.attempt_number
+                        + 1
+                    )
+                )
+            )
+
+            live = (
+                self
+                ._save_ready_greeting_transition_locked(
+                    next_state,
+                    greeting=None,
+                    failure_message=(
+                        "Could not durably start "
+                        "Ready greeting generation"
+                    ),
+                )
+            )
+
+            return CreatorReadyGreetingAttempt(
+                attempt_number=(
+                    live.attempt_number
+                )
+            )
+
+    def fail_ready_greeting_generation(
+        self,
+        attempt,
+        error_message,
+    ):
+        """
+        Record failure only for the exact active greeting attempt.
+        """
+
+        with self._lock:
+            current = (
+                self
+                ._require_current_ready_greeting_attempt_locked(
+                    attempt
+                )
+            )
+
+            next_state = (
+                CreatorReadyGreetingState
+                .failed(
+                    attempt_number=(
+                        current.attempt_number
+                    ),
+                    error_message=(
+                        error_message
+                    ),
+                )
+            )
+
+            return (
+                self
+                ._save_ready_greeting_transition_locked(
+                    next_state,
+                    greeting=None,
+                    failure_message=(
+                        "Could not durably save "
+                        "Ready greeting failure"
+                    ),
+                )
+            )
+
+    def complete_ready_greeting_generation(
+        self,
+        attempt,
+        greeting,
+    ):
+        """
+        Persist the exact finalized greeting for the active attempt.
+
+        ReadyGreetingResult owns the canonical outer-whitespace validation so
+        the in-memory value and durable draft contain the same exact text.
+        """
+
+        result = ReadyGreetingResult(
+            greeting=greeting
+        )
+
+        with self._lock:
+            current = (
+                self
+                ._require_current_ready_greeting_attempt_locked(
+                    attempt
+                )
+            )
+
+            next_state = (
+                CreatorReadyGreetingState
+                .succeeded(
+                    attempt_number=(
+                        current.attempt_number
+                    )
+                )
+            )
+
+            self._save_ready_greeting_transition_locked(
+                next_state,
+                greeting=result.greeting,
+                failure_message=(
+                    "Could not durably save "
+                    "Ready greeting result"
+                ),
+            )
+
+            return self._ready_greeting
 
     def _require_voice_setup_locked(
         self,
@@ -2449,6 +2771,7 @@ class CompanionChooserState:
         self,
         companions,
         synthesis_backend=None,
+        creator_ready_greeting_generator=None,
         model_info=None,
         draft_store=None,
         voice_catalog=None,
@@ -2460,6 +2783,20 @@ class CompanionChooserState:
         creator_voice_canonical_asset_source=None,
         creator_voice_delivery_provisioner=None,
     ):
+        if (
+            creator_ready_greeting_generator
+            is not None
+            and not isinstance(
+                creator_ready_greeting_generator,
+                ReadyGreetingGenerator,
+            )
+        ):
+            raise TypeError(
+                "creator_ready_greeting_generator "
+                "must implement ReadyGreetingGenerator "
+                "or be None"
+            )
+
         if (
             model_info is not None
             and not isinstance(
@@ -2597,6 +2934,10 @@ class CompanionChooserState:
         self._model_info = model_info
         self._model_readiness = None
         self._model_error = None
+
+        self._creator_ready_greeting_generator = (
+            creator_ready_greeting_generator
+        )
 
         self._draft_store = draft_store
         self._voice_catalog = (
@@ -3329,6 +3670,201 @@ class CompanionChooserState:
 
         return result
 
+    def _fail_creator_ready_greeting_worker(
+        self,
+        attempt,
+        error_message,
+    ):
+        """
+        Settle one greeting worker failure without allowing an obsolete
+        worker to overwrite a later attempt.
+        """
+
+        try:
+            self._creator_state.fail_ready_greeting_generation(
+                attempt,
+                error_message,
+            )
+        except CompanionCreatorPersistenceError:
+            raise
+        except RuntimeError:
+            # A newer greeting attempt or creation session is authoritative.
+            return
+
+    def _run_creator_ready_greeting(
+        self,
+        *,
+        attempt,
+        request,
+        generator,
+    ):
+        """
+        Generate one first visible greeting without holding Creator locks.
+
+        The immutable request contains only accepted reviewed persona data and
+        Starting Context. The process-local attempt token prevents a stale
+        worker from settling into newer Creator state.
+        """
+
+        try:
+            result = (
+                generator
+                .generate_ready_greeting(
+                    request
+                )
+            )
+
+            if not isinstance(
+                result,
+                ReadyGreetingResult,
+            ):
+                raise TypeError(
+                    "Ready greeting generator "
+                    "returned an invalid result"
+                )
+
+        except Exception:
+            self._fail_creator_ready_greeting_worker(
+                attempt,
+                (
+                    "Ready greeting generation "
+                    "failed"
+                ),
+            )
+
+            return
+
+        try:
+            self._creator_state.complete_ready_greeting_generation(
+                attempt,
+                result.greeting,
+            )
+        except CompanionCreatorPersistenceError:
+            raise
+        except RuntimeError:
+            # A later session/retry superseded this worker.
+            return
+
+    def start_creator_ready_greeting_generation(
+        self,
+    ):
+        """
+        Start or retry asynchronous Ready-greeting generation.
+
+        Durable generation state is committed before the worker starts.
+        Model latency therefore never blocks the browser request thread or
+        holds the Creator mutable-state lock.
+        """
+
+        review = (
+            self._creator_state
+            .review()
+        )
+
+        session = (
+            self._creator_state
+            .session()
+        )
+
+        if (
+            review is None
+            or session is None
+            or session.current_stage.id
+            != "voice_setup"
+        ):
+            raise RuntimeError(
+                "Creator is not ready for "
+                "Ready greeting generation"
+            )
+
+        request = ReadyGreetingRequest(
+            display_name=(
+                review.display_name
+            ),
+            synthesis=(
+                review.synthesis
+            ),
+            starting_context=(
+                review.context
+            ),
+        )
+
+        attempt = (
+            self._creator_state
+            .begin_ready_greeting_generation()
+        )
+
+        generator = (
+            self._creator_ready_greeting_generator
+        )
+
+        if generator is None:
+            self._fail_creator_ready_greeting_worker(
+                attempt,
+                (
+                    "Ready greeting generation "
+                    "is not configured"
+                ),
+            )
+
+            return attempt
+
+        worker = Thread(
+            target=(
+                self._run_creator_ready_greeting
+            ),
+            kwargs={
+                "attempt": attempt,
+                "request": request,
+                "generator": generator,
+            },
+            name=(
+                "creator-ready-greeting-"
+                f"{attempt.attempt_number}"
+            ),
+            daemon=True,
+        )
+
+        try:
+            worker.start()
+        except Exception:
+            self._fail_creator_ready_greeting_worker(
+                attempt,
+                (
+                    "Ready greeting worker "
+                    "could not be started"
+                ),
+            )
+
+        return attempt
+
+    def _maybe_start_creator_ready_greeting_generation(
+        self,
+    ):
+        """
+        Automatically start the first greeting exactly once.
+
+        Failed and interrupted attempts deliberately require an explicit retry
+        rather than being silently restarted by repeated browser actions.
+        """
+
+        state = (
+            self._creator_state
+            .ready_greeting_state()
+        )
+
+        if (
+            state.status
+            is not CreatorReadyGreetingStatus
+            .NOT_STARTED
+        ):
+            return None
+
+        return (
+            self
+            .start_creator_ready_greeting_generation()
+        )
+
     def _fail_creator_voice_delivery_worker(
         self,
         attempt,
@@ -3475,6 +4011,16 @@ class CompanionChooserState:
             raise
         except RuntimeError:
             # A later session/retry superseded this worker.
+            return
+
+        try:
+            self._maybe_start_creator_ready_greeting_generation()
+        except (
+            CompanionCreatorPersistenceError,
+            RuntimeError,
+        ):
+            # Voice delivery is already durably complete. Greeting generation
+            # is a later transaction and must never roll delivery back.
             return
 
     def start_creator_voice_delivery(
@@ -3838,8 +4384,9 @@ class CompanionChooserState:
             resolution
         )
 
-        return resolution
+        self._maybe_start_creator_ready_greeting_generation()
 
+        return resolution
     def choose_no_creator_voice(
         self,
     ):
@@ -3856,8 +4403,9 @@ class CompanionChooserState:
             resolution
         )
 
-        return resolution
+        self._maybe_start_creator_ready_greeting_generation()
 
+        return resolution
     def set_creator_voice_setup_flow(
         self,
         flow,
@@ -4007,6 +4555,25 @@ class CompanionChooserState:
                     "before creating the companion"
                 )
 
+            ready_greeting_state = (
+                self._creator_state
+                .ready_greeting_state()
+            )
+
+            ready_greeting = (
+                self._creator_state
+                .ready_greeting()
+            )
+
+            if (
+                not ready_greeting_state.ready
+                or ready_greeting is None
+            ):
+                raise RuntimeError(
+                    "The companion's first greeting "
+                    "must be ready before creation"
+                )
+
             seed = finalize_creation_review(
                 review,
                 voice_resolution=(
@@ -4016,7 +4583,10 @@ class CompanionChooserState:
 
             if seed.canonical_voice is None:
                 companion = create_companion(
-                    seed
+                    seed,
+                    ready_greeting=(
+                        ready_greeting
+                    ),
                 )
             else:
                 publisher = (
@@ -4036,6 +4606,9 @@ class CompanionChooserState:
                     seed,
                     canonical_voice_asset_publisher=(
                         publisher
+                    ),
+                    ready_greeting=(
+                        ready_greeting
                     ),
                 )
 
@@ -5339,6 +5912,78 @@ class CompanionChooserRequestHandler(
                 status=503,
             )
             return
+        except CompanionCreatorPersistenceError as exc:
+            self._send_json_error(
+                str(exc),
+                status=500,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "creator": (
+                    self.chooser_state
+                    .creator_state()
+                    .serialized_state()
+                ),
+            }
+        )
+
+
+    def _handle_creator_ready_greeting_retry(
+        self,
+    ):
+        """
+        Retry first-greeting generation from authoritative Creator state.
+
+        The browser supplies no persona, context, model, provider, or attempt
+        identity. The chooser rebuilds the immutable request from the accepted
+        review and starts a new durable attempt.
+        """
+
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if (
+            not isinstance(
+                payload,
+                dict,
+            )
+            or payload
+        ):
+            self._send_json_error(
+                "Ready greeting retry request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        try:
+            (
+                self.chooser_state
+                .start_creator_ready_greeting_generation()
+            )
         except CompanionCreatorPersistenceError as exc:
             self._send_json_error(
                 str(exc),
@@ -7125,6 +7770,16 @@ class CompanionChooserRequestHandler(
 
         if (
             parsed.path
+            == "/api/creator/ready-greeting/retry"
+        ):
+            (
+                self
+                ._handle_creator_ready_greeting_retry()
+            )
+            return
+
+        if (
+            parsed.path
             == "/api/creator/voice/defer"
         ):
             self._handle_creator_voice_defer()
@@ -7235,6 +7890,7 @@ def create_companion_chooser_server(
     companions,
     *,
     synthesis_backend=None,
+    creator_ready_greeting_generator=None,
     model_info=None,
     draft_store=None,
     voice_catalog=None,
@@ -7260,6 +7916,9 @@ def create_companion_chooser_server(
     state = CompanionChooserState(
         companions,
         synthesis_backend=synthesis_backend,
+        creator_ready_greeting_generator=(
+            creator_ready_greeting_generator
+        ),
         model_info=model_info,
         draft_store=draft_store,
         voice_catalog=voice_catalog,

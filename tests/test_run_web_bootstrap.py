@@ -293,6 +293,98 @@ def test_creator_synthesis_backend_accepts_environment_overrides(
     assert backend.model == "creator-model"
 
 
+def test_creator_ready_greeting_generator_uses_bootstrap_defaults(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+            ),
+        ),
+    )
+
+    monkeypatch.delenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        raising=False,
+    )
+
+    monkeypatch.delenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        raising=False,
+    )
+
+    generator = (
+        run_web
+        ._create_creator_ready_greeting_generator()
+    )
+
+    assert isinstance(
+        generator,
+        run_web
+        .OpenAICompatibleReadyGreetingGenerator,
+    )
+
+    assert generator.endpoint_url == (
+        "http://127.0.0.1:1234/"
+        "v1/chat/completions"
+    )
+
+    assert generator.model == (
+        "hermes-3-llama-3.1-8b"
+    )
+
+    assert generator.extra_request_fields == {
+        "chat_template_kwargs": {
+            "enable_thinking": False,
+        },
+    }
+
+
+def test_creator_ready_greeting_generator_accepts_environment_overrides(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=None,
+            ),
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        (
+            "http://creator.test/"
+            "v1/chat/completions"
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        "creator-model",
+    )
+
+    generator = (
+        run_web
+        ._create_creator_ready_greeting_generator()
+    )
+
+    assert generator.endpoint_url == (
+        "http://creator.test/"
+        "v1/chat/completions"
+    )
+
+    assert (
+        generator.model
+        == "creator-model"
+    )
+
+
 def test_web_chooser_receives_creator_synthesis_backend(
     monkeypatch,
 ):
@@ -312,6 +404,14 @@ def test_web_chooser_receives_creator_synthesis_backend(
         run_web,
         "_create_creator_synthesis_backend",
         lambda: synthesis_backend,
+    )
+
+    ready_greeting_generator = object()
+
+    monkeypatch.setattr(
+        run_web,
+        "_create_creator_ready_greeting_generator",
+        lambda: ready_greeting_generator,
     )
 
     resource_lifecycle = object()
@@ -404,6 +504,10 @@ def test_web_chooser_receives_creator_synthesis_backend(
     assert captured[
         "synthesis_backend"
     ] is synthesis_backend
+
+    assert captured[
+        "creator_ready_greeting_generator"
+    ] is ready_greeting_generator
 
     assert captured[
         "creator_resource_lifecycle"
@@ -1095,6 +1199,50 @@ def _saved_model(
         model_key=model_key,
         instance_identifier=None,
         load_config=None,
+    )
+
+
+def test_saved_creator_model_configures_ready_greeting_generator(
+    monkeypatch,
+):
+    selection = _saved_model()
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                creator_model=selection,
+            ),
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_URL",
+        (
+            "http://legacy.test:9999/"
+            "v1/chat/completions"
+        ),
+    )
+
+    monkeypatch.setenv(
+        "COMPANION_CREATOR_SYNTHESIS_MODEL",
+        "legacy-model",
+    )
+
+    generator = (
+        run_web
+        ._create_creator_ready_greeting_generator()
+    )
+
+    assert generator.endpoint_url == (
+        "http://models.test:5678/"
+        "v1/chat/completions"
+    )
+
+    assert (
+        generator.model
+        == "saved-creator-model"
     )
 
 

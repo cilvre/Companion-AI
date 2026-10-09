@@ -1661,9 +1661,24 @@ function scheduleSynthesisPoll(
     === "provisioning"
   );
 
+  const readyGreeting = (
+    creator.ready_greeting_generation
+    || {
+      status: "not_started",
+      attempt_number: 0,
+      error_message: null,
+    }
+  );
+
+  const greetingGenerating = (
+    readyGreeting.status
+    === "generating"
+  );
+
   if (
     !synthesisGenerating
     && !deliveryProvisioning
+    && !greetingGenerating
   ) {
     return;
   }
@@ -3087,6 +3102,171 @@ function renderFinalReview(
 }
 
 
+async function retryCreatorReadyGreeting(
+  button,
+  status
+) {
+  clearCreatorError();
+
+  button.disabled = true;
+
+  status.textContent = (
+    "Retrying greeting…"
+  );
+
+  try {
+    const creator = await creatorPost(
+      "/api/creator/ready-greeting/retry",
+      {}
+    );
+
+    updateStopForNow(
+      creator
+    );
+
+    renderCreatorState(
+      creator
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not retry the greeting."
+    );
+
+    showCreatorError(
+      error.message
+      || "Could not retry the greeting."
+    );
+
+    button.disabled = false;
+  }
+}
+
+
+function buildReadyGreetingStatus(
+  creator
+) {
+  const generation = (
+    creator.ready_greeting_generation
+    || {
+      status: "not_started",
+      attempt_number: 0,
+      error_message: null,
+    }
+  );
+
+  if (
+    generation.status === "not_started"
+  ) {
+    return null;
+  }
+
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-review-section"
+  );
+
+  const heading = document.createElement(
+    "h3"
+  );
+
+  const status = document.createElement(
+    "p"
+  );
+
+  status.className = (
+    "creator-review-saved"
+  );
+
+  if (
+    generation.status === "generating"
+  ) {
+    heading.textContent = (
+      "Getting ready to say hello..."
+    );
+
+    status.textContent = (
+      "Writing their first message. "
+      + "You can leave this page and resume later."
+    );
+  } else if (
+    generation.status === "ready"
+  ) {
+    heading.textContent = (
+      "Ready to say hello"
+    );
+
+    status.textContent = (
+      "Their first message is ready."
+    );
+  } else if (
+    generation.status === "failed"
+    || generation.status === "interrupted"
+  ) {
+    heading.textContent = (
+      generation.status === "interrupted"
+        ? "Greeting generation was interrupted"
+        : "Greeting needs another try"
+    );
+
+    status.textContent = (
+      generation.error_message
+      || (
+        generation.status === "interrupted"
+          ? (
+              "Greeting generation was interrupted "
+              + "before it finished."
+            )
+          : (
+              "The first greeting could not be generated."
+            )
+      )
+    );
+
+    const retryButton = document.createElement(
+      "button"
+    );
+
+    retryButton.type = "button";
+    retryButton.className = "primary-button";
+
+    retryButton.textContent = (
+      "Retry greeting"
+    );
+
+    retryButton.addEventListener(
+      "click",
+      () => {
+        retryCreatorReadyGreeting(
+          retryButton,
+          status
+        );
+      }
+    );
+
+    section.append(
+      heading,
+      status,
+      retryButton
+    );
+
+    return section;
+  } else {
+    return null;
+  }
+
+  section.append(
+    heading,
+    status
+  );
+
+  return section;
+}
+
+
 async function retryCreatorVoiceDelivery(
   button,
   status
@@ -3392,6 +3572,18 @@ function renderVoiceSetup(
     );
   }
 
+  const greetingSection = (
+    buildReadyGreetingStatus(
+      creator
+    )
+  );
+
+  if (greetingSection) {
+    questionsRoot.appendChild(
+      greetingSection
+    );
+  }
+
   const createSection = document.createElement(
     "section"
   );
@@ -3412,33 +3604,77 @@ function renderVoiceSetup(
     "p"
   );
 
-  if (
+  const greetingGeneration = (
+    creator.ready_greeting_generation
+    || {
+      status: "not_started",
+      attempt_number: 0,
+      error_message: null,
+    }
+  );
+
+  const readyGreetingAvailable = (
+    greetingGeneration.status
+    === "ready"
+    && typeof creator.ready_greeting
+    === "string"
+    && creator.ready_greeting.trim()
+    !== ""
+  );
+
+  const voiceSetupResolved = Boolean(
     voiceSetup.resolution
     && voiceSetup.resolution.resolved
-  ) {
+  );
+
+  if (!voiceSetupResolved) {
+    createGuidance.textContent = (
+      "Resolve Voice Setup before creating the companion."
+    );
+  } else if (!readyGreetingAvailable) {
     if (
-      voiceSetup.resolution.disposition
-      === "deferred"
+      greetingGeneration.status
+      === "generating"
     ) {
       createGuidance.textContent = (
-        "Voice Setup is deferred. You can create the "
-        + "companion now and add a voice later."
+        "Their first greeting is still being prepared. "
+        + "Creation will become available when it is ready."
       );
     } else if (
-      voiceSetup.resolution.disposition
-      === "no_voice"
+      greetingGeneration.status
+      === "failed"
+      || greetingGeneration.status
+      === "interrupted"
     ) {
       createGuidance.textContent = (
-        "This companion is configured with no speech voice."
+        "Retry their first greeting before creating "
+        + "the companion."
       );
     } else {
       createGuidance.textContent = (
-        "Their canonical voice has been accepted."
+        "Their first greeting must be ready before "
+        + "creating the companion."
       );
     }
+  } else if (
+    voiceSetup.resolution.disposition
+    === "deferred"
+  ) {
+    createGuidance.textContent = (
+      "Voice Setup is deferred and their first "
+      + "greeting is ready. You can add a voice later."
+    );
+  } else if (
+    voiceSetup.resolution.disposition
+    === "no_voice"
+  ) {
+    createGuidance.textContent = (
+      "This companion has no speech voice and their "
+      + "first greeting is ready."
+    );
   } else {
     createGuidance.textContent = (
-      "Resolve Voice Setup before creating the companion."
+      "Their voice and first greeting are ready."
     );
   }
 
@@ -3453,8 +3689,8 @@ function renderVoiceSetup(
   );
 
   createButton.disabled = !(
-    voiceSetup.resolution
-    && voiceSetup.resolution.resolved
+    voiceSetupResolved
+    && readyGreetingAvailable
   );
 
   const createStatus = document.createElement(
@@ -3602,13 +3838,23 @@ function renderCreatorState(
       && creator.voice_setup.delivery
     );
 
+    const greetingGeneration = (
+      creator.ready_greeting_generation
+      || {}
+    );
+
     progressText.textContent = (
       delivery
       && delivery.status === "provisioning"
         ? "Finding their voice..."
         : (
-            "Create or clone a voice, choose Not now, "
-            + "or choose No voice."
+            greetingGeneration.status
+            === "generating"
+              ? "Getting ready to say hello..."
+              : (
+                  "Create or clone a voice, choose Not now, "
+                  + "or choose No voice."
+                )
           )
     );
   } else if (

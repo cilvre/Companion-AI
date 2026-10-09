@@ -53,6 +53,9 @@ from app.creator.voice_selection import (
     ExistingVoiceSelection,
     VoiceCloneSample,
 )
+from app.creator.ready_greeting_state import (
+    CreatorReadyGreetingState,
+)
 from app.creator.voice_delivery import (
     CreatorVoiceDeliveryState,
     CreatorVoiceDeliveryStatus,
@@ -943,6 +946,14 @@ def schema_two_payload(
         "voice_delivery"
     )
 
+    payload.pop(
+        "ready_greeting_state"
+    )
+
+    payload.pop(
+        "ready_greeting"
+    )
+
     payload[
         "review"
     ][
@@ -952,139 +963,11 @@ def schema_two_payload(
     return payload
 
 
-def schema_three_payload(
-    draft,
-):
-    payload = json.loads(
-        json.dumps(
-            draft.to_mapping()
-        )
-    )
-
-    payload[
-        "schema_version"
-    ] = 3
-
-    payload.pop(
-        "voice_delivery"
-    )
-
-    return payload
-
-
-def schema_four_payload(
-    draft,
-):
-    payload = json.loads(
-        json.dumps(
-            draft.to_mapping()
-        )
-    )
-
-    payload[
-        "schema_version"
-    ] = 4
-
-    payload[
-        "voice_delivery"
-    ].pop(
-        "operation_id"
-    )
-
-    return payload
-
-
-def test_creator_draft_schema_three_migrates_delivery_to_not_started():
-    voice = CanonicalVoiceIdentity(
-        canonical_voice_id=(
-            "canonical-rowan-voice"
-        ),
-        source_provider_id="qwen",
-        source_candidate_id=(
-            "design-run-42-option-2"
-        ),
-        source_kind="designed",
-    )
-
-    draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
-        voice_setup_resolution=(
-            CreatorVoiceSetupResolution
-            .accepted(
-                voice
-            )
-        ),
-    )
-
-    restored = CreatorDraft.from_mapping(
-        schema_three_payload(
-            draft
-        )
-    )
-
-    assert (
-        restored.schema_version
-        == CREATOR_DRAFT_SCHEMA_VERSION
-    )
-
-    assert (
-        restored.voice_setup_resolution
-        == draft.voice_setup_resolution
-    )
-
-    assert (
-        restored.voice_delivery_state
-        == CreatorVoiceDeliveryState()
-    )
-
-
-def test_creator_draft_schema_four_migrates_not_started_delivery():
-    draft = review_ready_draft_with_voice(
-        None
-    )
-
-    restored = CreatorDraft.from_mapping(
-        schema_four_payload(
-            draft
-        )
-    )
-
-    assert (
-        restored.schema_version
-        == CREATOR_DRAFT_SCHEMA_VERSION
-    )
-
-    assert (
-        restored.voice_delivery_state
-        == CreatorVoiceDeliveryState()
-    )
-
-
-def test_creator_draft_schema_four_migrates_started_delivery_stably():
-    voice = CanonicalVoiceIdentity(
-        canonical_voice_id=(
-            "canonical-rowan-voice"
-        ),
-        source_provider_id="qwen",
-        source_candidate_id=(
-            "design-run-42-option-2"
-        ),
-        source_kind="designed",
-    )
-
-    delivery = (
-        CreatorVoiceDeliveryState
-        .failed(
-            "qwen",
-            operation_id=(
-                "schema-five-operation"
-            ),
-            attempt_number=2,
-            error_message=(
-                "Provider unavailable."
-            ),
+def test_creator_draft_round_trips_ready_greeting():
+    greeting_state = (
+        CreatorReadyGreetingState
+        .succeeded(
+            attempt_number=2
         )
     )
 
@@ -1092,159 +975,118 @@ def test_creator_draft_schema_four_migrates_started_delivery_stably():
         review_ready_draft_with_voice(
             None
         ),
-        voice_setup_resolution=(
-            CreatorVoiceSetupResolution
-            .accepted(
-                voice
-            )
+        ready_greeting_state=(
+            greeting_state
         ),
-        voice_delivery_state=delivery,
-    )
-
-    payload = schema_four_payload(
-        draft
-    )
-
-    first = CreatorDraft.from_mapping(
-        json.loads(
-            json.dumps(
-                payload
-            )
-        )
-    )
-
-    second = CreatorDraft.from_mapping(
-        json.loads(
-            json.dumps(
-                payload
-            )
-        )
-    )
-
-    first_delivery = (
-        first.voice_delivery_state
-    )
-
-    second_delivery = (
-        second.voice_delivery_state
-    )
-
-    assert (
-        first_delivery.status
-        is CreatorVoiceDeliveryStatus
-        .FAILED
-    )
-
-    assert first_delivery.provider_id == "qwen"
-    assert first_delivery.attempt_number == 2
-
-    assert (
-        first_delivery.error_message
-        == "Provider unavailable."
-    )
-
-    assert first_delivery.operation_id
-
-    assert (
-        first_delivery.operation_id
-        == second_delivery.operation_id
-    )
-
-    assert (
-        first_delivery.operation_id
-        != "schema-five-operation"
-    )
-
-
-def test_creator_draft_schema_four_migrates_inflight_delivery_as_interrupted_with_stable_operation():
-    voice = CanonicalVoiceIdentity(
-        canonical_voice_id=(
-            "canonical-rowan-voice"
-        ),
-        source_provider_id="qwen",
-        source_candidate_id=(
-            "design-run-42-option-2"
-        ),
-        source_kind="designed",
-    )
-
-    draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
-        voice_setup_resolution=(
-            CreatorVoiceSetupResolution
-            .accepted(
-                voice
-            )
-        ),
-        voice_delivery_state=(
-            CreatorVoiceDeliveryState
-            .provisioning(
-                "qwen",
-                operation_id=(
-                    "schema-five-operation"
-                ),
-                attempt_number=3,
-            )
+        ready_greeting=(
+            "  Hey — I’m Rowan. "
+            "I’m glad you’re here.  "
         ),
     )
 
-    payload = schema_four_payload(
-        draft
-    )
-
-    first = CreatorDraft.from_mapping(
-        json.loads(
-            json.dumps(
-                payload
-            )
-        )
-    )
-
-    second = CreatorDraft.from_mapping(
-        json.loads(
-            json.dumps(
-                payload
-            )
-        )
-    )
-
-    first_delivery = (
-        first.voice_delivery_state
-    )
-
-    second_delivery = (
-        second.voice_delivery_state
-    )
-
     assert (
-        first_delivery.status
-        is CreatorVoiceDeliveryStatus
-        .INTERRUPTED
-    )
-
-    assert first_delivery.provider_id == "qwen"
-    assert first_delivery.attempt_number == 3
-    assert first_delivery.operation_id
-
-    assert (
-        first_delivery.operation_id
-        == second_delivery.operation_id
-    )
-
-    assert (
-        first_delivery.operation_id
-        != "schema-five-operation"
-    )
-
-    assert (
-        first_delivery.error_message
+        draft.ready_greeting
         == (
-            "Voice delivery provisioning "
-            "was interrupted before completion."
+            "Hey — I’m Rowan. "
+            "I’m glad you’re here."
         )
     )
+
+    assert (
+        draft.ready_greeting_state
+        == greeting_state
+    )
+
+    payload = draft.to_mapping()
+
+    assert (
+        payload[
+            "schema_version"
+        ]
+        == CREATOR_DRAFT_SCHEMA_VERSION
+    )
+
+    restored = CreatorDraft.from_mapping(
+        json.loads(
+            json.dumps(
+                payload
+            )
+        )
+    )
+
+    assert (
+        restored.ready_greeting
+        == draft.ready_greeting
+    )
+
+    assert (
+        restored.ready_greeting_state
+        == greeting_state
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "ready_greeting",
+        "error_type",
+    ),
+    (
+        (
+            "   ",
+            ValueError,
+        ),
+        (
+            123,
+            TypeError,
+        ),
+    ),
+)
+def test_creator_draft_rejects_invalid_ready_greeting(
+    ready_greeting,
+    error_type,
+):
+    with pytest.raises(
+        error_type
+    ):
+        replace(
+            review_ready_draft_with_voice(
+                None
+            ),
+            ready_greeting=(
+                ready_greeting
+            ),
+        )
+
+
+def test_creator_draft_ready_greeting_requires_ready_state():
+    with pytest.raises(
+        ValueError,
+        match="requires ready lifecycle state",
+    ):
+        replace(
+            review_ready_draft_with_voice(
+                None
+            ),
+            ready_greeting="Hello.",
+        )
+
+
+def test_creator_draft_ready_state_requires_greeting_text():
+    with pytest.raises(
+        ValueError,
+        match="requires persisted greeting text",
+    ):
+        replace(
+            review_ready_draft_with_voice(
+                None
+            ),
+            ready_greeting_state=(
+                CreatorReadyGreetingState
+                .succeeded(
+                    attempt_number=1
+                )
+            ),
+        )
 
 
 def test_creator_draft_round_trips_ready_delivery_state():
@@ -1385,7 +1227,7 @@ def test_creator_draft_rejects_delivery_without_canonical_voice(
         )
 
 
-def test_creator_draft_schema_five_round_trips_voice_setup_state():
+def test_creator_draft_round_trips_voice_setup_state():
     workspace = CreatorVoiceSetupWorkspace(
         active_flow="clone",
         clone=CreatorVoiceCloneWorkspace(
@@ -1510,7 +1352,7 @@ def test_creator_draft_schema_five_round_trips_voice_setup_state():
         .no_voice(),
     ),
 )
-def test_creator_draft_schema_five_round_trips_non_voice_resolution(
+def test_creator_draft_round_trips_non_voice_resolution(
     resolution,
 ):
     draft = replace(
@@ -1623,55 +1465,6 @@ def test_creator_draft_migrates_schema_two_deferred_voice():
     assert (
         restored.review_voice_selection
         is None
-    )
-
-
-
-def test_creator_draft_migrates_schema_one_review_without_voice():
-    draft = review_ready_draft_with_voice(
-        None
-    )
-
-    payload = json.loads(
-        json.dumps(
-            draft.to_mapping()
-        )
-    )
-
-    payload[
-        "schema_version"
-    ] = 1
-
-    payload.pop(
-        "voice_setup"
-    )
-
-    payload.pop(
-        "voice_delivery"
-    )
-
-    restored = CreatorDraft.from_mapping(
-        payload
-    )
-
-    assert (
-        restored.schema_version
-        == CREATOR_DRAFT_SCHEMA_VERSION
-    )
-
-    assert (
-        restored.review_voice_selection
-        is None
-    )
-
-    assert (
-        restored.voice_setup_workspace
-        == CreatorVoiceSetupWorkspace()
-    )
-
-    assert (
-        restored.voice_setup_resolution
-        == CreatorVoiceSetupResolution()
     )
 
 

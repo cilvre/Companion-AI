@@ -6,10 +6,7 @@ from datetime import (
 )
 import math
 import unicodedata
-from uuid import (
-    UUID,
-    uuid5,
-)
+from uuid import UUID
 
 from app.creator.flow import (
     DEFAULT_CREATION_STAGES,
@@ -48,6 +45,9 @@ from app.creator.session import (
 from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
+from app.creator.ready_greeting_state import (
+    CreatorReadyGreetingState,
+)
 from app.creator.voice_selection import (
     ClonedVoiceSelection,
     DeferredVoiceSelection,
@@ -70,83 +70,7 @@ from app.creator.voice_workspace import (
 )
 
 
-def _schema_four_voice_delivery_from_mapping(
-    value,
-    *,
-    draft_id,
-):
-    """
-    Upgrade schema-4 delivery state with restart-stable operation identity.
-
-    Schema 4 predates operation_id. Historical started delivery is assigned a
-    deterministic UUID derived only from the opaque Creator draft UUID and the
-    provider identity. Human companion/canonical voice identity is not used.
-    """
-
-    _require_exact_keys(
-        value,
-        {
-            "status",
-            "attempt_number",
-            "provider_id",
-            "voice_id",
-            "error_message",
-        },
-        label=(
-            "creator voice delivery state"
-        ),
-    )
-
-    migrated = dict(
-        value
-    )
-
-    operation_id = None
-
-    if (
-        value[
-            "status"
-        ]
-        != "not_started"
-    ):
-        provider_id = _clean_nonempty_text(
-            value[
-                "provider_id"
-            ],
-            label=(
-                "creator voice delivery "
-                "provider_id"
-            ),
-        )
-
-        operation_id = str(
-            uuid5(
-                UUID(
-                    _clean_draft_id(
-                        draft_id
-                    )
-                ),
-                (
-                    "companion-ai:"
-                    "creator-voice-delivery:"
-                    f"{provider_id}"
-                ),
-            )
-        )
-
-    migrated[
-        "operation_id"
-    ] = operation_id
-
-    return (
-        CreatorVoiceDeliveryState
-        .from_mapping(
-            migrated
-        )
-    )
-
-
-CREATOR_DRAFT_SCHEMA_VERSION = 5
+CREATOR_DRAFT_SCHEMA_VERSION = 3
 
 _STAGE_IDS = tuple(
     stage.id
@@ -1758,6 +1682,12 @@ class CreatorDraft:
         CreatorVoiceDeliveryState
     ) = CreatorVoiceDeliveryState()
 
+    ready_greeting_state: (
+        CreatorReadyGreetingState
+    ) = CreatorReadyGreetingState()
+
+    ready_greeting: str | None = None
+
     schema_version: int = (
         CREATOR_DRAFT_SCHEMA_VERSION
     )
@@ -1975,6 +1905,87 @@ class CreatorDraft:
                 "CreatorVoiceDeliveryState"
             )
 
+        if not isinstance(
+            self.ready_greeting_state,
+            CreatorReadyGreetingState,
+        ):
+            raise TypeError(
+                "ready_greeting_state must be a "
+                "CreatorReadyGreetingState"
+            )
+
+        restart_safe_ready_greeting = (
+            self.ready_greeting_state
+        )
+
+        if (
+            restart_safe_ready_greeting
+            .status
+            .value
+            == "generating"
+        ):
+            restart_safe_ready_greeting = (
+                CreatorReadyGreetingState
+                .interrupted(
+                    attempt_number=(
+                        restart_safe_ready_greeting
+                        .attempt_number
+                    ),
+                    error_message=(
+                        "Ready greeting generation "
+                        "was interrupted before completion."
+                    ),
+                )
+            )
+
+        ready_greeting = self.ready_greeting
+
+        if ready_greeting is not None:
+            if not isinstance(
+                ready_greeting,
+                str,
+            ):
+                raise TypeError(
+                    "ready_greeting must be a "
+                    "string or None"
+                )
+
+            ready_greeting = (
+                ready_greeting.strip()
+            )
+
+            if not ready_greeting:
+                raise ValueError(
+                    "ready_greeting cannot be blank"
+                )
+
+            object.__setattr__(
+                self,
+                "ready_greeting",
+                ready_greeting,
+            )
+
+        if (
+            ready_greeting is not None
+            and not (
+                restart_safe_ready_greeting
+                .ready
+            )
+        ):
+            raise ValueError(
+                "ready_greeting requires "
+                "ready lifecycle state"
+            )
+
+        if (
+            restart_safe_ready_greeting.ready
+            and ready_greeting is None
+        ):
+            raise ValueError(
+                "ready lifecycle state requires "
+                "persisted greeting text"
+            )
+
         restart_safe_voice_delivery = (
             mark_voice_delivery_interrupted(
                 self.voice_delivery_state
@@ -2137,6 +2148,12 @@ class CreatorDraft:
             restart_safe_voice_delivery,
         )
 
+        object.__setattr__(
+            self,
+            "ready_greeting_state",
+            restart_safe_ready_greeting,
+        )
+
     @classmethod
     def capture(
         cls,
@@ -2152,6 +2169,8 @@ class CreatorDraft:
         voice_setup_workspace=None,
         voice_setup_resolution=None,
         voice_delivery_state=None,
+        ready_greeting_state=None,
+        ready_greeting=None,
     ):
         """
         Capture restart-safe state from the current in-memory creator.
@@ -2200,6 +2219,11 @@ class CreatorDraft:
         if voice_delivery_state is None:
             voice_delivery_state = (
                 CreatorVoiceDeliveryState()
+            )
+
+        if ready_greeting_state is None:
+            ready_greeting_state = (
+                CreatorReadyGreetingState()
             )
 
         session_state = (
@@ -2261,6 +2285,12 @@ class CreatorDraft:
             ),
             voice_delivery_state=(
                 voice_delivery_state
+            ),
+            ready_greeting_state=(
+                ready_greeting_state
+            ),
+            ready_greeting=(
+                ready_greeting
             ),
         )
 
@@ -2339,6 +2369,14 @@ class CreatorDraft:
                 .voice_delivery_state
                 .to_mapping()
             ),
+            "ready_greeting_state": (
+                self
+                .ready_greeting_state
+                .to_mapping()
+            ),
+            "ready_greeting": (
+                self.ready_greeting
+            ),
         }
 
     @classmethod
@@ -2375,10 +2413,7 @@ class CreatorDraft:
             )
             or schema_version
             not in {
-                1,
                 2,
-                3,
-                4,
                 CREATOR_DRAFT_SCHEMA_VERSION,
             }
         ):
@@ -2400,14 +2435,17 @@ class CreatorDraft:
             "review",
         }
 
-        if schema_version >= 3:
-            expected_fields.add(
-                "voice_setup"
-            )
-
-        if schema_version >= 4:
-            expected_fields.add(
-                "voice_delivery"
+        if (
+            schema_version
+            == CREATOR_DRAFT_SCHEMA_VERSION
+        ):
+            expected_fields.update(
+                {
+                    "voice_setup",
+                    "voice_delivery",
+                    "ready_greeting_state",
+                    "ready_greeting",
+                }
             )
 
         _require_exact_keys(
@@ -2446,22 +2484,15 @@ class CreatorDraft:
         legacy_voice_selection = None
 
         if review_value is not None:
-            if schema_version == 1:
-                expected_review_fields = {
-                    "synthesis",
-                    "synthesis_edited",
-                }
-            elif schema_version == 2:
-                expected_review_fields = {
-                    "synthesis",
-                    "synthesis_edited",
-                    "voice_selection",
-                }
-            else:
-                expected_review_fields = {
-                    "synthesis",
-                    "synthesis_edited",
-                }
+            expected_review_fields = {
+                "synthesis",
+                "synthesis_edited",
+            }
+
+            if schema_version == 2:
+                expected_review_fields.add(
+                    "voice_selection"
+                )
 
             _require_exact_keys(
                 review_value,
@@ -2539,7 +2570,20 @@ class CreatorDraft:
             CreatorVoiceSetupResolution()
         )
 
-        if schema_version >= 3:
+        voice_delivery_state = (
+            CreatorVoiceDeliveryState()
+        )
+
+        ready_greeting_state = (
+            CreatorReadyGreetingState()
+        )
+
+        ready_greeting = None
+
+        if (
+            schema_version
+            == CREATOR_DRAFT_SCHEMA_VERSION
+        ):
             voice_setup_value = value[
                 "voice_setup"
             ]
@@ -2572,32 +2616,6 @@ class CreatorDraft:
                 )
             )
 
-        elif isinstance(
-            legacy_voice_selection,
-            DeferredVoiceSelection,
-        ):
-            voice_setup_resolution = (
-                CreatorVoiceSetupResolution
-                .deferred()
-            )
-
-        voice_delivery_state = (
-            CreatorVoiceDeliveryState()
-        )
-
-        if schema_version == 4:
-            voice_delivery_state = (
-                _schema_four_voice_delivery_from_mapping(
-                    value[
-                        "voice_delivery"
-                    ],
-                    draft_id=value[
-                        "draft_id"
-                    ],
-                )
-            )
-
-        elif schema_version >= 5:
             voice_delivery_state = (
                 CreatorVoiceDeliveryState
                 .from_mapping(
@@ -2605,6 +2623,28 @@ class CreatorDraft:
                         "voice_delivery"
                     ]
                 )
+            )
+
+            ready_greeting_state = (
+                CreatorReadyGreetingState
+                .from_mapping(
+                    value[
+                        "ready_greeting_state"
+                    ]
+                )
+            )
+
+            ready_greeting = value[
+                "ready_greeting"
+            ]
+
+        elif isinstance(
+            legacy_voice_selection,
+            DeferredVoiceSelection,
+        ):
+            voice_setup_resolution = (
+                CreatorVoiceSetupResolution
+                .deferred()
             )
 
         return cls(
@@ -2668,6 +2708,12 @@ class CreatorDraft:
             ),
             voice_delivery_state=(
                 voice_delivery_state
+            ),
+            ready_greeting_state=(
+                ready_greeting_state
+            ),
+            ready_greeting=(
+                ready_greeting
             ),
             schema_version=(
                 CREATOR_DRAFT_SCHEMA_VERSION

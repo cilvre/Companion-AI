@@ -431,6 +431,62 @@ def test_persistent_session_restores_visible_transcript(
     ]
 
 
+def test_persistent_session_restores_bootstrap_greeting_without_temporal_conversation(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    greeting = (
+        "Hey — I’m Rowan. "
+        "I’m glad you’re here."
+    )
+
+    saved = store.save_bootstrap_greeting(
+        greeting
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    entries = (
+        companion_session.transcript()
+    )
+
+    assert len(entries) == 1
+
+    entry = entries[0]
+
+    assert entry.role == "companion"
+    assert entry.text == greeting
+    assert entry.turn_source == "creator"
+    assert entry.kind == "ready_greeting"
+
+    assert (
+        entry.message_id
+        == saved.messages[0].message_id
+    )
+
+    assert (
+        entry.exchange_id
+        == saved.exchange_id
+    )
+
+    assert (
+        companion_session
+        ._restored_temporal_pending
+        is False
+    )
+
+
 def test_persistent_session_reconciles_abandoned_turn_before_restore(
     tmp_path,
 ):
