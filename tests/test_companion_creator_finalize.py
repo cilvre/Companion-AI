@@ -35,6 +35,9 @@ from app.creator.voice_identity import (
 from app.creator.voice_resolution import (
     CreatorVoiceSetupResolution,
 )
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+)
 from app.prompt_template import (
     missing_prompt_markers,
 )
@@ -139,6 +142,20 @@ def canonical_voice_identity():
     )
 
 
+def ready_voice_delivery():
+    return (
+        CreatorVoiceDeliveryState
+        .provisioned(
+            "qwen",
+            "runtime-rowan-001",
+            operation_id=(
+                "operation-rowan-001"
+            ),
+            attempt_number=1,
+        )
+    )
+
+
 def review_with_voice(
     voice,
     *,
@@ -154,7 +171,7 @@ def review_with_voice(
     )
 
 
-def test_canonical_resolution_finalizes_without_runtime_delivery():
+def test_canonical_resolution_finalizes_with_ready_runtime_delivery():
     voice = canonical_voice_identity()
 
     review = CompanionCreationReview(
@@ -170,6 +187,9 @@ def test_canonical_resolution_finalizes_without_runtime_delivery():
                 voice
             )
         ),
+        voice_delivery_state=(
+            ready_voice_delivery()
+        ),
     )
 
     assert (
@@ -184,14 +204,18 @@ def test_canonical_resolution_finalizes_without_runtime_delivery():
 
     assert (
         seed.voice_provider
-        is None
+        == "qwen"
     )
 
     assert (
         seed.voice_name
-        is None
+        == "runtime-rowan-001"
     )
 
+    assert (
+        seed.voice_name
+        != voice.canonical_voice_id
+    )
 
 def test_resolution_is_authoritative_over_legacy_review_selection():
     voice = canonical_voice_identity()
@@ -206,6 +230,9 @@ def test_resolution_is_authoritative_over_legacy_review_selection():
                 voice
             )
         ),
+        voice_delivery_state=(
+            ready_voice_delivery()
+        ),
     )
 
     assert (
@@ -215,14 +242,110 @@ def test_resolution_is_authoritative_over_legacy_review_selection():
 
     assert (
         seed.voice_provider
-        is None
+        == "qwen"
     )
 
     assert (
         seed.voice_name
-        is None
+        == "runtime-rowan-001"
     )
 
+def test_canonical_resolution_rejects_missing_runtime_delivery():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="requires ready runtime voice delivery",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution=(
+                CreatorVoiceSetupResolution
+                .accepted(
+                    canonical_voice_identity()
+                )
+            ),
+        )
+
+
+def test_canonical_resolution_rejects_nonready_runtime_delivery():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    delivery = (
+        CreatorVoiceDeliveryState
+        .provisioning(
+            "qwen",
+            operation_id=(
+                "operation-rowan-001"
+            ),
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="requires ready runtime voice delivery",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution=(
+                CreatorVoiceSetupResolution
+                .accepted(
+                    canonical_voice_identity()
+                )
+            ),
+            voice_delivery_state=delivery,
+        )
+
+
+def test_non_voice_resolution_rejects_started_runtime_delivery():
+    review = CompanionCreationReview(
+        draft=draft(),
+        synthesis=synthesis(),
+    )
+
+    delivery = (
+        CreatorVoiceDeliveryState
+        .provisioning(
+            "qwen",
+            operation_id=(
+                "operation-rowan-001"
+            ),
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot have runtime voice delivery",
+    ):
+        finalize_creation_review(
+            review,
+            voice_resolution=(
+                CreatorVoiceSetupResolution
+                .no_voice()
+            ),
+            voice_delivery_state=delivery,
+        )
+
+
+def test_legacy_finalization_rejects_new_delivery_state():
+    with pytest.raises(
+        ValueError,
+        match="only valid when voice_resolution",
+    ):
+        finalize_creation_review(
+            review_with_voice(
+                existing_voice()
+            ),
+            voice_delivery_state=(
+                ready_voice_delivery()
+            ),
+        )
 
 @pytest.mark.parametrize(
     "resolution,expected",
@@ -315,6 +438,9 @@ def test_resolution_path_rejects_materialized_voice_asset():
                     provider_id="speech",
                     voice_id="runtime-asset",
                 )
+            ),
+            voice_delivery_state=(
+                ready_voice_delivery()
             ),
         )
 

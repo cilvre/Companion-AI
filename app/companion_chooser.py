@@ -4574,10 +4574,18 @@ class CompanionChooserState:
                     "must be ready before creation"
                 )
 
+            voice_delivery_state = (
+                self._creator_state
+                .voice_delivery_state()
+            )
+
             seed = finalize_creation_review(
                 review,
                 voice_resolution=(
                     voice_resolution
+                ),
+                voice_delivery_state=(
+                    voice_delivery_state
                 ),
             )
 

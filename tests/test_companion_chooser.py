@@ -12611,6 +12611,21 @@ def test_browser_creator_accepts_generated_candidate_as_named_canonical_voice(
             == canonical
         )
 
+        assert (
+            created.voice_provider
+            == "qwen"
+        )
+
+        assert (
+            created.voice_name
+            == "runtime-rowan-test"
+        )
+
+        assert (
+            created.voice_name
+            != canonical.canonical_voice_id
+        )
+
         finished_asset = (
             CanonicalVoiceAssetStore(
                 created.data_dir

@@ -20,6 +20,9 @@ from app.creator.voice_selection import (
 from app.creator.voice_resolution import (
     CreatorVoiceSetupResolution,
 )
+from app.creator.voice_delivery import (
+    CreatorVoiceDeliveryState,
+)
 
 
 def _clean_required_text(
@@ -240,13 +243,14 @@ def _resolve_voice(
 def _resolve_voice_setup_resolution(
     voice_resolution,
     materialized_voice,
+    voice_delivery_state,
 ):
     """
-    Resolve the new Voice Setup semantic contract for companion creation.
+    Resolve canonical Voice Setup and its provider-owned runtime delivery.
 
-    Canonical acceptance and non-voice dispositions are already durable
-    creator outcomes. Runtime delivery provisioning is deliberately outside
-    this boundary.
+    Canonical voice identity belongs to Companion AI. Runtime provider and
+    voice identifiers come only from a successfully provisioned delivery
+    state and are never derived from canonical identity.
     """
 
     if not isinstance(
@@ -270,19 +274,62 @@ def _resolve_voice_setup_resolution(
             "before companion finalization"
         )
 
+    if (
+        voice_delivery_state is not None
+        and not isinstance(
+            voice_delivery_state,
+            CreatorVoiceDeliveryState,
+        )
+    ):
+        raise TypeError(
+            "voice_delivery_state must be a "
+            "CreatorVoiceDeliveryState or None"
+        )
+
+    canonical_voice = (
+        voice_resolution.canonical_voice
+    )
+
     disposition = (
         voice_resolution.disposition
     )
 
+    if canonical_voice is not None:
+        if (
+            voice_delivery_state is None
+            or not voice_delivery_state.ready
+        ):
+            raise ValueError(
+                "Accepted canonical voice requires "
+                "ready runtime voice delivery"
+            )
+
+        return (
+            canonical_voice,
+            None,
+            voice_delivery_state.provider_id,
+            voice_delivery_state.voice_id,
+        )
+
+    if (
+        voice_delivery_state is not None
+        and voice_delivery_state.started
+    ):
+        raise ValueError(
+            "A deferred or no-voice resolution "
+            "cannot have runtime voice delivery"
+        )
+
     return (
-        voice_resolution.canonical_voice,
+        None,
         (
             disposition.value
             if disposition is not None
             else None
         ),
+        None,
+        None,
     )
-
 
 def finalize_creation_review(
     review,
@@ -290,6 +337,7 @@ def finalize_creation_review(
     companion_id=None,
     materialized_voice=None,
     voice_resolution=None,
+    voice_delivery_state=None,
 ):
     """
     Convert an accepted creator review into the existing CompanionSeed
@@ -318,6 +366,12 @@ def finalize_creation_review(
         )
 
     if voice_resolution is None:
+        if voice_delivery_state is not None:
+            raise ValueError(
+                "voice_delivery_state is only valid "
+                "when voice_resolution is supplied"
+            )
+
         voice_provider, voice_name = (
             _resolve_voice(
                 review,
@@ -332,13 +386,13 @@ def finalize_creation_review(
         (
             canonical_voice,
             voice_disposition,
+            voice_provider,
+            voice_name,
         ) = _resolve_voice_setup_resolution(
             voice_resolution,
             materialized_voice,
+            voice_delivery_state,
         )
-
-        voice_provider = None
-        voice_name = None
 
     memories = (
         starting_context_to_seed_memories(
