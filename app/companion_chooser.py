@@ -37,6 +37,15 @@ from datetime import (
 )
 from uuid import uuid4
 
+from app.speech_provider import (
+    RuntimeSpeechProviderUnavailable,
+    SpeechSynthesisRequest,
+    resolve_runtime_speech_provider,
+)
+from app.speech_text import (
+    prepare_text_for_speech,
+)
+
 from app.companion import CompanionProfile
 from app.companion_creation import (
     CompanionCreationConflict,
@@ -2930,6 +2939,8 @@ class CompanionChooserState:
         self._created_companion = None
         self._created_draft_id = None
         self._creator_cleanup_warning = None
+        self._created_ready_greeting = None
+        self._created_ready_audio_path = None
 
         self._model_info = model_info
         self._model_readiness = None
@@ -4592,9 +4603,6 @@ class CompanionChooserState:
             if seed.canonical_voice is None:
                 companion = create_companion(
                     seed,
-                    ready_greeting=(
-                        ready_greeting
-                    ),
                 )
             else:
                 publisher = (
@@ -4614,9 +4622,6 @@ class CompanionChooserState:
                     seed,
                     canonical_voice_asset_publisher=(
                         publisher
-                    ),
-                    ready_greeting=(
-                        ready_greeting
                     ),
                 )
 
@@ -4641,6 +4646,12 @@ class CompanionChooserState:
 
             self._creator_state.mark_creation_succeeded()
 
+            self._created_ready_greeting = (
+                ready_greeting
+            )
+
+            self._created_ready_audio_path = None
+
             warning = (
                 self
                 ._cleanup_created_draft_locked()
@@ -4656,6 +4667,179 @@ class CompanionChooserState:
     ) -> CompanionProfile | None:
         with self._lock:
             return self._created_companion
+
+    def serialized_creator_completion(
+        self,
+    ):
+        """
+        Return process-local finalized Creator completion state.
+
+        The Ready greeting is intentionally separate from both the deleted
+        Creator draft and runtime conversation history. Creation does not
+        select or activate the companion.
+        """
+
+        with self._lock:
+            companion = (
+                self._created_companion
+            )
+
+            greeting = (
+                self._created_ready_greeting
+            )
+
+            warning = (
+                self._creator_cleanup_warning
+            )
+
+            if (
+                companion is None
+                or greeting is None
+            ):
+                return None
+
+            return {
+                "created": {
+                    "id": companion.id,
+                    "display_name": (
+                        companion.display_name
+                    ),
+                },
+                "ready_greeting": greeting,
+                "audio_available": bool(
+                    companion.voice_provider
+                    and companion.voice_name
+                ),
+                "draft_cleanup_warning": (
+                    warning
+                ),
+            }
+
+    def created_ready_greeting_audio(
+        self,
+        application_settings,
+    ) -> Path:
+        """
+        Synthesize the finalized Creator Ready greeting without activation.
+
+        The created CompanionProfile owns provider/runtime voice identity.
+        Application settings own provider transport/configuration.
+        """
+
+        with self._lock:
+            companion = (
+                self._created_companion
+            )
+
+            greeting = (
+                self._created_ready_greeting
+            )
+
+            cached = (
+                self._created_ready_audio_path
+            )
+
+        if (
+            companion is None
+            or greeting is None
+        ):
+            raise LookupError(
+                "Creator completion is not available"
+            )
+
+        if cached is not None:
+            cached_path = Path(
+                cached
+            ).expanduser()
+
+            if cached_path.is_file():
+                return cached_path
+
+        if (
+            companion.voice_provider is None
+            or companion.voice_name is None
+        ):
+            raise ValueError(
+                "This companion does not have "
+                "a finalized voice"
+            )
+
+        spoken_text = prepare_text_for_speech(
+            greeting
+        )
+
+        if not spoken_text:
+            raise ValueError(
+                "The Ready greeting contains "
+                "no speakable text"
+            )
+
+        settings = (
+            application_settings.state()
+        )
+
+        provider = (
+            resolve_runtime_speech_provider(
+                companion.voice_provider,
+                settings.speech_provider,
+            )
+        )
+
+        request = SpeechSynthesisRequest(
+            text=spoken_text,
+            companion_id=companion.id,
+            voice_id=companion.voice_name,
+        )
+
+        output = provider.synthesize(
+            request
+        )
+
+        if not output:
+            raise RuntimeError(
+                "Speech provider returned no "
+                "Ready greeting audio"
+            )
+
+        output_path = Path(
+            output
+        ).expanduser()
+
+        if not output_path.is_file():
+            raise FileNotFoundError(
+                "Ready greeting audio file "
+                "was not found"
+            )
+
+        with self._lock:
+            if (
+                self._created_companion
+                is not companion
+                or self._created_ready_greeting
+                != greeting
+            ):
+                raise RuntimeError(
+                    "Creator completion changed "
+                    "during greeting synthesis"
+                )
+
+            existing = (
+                self._created_ready_audio_path
+            )
+
+            if existing is not None:
+                existing_path = Path(
+                    existing
+                ).expanduser()
+
+                if existing_path.is_file():
+                    return existing_path
+
+            self._created_ready_audio_path = (
+                output_path
+            )
+
+        return output_path
 
     def serialized_model_status(
         self,
@@ -4828,6 +5012,8 @@ class CompanionChooserState:
             self._created_companion = None
             self._created_draft_id = None
             self._creator_cleanup_warning = None
+            self._created_ready_greeting = None
+            self._created_ready_audio_path = None
 
             return session
 
@@ -4913,6 +5099,8 @@ class CompanionChooserState:
             self._created_companion = None
             self._created_draft_id = None
             self._creator_cleanup_warning = None
+            self._created_ready_greeting = None
+            self._created_ready_audio_path = None
 
             return session
 
@@ -6450,6 +6638,104 @@ class CompanionChooserRequestHandler(
             }
         )
 
+    def _serve_creator_completion(
+        self,
+    ):
+        completion = (
+            self.chooser_state
+            .serialized_creator_completion()
+        )
+
+        if completion is None:
+            self._send_json_error(
+                "Creator completion is not available",
+                status=409,
+            )
+            return
+
+        self._send_json(
+            {
+                "completion": completion,
+            }
+        )
+
+    def _handle_creator_ready_audio(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        if payload:
+            self._send_json_error(
+                "Ready greeting audio request "
+                "must be an empty object",
+                status=400,
+            )
+            return
+
+        try:
+            audio_path = (
+                self.chooser_state
+                .created_ready_greeting_audio(
+                    self.server
+                    .application_settings
+                )
+            )
+        except (
+            LookupError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            RuntimeSpeechProviderUnavailable,
+            FileNotFoundError,
+            OSError,
+            RuntimeError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        try:
+            content = audio_path.read_bytes()
+        except OSError as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+
+        if not content:
+            self._send_json_error(
+                "Ready greeting audio is empty",
+                status=503,
+            )
+            return
+
+        content_type = (
+            mimetypes.guess_type(
+                audio_path.name
+            )[0]
+            or "audio/wav"
+        )
+
+        self._send_bytes(
+            content,
+            content_type=content_type,
+        )
+
     def _send_avatar(
         self,
         companion_id,
@@ -7269,6 +7555,11 @@ class CompanionChooserRequestHandler(
                 self.chooser_state
                 .creator_state()
                 .started()
+                or (
+                    self.chooser_state
+                    .created_companion()
+                    is not None
+                )
             ):
                 self._send_json_error(
                     "Companion creator has not "
@@ -7312,6 +7603,13 @@ class CompanionChooserRequestHandler(
                     ),
                 }
             )
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/completion"
+        ):
+            self._serve_creator_completion()
             return
 
         if (
@@ -7436,6 +7734,13 @@ class CompanionChooserRequestHandler(
         parsed = urlparse(
             self.path
         )
+
+        if (
+            parsed.path
+            == "/api/creator/ready-audio"
+        ):
+            self._handle_creator_ready_audio()
+            return
 
         if (
             parsed.path

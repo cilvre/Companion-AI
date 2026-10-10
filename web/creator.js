@@ -1797,6 +1797,388 @@ async function saveReviewChanges(
 }
 
 
+async function playCreatorReadyGreetingAudio(
+  status
+) {
+  status.textContent = (
+    "Playing their greeting…"
+  );
+
+  const response = await fetch(
+    "/api/creator/ready-audio",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    }
+  );
+
+  if (!response.ok) {
+    let message = (
+      "The greeting audio could not be played."
+    );
+
+    try {
+      const payload = await response.json();
+
+      if (
+        payload
+        && payload.error
+      ) {
+        message = payload.error;
+      }
+    } catch (_error) {
+      // Keep the stable user-facing fallback.
+    }
+
+    throw new Error(
+      message
+    );
+  }
+
+  const audioBlob = await response.blob();
+
+  if (
+    !audioBlob
+    || audioBlob.size <= 0
+  ) {
+    throw new Error(
+      "The greeting audio returned no audio."
+    );
+  }
+
+  const objectUrl = URL.createObjectURL(
+    audioBlob
+  );
+
+  const audio = new Audio(
+    objectUrl
+  );
+
+  let cleanedUp = false;
+
+  const cleanup = () => {
+    if (cleanedUp) {
+      return;
+    }
+
+    cleanedUp = true;
+
+    URL.revokeObjectURL(
+      objectUrl
+    );
+  };
+
+  audio.addEventListener(
+    "ended",
+    cleanup,
+    {
+      once: true,
+    }
+  );
+
+  audio.addEventListener(
+    "error",
+    cleanup,
+    {
+      once: true,
+    }
+  );
+
+  try {
+    await audio.play();
+
+    status.textContent = (
+      "Greeting played."
+    );
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+
+function renderCreatorCompletion(
+  completion,
+  {
+    autoplay = false,
+  } = {}
+) {
+  if (
+    !completion
+    || !completion.created
+    || !completion.created.display_name
+    || !completion.ready_greeting
+  ) {
+    throw new Error(
+      "Creator completion is incomplete."
+    );
+  }
+
+  if (synthesisPollTimer !== null) {
+    clearTimeout(
+      synthesisPollTimer
+    );
+
+    synthesisPollTimer = null;
+  }
+
+  clearCreatorError();
+
+  document.body.dataset.creatorStage = (
+    "creation"
+  );
+
+  stageTitle.textContent = "Ready";
+
+  progressText.textContent = (
+    `${completion.created.display_name} is ready.`
+  );
+
+  synthesisStatusRoot.replaceChildren();
+  synthesisAlertRoot.replaceChildren();
+  synthesisAlertRoot.hidden = true;
+
+  questionsRoot.replaceChildren();
+
+  const section = document.createElement(
+    "section"
+  );
+
+  section.className = (
+    "settings-card creator-ready-completion"
+  );
+
+  const heading = document.createElement(
+    "h2"
+  );
+
+  heading.textContent = (
+    `${completion.created.display_name} is ready`
+  );
+
+  const guidance = document.createElement(
+    "p"
+  );
+
+  guidance.textContent = (
+    "Companion creation is complete."
+  );
+
+  const greeting = document.createElement(
+    "p"
+  );
+
+  greeting.className = (
+    "creator-review-section"
+  );
+
+  greeting.textContent = (
+    completion.ready_greeting
+  );
+
+  section.append(
+    heading,
+    guidance,
+    greeting
+  );
+
+  if (completion.audio_available) {
+    const audioActions = document.createElement(
+      "div"
+    );
+
+    audioActions.className = (
+      "creator-review-actions"
+    );
+
+    const replayButton = document.createElement(
+      "button"
+    );
+
+    replayButton.type = "button";
+    replayButton.className = (
+      "secondary-button"
+    );
+
+    replayButton.textContent = (
+      "Play greeting again"
+    );
+
+    const audioStatus = document.createElement(
+      "p"
+    );
+
+    audioStatus.className = (
+      "creator-review-saved"
+    );
+
+    const play = async () => {
+      replayButton.disabled = true;
+
+      try {
+        await playCreatorReadyGreetingAudio(
+          audioStatus
+        );
+      } catch (error) {
+        audioStatus.textContent = (
+          "The greeting is ready, but your browser "
+          + "did not play it automatically. "
+          + "Use the button to try again."
+        );
+
+        showCreatorError(
+          error.message
+          || "Could not play the greeting audio."
+        );
+      } finally {
+        replayButton.disabled = false;
+      }
+    };
+
+    replayButton.addEventListener(
+      "click",
+      play
+    );
+
+    audioActions.append(
+      replayButton
+    );
+
+    section.append(
+      audioActions,
+      audioStatus
+    );
+
+    if (autoplay) {
+      play();
+    }
+  }
+
+  if (completion.draft_cleanup_warning) {
+    const warning = document.createElement(
+      "p"
+    );
+
+    warning.className = (
+      "creator-review-saved"
+    );
+
+    warning.textContent = (
+      completion.draft_cleanup_warning
+    );
+
+    section.appendChild(
+      warning
+    );
+  }
+
+  questionsRoot.appendChild(
+    section
+  );
+
+  stopForNowButton.textContent = (
+    "Back to companions"
+  );
+
+  stopForNowButton.disabled = false;
+
+  stopForNowNote.textContent = (
+    "Choose this companion from the companion list "
+    + "when you are ready to start chatting."
+  );
+
+  if (motionToggle) {
+    const motionLabel = (
+      motionToggle.closest(
+        ".creator-motion-toggle"
+      )
+    );
+
+    if (motionLabel) {
+      motionLabel.hidden = true;
+    }
+  }
+}
+
+
+async function loadCreatorCompletion({
+  autoplay = false,
+} = {}) {
+  const response = await fetch(
+    "/api/creator/completion",
+    {
+      cache: "no-store",
+    }
+  );
+
+  if (response.status === 409) {
+    return false;
+  }
+
+  let payload = null;
+
+  try {
+    payload = await response.json();
+  } catch (_error) {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      (
+        payload
+        && payload.error
+      )
+        ? payload.error
+        : "Could not load Creator completion."
+    );
+  }
+
+  if (
+    !payload
+    || !payload.completion
+  ) {
+    throw new Error(
+      "Creator completion response is incomplete."
+    );
+  }
+
+  renderCreatorCompletion(
+    payload.completion,
+    {
+      autoplay,
+    }
+  );
+
+  return true;
+}
+
+
+async function initializeCreatorPage() {
+  try {
+    const completed = await loadCreatorCompletion({
+      autoplay: true,
+    });
+
+    if (completed) {
+      return;
+    }
+  } catch (error) {
+    showCreatorError(
+      error.message
+      || "Could not load Creator completion."
+    );
+
+    return;
+  }
+
+  await loadCreatorState();
+}
+
+
 async function createCompanionFromVoiceSetup(
   button,
   status
@@ -1869,9 +2251,18 @@ async function createCompanionFromVoiceSetup(
       `${payload.created.display_name} was created.`
     );
 
-    window.location.assign(
-      "/"
+    const completionLoaded = (
+      await loadCreatorCompletion({
+        autoplay: true,
+      })
     );
+
+    if (!completionLoaded) {
+      throw new Error(
+        "Companion creation completed, but "
+        + "the Ready screen is unavailable."
+      );
+    }
   } catch (error) {
     status.textContent = (
       error.message
@@ -4163,4 +4554,4 @@ stopForNowButton.addEventListener(
 
 initializeCreatorMotionPreference();
 
-loadCreatorState();
+initializeCreatorPage();

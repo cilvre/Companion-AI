@@ -8322,7 +8322,7 @@ def test_browser_creator_create_persists_and_registers_profile(
     ) == 1
 
 
-def test_browser_creator_creation_hands_exact_ready_greeting_to_transaction(
+def test_browser_creator_completion_survives_successful_draft_cleanup(
     chooser_server,
     tmp_path,
     monkeypatch,
@@ -8338,39 +8338,12 @@ def test_browser_creator_creation_hands_exact_ready_greeting_to_transaction(
         )
     )
 
-    expected = (
+    expected_greeting = (
         creator_state
         .ready_greeting()
     )
 
-    assert expected is not None
-
-    real_create = (
-        chooser.create_companion
-    )
-
-    captured = []
-
-    def capture_create(
-        seed,
-        **kwargs,
-    ):
-        captured.append(
-            kwargs.get(
-                "ready_greeting"
-            )
-        )
-
-        return real_create(
-            seed,
-            **kwargs,
-        )
-
-    monkeypatch.setattr(
-        chooser,
-        "create_companion",
-        capture_create,
-    )
+    assert expected_greeting is not None
 
     post_json(
         chooser_server,
@@ -8378,9 +8351,241 @@ def test_browser_creator_creation_hands_exact_ready_greeting_to_transaction(
         {},
     )
 
-    assert captured == [
-        expected,
+    assert creator_state.session() is None
+    assert creator_state.ready_greeting() is None
+
+    completion = read_json(
+        chooser_server,
+        "/api/creator/completion",
+    )[
+        "completion"
     ]
+
+    assert completion == {
+        "created": {
+            "id": "rowan-vale",
+            "display_name": "Rowan Vale",
+        },
+        "ready_greeting": expected_greeting,
+        "audio_available": False,
+        "draft_cleanup_warning": None,
+    }
+
+    assert (
+        chooser_server
+        .chooser_state
+        .selected_companion()
+        is None
+    )
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/creator",
+        ),
+        timeout=2,
+    ) as response:
+        assert response.status == 200
+
+
+def test_browser_creator_ready_audio_uses_finalized_runtime_voice_and_caches(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    expected_greeting = (
+        creator_state
+        .ready_greeting()
+    )
+
+    assert expected_greeting is not None
+
+    post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    state = (
+        chooser_server
+        .chooser_state
+    )
+
+    created = (
+        state.created_companion()
+    )
+
+    assert created is not None
+
+    # Final runtime delivery persistence is already covered by the
+    # canonical-voice creation tests. This test isolates the Creator
+    # completion audio seam using exactly that finalized provider-owned
+    # delivery shape.
+    finalized = SimpleNamespace(
+        id=created.id,
+        display_name=(
+            created.display_name
+        ),
+        voice_provider="qwen",
+        voice_name=(
+            "runtime-rowan-test"
+        ),
+    )
+
+    with state._lock:
+        state._created_companion = (
+            finalized
+        )
+
+        state._created_ready_audio_path = (
+            None
+        )
+
+    completion = read_json(
+        chooser_server,
+        "/api/creator/completion",
+    )[
+        "completion"
+    ]
+
+    assert (
+        completion[
+            "audio_available"
+        ]
+        is True
+    )
+
+    audio_path = (
+        tmp_path
+        / "creator-ready.wav"
+    )
+
+    audio_bytes = (
+        b"RIFF"
+        + (b"\x00" * 4)
+        + b"WAVE"
+        + b"creator-ready"
+    )
+
+    audio_path.write_bytes(
+        audio_bytes
+    )
+
+    resolved = []
+    generated = []
+
+    class FakeProvider:
+        def synthesize(
+            self,
+            request,
+        ):
+            generated.append(
+                request
+            )
+
+            return str(
+                audio_path
+            )
+
+    configured_selection = object()
+
+    def fake_resolve(
+        provider_id,
+        selection,
+    ):
+        resolved.append(
+            (
+                provider_id,
+                selection,
+            )
+        )
+
+        return FakeProvider()
+
+    monkeypatch.setattr(
+        chooser,
+        "resolve_runtime_speech_provider",
+        fake_resolve,
+    )
+
+    chooser_server.application_settings = (
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=(
+                    configured_selection
+                ),
+            )
+        )
+    )
+
+    def fetch_audio():
+        request = Request(
+            server_url(
+                chooser_server,
+                "/api/creator/ready-audio",
+            ),
+            data=b"{}",
+            headers={
+                "Content-Type": (
+                    "application/json"
+                ),
+            },
+            method="POST",
+        )
+
+        with urlopen(
+            request,
+            timeout=2,
+        ) as response:
+            return response.read()
+
+    assert fetch_audio() == audio_bytes
+    assert fetch_audio() == audio_bytes
+
+    assert resolved == [
+        (
+            "qwen",
+            configured_selection,
+        ),
+    ]
+
+    assert len(generated) == 1
+
+    request = generated[0]
+
+    assert request.text == (
+        chooser.prepare_text_for_speech(
+            expected_greeting
+        )
+    )
+
+    assert (
+        request.companion_id
+        == "rowan-vale"
+    )
+
+    assert (
+        request.voice_id
+        == "runtime-rowan-test"
+    )
+
+    assert (
+        state.selected_companion()
+        is None
+    )
 
 
 def test_browser_creator_collision_preserves_review_and_draft(
@@ -8868,7 +9073,7 @@ def test_browser_creator_concurrent_create_requests_persist_once(
 
 
 
-def test_creator_javascript_returns_created_companion_to_chooser(
+def test_creator_javascript_finishes_on_ready_screen_before_chooser(
     chooser_server,
 ):
     with urlopen(
@@ -8904,13 +9109,61 @@ def test_creator_javascript_returns_created_companion_to_chooser(
     )
 
     assert (
-        "window.location.assign("
+        "loadCreatorCompletion"
         in creation_flow
     )
 
     assert (
-        '"/"'
-        in creation_flow
+        "window.location.assign("
+        not in creation_flow
+    )
+
+    assert (
+        '"/api/creator/completion"'
+        in javascript
+    )
+
+    assert (
+        '"/api/creator/ready-audio"'
+        in javascript
+    )
+
+    assert (
+        "renderCreatorCompletion"
+        in javascript
+    )
+
+    assert (
+        "playCreatorReadyGreetingAudio"
+        in javascript
+    )
+
+    assert (
+        "new Audio("
+        in javascript
+    )
+
+    assert (
+        '"Back to companions"'
+        in javascript
+    )
+
+    assert (
+        "initializeCreatorPage"
+        in javascript
+    )
+
+    completion_lookup = javascript.index(
+        '"/api/creator/completion"'
+    )
+
+    creator_state_lookup = javascript.rindex(
+        '"/api/creator/state"'
+    )
+
+    assert (
+        completion_lookup
+        < creator_state_lookup
     )
 
 

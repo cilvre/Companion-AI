@@ -562,7 +562,7 @@ def test_create_companion_builds_profile_and_database(
         conn.close()
 
 
-def test_create_companion_seeds_ready_greeting_into_runtime_store(
+def test_create_companion_does_not_create_conversation_history(
     tmp_path,
 ):
     from app.companion_creation import (
@@ -583,11 +583,6 @@ def test_create_companion_seeds_ready_greeting_into_runtime_store(
         / "data"
     )
 
-    greeting = (
-        "Hey — I’m Rowan. "
-        "I’m glad you’re here."
-    )
-
     profile = create_companion(
         CompanionSeed(
             id="rowan",
@@ -598,109 +593,15 @@ def test_create_companion_seeds_ready_greeting_into_runtime_store(
         ),
         definitions_dir=definitions,
         data_home=data_home,
-        ready_greeting=greeting,
     )
 
-    assert (
+    assert not profile.runtime_db_path.exists()
+
+    store = RuntimeConversationStore(
         profile.runtime_db_path
-        .is_file()
     )
 
-    exchanges = (
-        RuntimeConversationStore(
-            profile.runtime_db_path
-        )
-        .load_exchanges()
-    )
-
-    assert len(exchanges) == 1
-
-    exchange = exchanges[0]
-
-    assert exchange.source == "creator"
-    assert exchange.kind == "ready_greeting"
-    assert exchange.state == "complete"
-
-    assert [
-        (
-            message.role,
-            message.ordinal,
-            message.text,
-        )
-        for message in exchange.messages
-    ] == [
-        (
-            "companion",
-            0,
-            greeting,
-        ),
-    ]
-
-
-def test_create_companion_rolls_back_if_ready_greeting_persistence_fails(
-    tmp_path,
-    monkeypatch,
-):
-    import app.companion_creation as creation
-
-    definitions = (
-        tmp_path
-        / "definitions"
-    )
-
-    data_home = (
-        tmp_path
-        / "data"
-    )
-
-    class FailingRuntimeConversationStore:
-        def __init__(
-            self,
-            runtime_db,
-        ):
-            self.runtime_db = runtime_db
-
-        def save_bootstrap_greeting(
-            self,
-            greeting,
-        ):
-            raise RuntimeError(
-                "simulated runtime greeting failure"
-            )
-
-    monkeypatch.setattr(
-        creation,
-        "RuntimeConversationStore",
-        FailingRuntimeConversationStore,
-    )
-
-    with pytest.raises(
-        RuntimeError,
-        match="simulated runtime greeting failure",
-    ):
-        creation.create_companion(
-            creation.CompanionSeed(
-                id="rowan",
-                display_name="Rowan",
-                prompt_template=(
-                    complete_prompt_template()
-                ),
-            ),
-            definitions_dir=definitions,
-            data_home=data_home,
-            ready_greeting="Hello from Rowan.",
-        )
-
-    assert not (
-        definitions
-        / "rowan"
-    ).exists()
-
-    assert not (
-        data_home
-        / "companions"
-        / "rowan"
-    ).exists()
+    assert not store.load_exchanges()
 
 
 def test_create_companion_writes_loadable_manifest(
