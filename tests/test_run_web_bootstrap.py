@@ -729,6 +729,16 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
 def test_runtime_model_catalog_uses_default_endpoint(
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=None,
+            ),
+        ),
+    )
+
     monkeypatch.delenv(
         "COMPANION_LMSTUDIO_URL",
         raising=False,
@@ -747,6 +757,16 @@ def test_runtime_model_catalog_uses_default_endpoint(
 def test_runtime_model_catalog_accepts_environment_override(
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=None,
+            ),
+        ),
+    )
+
     monkeypatch.setenv(
         "COMPANION_LMSTUDIO_URL",
         (

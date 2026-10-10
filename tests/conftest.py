@@ -14,20 +14,29 @@ from app.paths import (
 
 
 # Tests import many modules that resolve the active companion at
-# import time. Establish one deterministically before app.config or
-# app.memory is imported so pytest never depends on application
-# startup settings or the legacy companion selector.
+# import time. The existing baseline/prompt contract is explicitly
+# Ava-specific, so select Ava by identity rather than relying
+# on companion discovery order.
 _test_companions = discover_companions()
 
-if not _test_companions:
+_test_companion = next(
+    (
+        companion
+        for companion in _test_companions
+        if companion.id == "ava"
+    ),
+    None,
+)
+
+if _test_companion is None:
     raise RuntimeError(
-        "The test suite requires at least one "
+        "The test suite requires the Ava "
         "companion definition."
     )
 
 os.environ[
     "COMPANION_ACTIVE_ID"
-] = _test_companions[0].id
+] = _test_companion.id
 
 
 _PRODUCTION_COMPANION_DEFINITIONS_DIR = (
@@ -204,9 +213,9 @@ def isolate_companion_storage(
 
     # Some application entry points discover the active
     # companion from the default definitions root. Keep
-    # those tests hermetic by copying the suite's selected
-    # definition into this test's temporary root.
-    source_profile = _test_companions[0]
+    # those tests hermetic by copying the suite's explicit
+    # baseline companion into this test's temporary root.
+    source_profile = _test_companion
 
     definitions_dir.mkdir(
         parents=True,

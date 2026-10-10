@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import io
@@ -45,6 +46,17 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
     # Subprocesses do not inherit pytest monkeypatches, so give the
     # CLI its own isolated companion data home and initialized DB.
     data_home = tmp_path / "data"
+    definitions_dir = (
+        tmp_path
+        / "definitions"
+    )
+
+    shutil.copytree(
+        Path("companions")
+        / "ava",
+        definitions_dir
+        / "ava",
+    )
 
     test_db = (
         data_home
@@ -57,6 +69,9 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
 
     env = os.environ.copy()
     env["COMPANION_DATA_HOME"] = str(data_home)
+    env[
+        "COMPANION_DEFINITIONS_DIR"
+    ] = str(definitions_dir)
 
     # To test no-args, we need a way to exit the interactive loop.
     # We can't easily provide input via subprocess.run for an interactive loop
