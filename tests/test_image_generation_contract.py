@@ -34,7 +34,7 @@ def jpeg_bytes(payload=b"fake-jpeg-body"):
 
 def make_request(**overrides):
     values = {
-        "companion_id": "ava",
+        "companion_id": "test-companion",
         "prompt": "a quiet morning by the window",
         "size": ImageSize(1024, 1024),
     }
@@ -290,7 +290,7 @@ def test_validate_request_enforces_reference_capacity():
 
 
 def test_store_round_trips_bytes_and_record(tmp_path):
-    store = ImageArtifactStore("ava", root=tmp_path)
+    store = ImageArtifactStore("test-companion", root=tmp_path)
 
     data = png_bytes()
     record = store.store(
@@ -302,7 +302,7 @@ def test_store_round_trips_bytes_and_record(tmp_path):
 
     assert record.format == "png"
     assert record.byte_size == len(data)
-    assert record.companion_id == "ava"
+    assert record.companion_id == "test-companion"
 
     loaded = store.load_record(record.artifact_id)
     assert loaded == record
@@ -467,7 +467,7 @@ def test_delete_removes_bytes_and_record(tmp_path):
 
 
 def test_gallery_stores_lists_and_deletes(tmp_path):
-    gallery = CompanionGallery("ava", root=tmp_path)
+    gallery = CompanionGallery("test-companion", root=tmp_path)
 
     record = gallery.store_image(
         data=png_bytes(),
@@ -489,16 +489,20 @@ def test_gallery_stores_lists_and_deletes(tmp_path):
 
 
 def test_galleries_are_isolated_per_companion(tmp_path):
-    ava = CompanionGallery("ava", root=tmp_path / "ava")
-    other = CompanionGallery("mira", root=tmp_path / "mira")
+    first = CompanionGallery(
+        "test-companion", root=tmp_path / "first"
+    )
+    other = CompanionGallery(
+        "other-companion", root=tmp_path / "other"
+    )
 
-    record = ava.store_image(
+    record = first.store_image(
         data=png_bytes(),
         width=10,
         height=10,
         provenance=make_provenance(),
     )
 
-    assert ava.list_images()
+    assert first.list_images()
     assert other.list_images() == ()
     assert other.get_image(record.artifact_id) is None

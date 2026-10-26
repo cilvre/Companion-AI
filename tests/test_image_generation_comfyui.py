@@ -57,7 +57,7 @@ def make_provider(transport=None, **config_kwargs):
 
 def make_request(**overrides):
     values = {
-        "companion_id": "ava",
+        "companion_id": "test-companion",
         "prompt": "a quiet morning by the window",
         "size": ImageSize(768, 1344),
     }
@@ -131,7 +131,7 @@ def test_build_workflow_uses_request_and_config_values():
     assert workflow["5"]["inputs"]["sampler_name"] == "dpmpp_2m"
     assert workflow["7"]["class_type"] == "SaveImage"
     assert workflow["7"]["inputs"]["filename_prefix"] == (
-        "companion/ava"
+        "companion/test-companion"
     )
 
 
@@ -299,7 +299,9 @@ def completed_history(prompt_id="prompt-1"):
                 "7": {
                     "images": [
                         {
-                            "filename": "companion/ava_0001_.png",
+                            "filename": (
+                                "companion/test-companion_0001_.png"
+                            ),
                             "subfolder": "",
                             "type": "output",
                         }
@@ -456,7 +458,9 @@ def test_fetch_image_returns_bytes_after_completion():
     data, image_ref = provider.fetch_image(completed)
 
     assert data == png
-    assert image_ref["filename"] == "companion/ava_0001_.png"
+    assert image_ref["filename"] == (
+        "companion/test-companion_0001_.png"
+    )
 
     method, url, _ = provider._transport.calls[-1]
     assert url.startswith(f"{ENDPOINT}/view?filename=")

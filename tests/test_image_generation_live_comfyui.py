@@ -66,7 +66,7 @@ def test_live_comfyui_round_trip(tmp_path):
     )
 
     request = ImageRequest(
-        companion_id="ava",
+        companion_id="test-companion",
         prompt=(
             "a calm cinematic portrait of a woman with dark hair"
             " standing by a rain-streaked window at dusk, soft"
@@ -107,7 +107,7 @@ def test_live_comfyui_round_trip(tmp_path):
     )
 
     gallery = CompanionGallery(
-        "ava",
+        "test-companion",
         root=tmp_path,
     )
 
