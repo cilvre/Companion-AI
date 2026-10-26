@@ -4,6 +4,13 @@ let lastEntryId = 0;
 let companionName = "Companion";
 let submitting = false;
 
+// Scrollback state. The server restores only a bounded recent window
+// at startup; older durable history is fetched when the user scrolls
+// toward the top of the transcript.
+let oldestMessageId = null;
+let olderAvailable = false;
+let loadingOlder = false;
+
 let microphoneStream = null;
 let microphoneContext = null;
 let microphoneSource = null;
@@ -233,6 +240,10 @@ function createMessageEntry(entry) {
   row.appendChild(column);
 
   row.dataset.entryId = String(entry.id);
+
+  if (entry.message_id) {
+    row.dataset.messageId = entry.message_id;
+  }
 
   return row;
 }
@@ -591,11 +602,24 @@ async function syncTranscript() {
       `/api/transcript?after=${lastEntryId}`
     );
 
+    if (
+      typeof payload.older_available === "boolean"
+    ) {
+      olderAvailable = payload.older_available;
+    }
+
     if (!payload.entries.length) {
       return;
     }
 
     for (const entry of payload.entries) {
+      if (
+        oldestMessageId === null
+        && entry.message_id
+      ) {
+        oldestMessageId = entry.message_id;
+      }
+
       insertBeforeThinking(
         createMessageEntry(entry)
       );
@@ -612,6 +636,73 @@ async function syncTranscript() {
     showError(error.message);
   }
 }
+
+
+async function loadOlderMessages() {
+  if (
+    loadingOlder
+    || !olderAvailable
+    || oldestMessageId === null
+  ) {
+    return;
+  }
+
+  loadingOlder = true;
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript"
+      + `?before_message=${encodeURIComponent(oldestMessageId)}`
+      + "&limit=100"
+    );
+
+    if (!payload.entries.length) {
+      olderAvailable = false;
+      return;
+    }
+
+    const anchorRow = transcript.querySelector(
+      "[data-message-id]"
+    );
+
+    const previousHeight = transcript.scrollHeight;
+
+    for (const entry of payload.entries) {
+      const row = createMessageEntry(entry);
+
+      transcript.insertBefore(row, anchorRow);
+    }
+
+    // Keep the previously visible messages stationary while older
+    // content is inserted above them.
+    transcript.scrollTop = (
+      transcript.scrollHeight - previousHeight
+    );
+
+    oldestMessageId = (
+      payload.entries[0].message_id
+    );
+
+    olderAvailable = Boolean(payload.has_more);
+  } catch (error) {
+    showError(error.message);
+    olderAvailable = false;
+  } finally {
+    loadingOlder = false;
+  }
+}
+
+
+transcript.addEventListener(
+  "scroll",
+  () => {
+    if (transcript.scrollTop > 40) {
+      return;
+    }
+
+    loadOlderMessages();
+  }
+);
 
 
 async function updateAudio(update) {

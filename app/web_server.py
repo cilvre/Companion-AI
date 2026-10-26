@@ -24,6 +24,9 @@ from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
+from app.runtime_conversation import (
+    RuntimeConversationError,
+)
 from app.session import ACTIVE_SESSION
 from app.transcription import (
     has_speech_signal,
@@ -620,6 +623,18 @@ class CompanionRequestHandler(
     ):
         query = parse_qs(parsed.query)
 
+        raw_before = query.get(
+            "before_message",
+            [None],
+        )[0]
+
+        if raw_before is not None:
+            self._serve_transcript_older(
+                query,
+                raw_before,
+            )
+            return
+
         raw_after = query.get(
             "after",
             ["0"],
@@ -650,7 +665,52 @@ class CompanionRequestHandler(
                         entry
                     )
                     for entry in entries
-                ]
+                ],
+                "older_available": (
+                    ACTIVE_SESSION.older_available
+                ),
+            }
+        )
+
+    def _serve_transcript_older(
+        self,
+        query,
+        before_message,
+    ):
+        raw_limit = query.get(
+            "limit",
+            ["100"],
+        )[0]
+
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            self._send_json_error(
+                "limit must be an integer"
+            )
+            return
+
+        try:
+            entries, has_more = (
+                ACTIVE_SESSION.older_messages(
+                    before_message,
+                    limit=limit,
+                )
+            )
+        except (
+            RuntimeConversationError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "entries": list(entries),
+                "has_more": has_more,
             }
         )
 

@@ -560,6 +560,185 @@ def test_stored_text_history_is_not_pruned_by_default(
     assert len(store.load_visible_messages()) == 62
 
 
+def test_load_recent_exchanges_returns_bounded_chronological_tail(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    exchanges = [
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+        for index in range(5)
+    ]
+
+    recent = store.load_recent_exchanges(2)
+
+    assert [
+        exchange.exchange_id
+        for exchange in recent
+    ] == [
+        exchanges[3].exchange_id,
+        exchanges[4].exchange_id,
+    ]
+
+    # Messages inside each returned exchange keep ordinal order.
+    assert [
+        message.text
+        for message in recent[0].messages
+    ] == ["Question 3", "Reply 3"]
+
+
+def test_load_recent_exchanges_returns_all_when_short(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    store.save_completed_exchange("One", "A")
+
+    assert len(store.load_recent_exchanges(10)) == 1
+
+
+@pytest.mark.parametrize(
+    ("limit", "error"),
+    [
+        (0, ValueError),
+        (-1, ValueError),
+        (True, ValueError),
+        ("2", ValueError),
+    ],
+)
+def test_load_recent_exchanges_validates_limit(
+    tmp_path,
+    limit,
+    error,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    with pytest.raises(error):
+        store.load_recent_exchanges(limit)
+
+
+def test_load_messages_before_returns_older_window_oldest_first(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    first = store.save_completed_exchange("One", "A")
+    second = store.save_completed_exchange("Two", "B")
+    third = store.save_completed_exchange("Three", "C")
+
+    anchor = second.messages[0].message_id
+
+    older = store.load_messages_before(anchor, 10)
+
+    # Only messages strictly older than the anchor, oldest first.
+    assert [
+        message.text
+        for message in older
+    ] == ["One", "A"]
+
+    assert all(
+        message.exchange_id == first.exchange_id
+        for message in older
+    )
+
+    assert all(
+        message.exchange_source == "text"
+        and message.exchange_kind == "conversation"
+        for message in older
+    )
+
+    assert (
+        store.count_messages_before(anchor)
+        == 2
+    )
+
+    assert (
+        store.count_messages_before(
+            third.messages[1].message_id
+        )
+        == 5
+    )
+
+    assert (
+        store.count_messages_before(
+            first.messages[0].message_id
+        )
+        == 0
+    )
+
+
+def test_load_messages_before_respects_limit(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    for index in range(5):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    anchor = store.load_exchanges()[-1].messages[0].message_id
+
+    older = store.load_messages_before(anchor, 3)
+
+    # The window is strictly older than the anchor ("Question 4"),
+    # newest three messages, returned oldest first.
+    assert [
+        message.text
+        for message in older
+    ] == ["Reply 2", "Question 3", "Reply 3"]
+
+
+def test_load_messages_before_unknown_anchor_fails_closed(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    store.save_completed_exchange("One", "A")
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError,
+        match="does",
+    ):
+        store.load_messages_before(
+            "missing-message",
+            10,
+        )
+
+
+def test_count_messages_before_unknown_anchor_is_zero(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    store.save_completed_exchange("One", "A")
+
+    assert (
+        store.count_messages_before(
+            "missing-message"
+        )
+        == 0
+    )
+
+
 def test_naive_completion_timestamp_is_rejected(
     tmp_path,
 ):

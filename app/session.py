@@ -30,6 +30,13 @@ class TranscriptEntry:
     kind: str
     message_id: str | None = None
     exchange_id: str | None = None
+    created_at: str | None = None
+
+
+# Bounded startup restore window. Durable text history is retained
+# indefinitely, so opening a companion loads only the newest exchanges
+# and older history is fetched on scroll instead of all at once.
+DEFAULT_RESTORE_EXCHANGE_LIMIT = 100
 
 
 class CompanionSession:
@@ -47,7 +54,26 @@ class CompanionSession:
         self,
         *,
         runtime_db=None,
+        restore_exchange_limit=(
+            DEFAULT_RESTORE_EXCHANGE_LIMIT
+        ),
     ):
+        if (
+            isinstance(
+                restore_exchange_limit,
+                bool,
+            )
+            or not isinstance(
+                restore_exchange_limit,
+                int,
+            )
+            or restore_exchange_limit < 1
+        ):
+            raise ValueError(
+                "restore_exchange_limit must be "
+                "a positive integer"
+            )
+
         self._lock = RLock()
         self._transcript = []
         self._next_entry_id = 1
@@ -56,6 +82,10 @@ class CompanionSession:
         self._runtime_opened = (
             runtime_db is None
         )
+        self._restore_exchange_limit = (
+            restore_exchange_limit
+        )
+        self._older_available = False
 
         # Temporal continuity is a restored-session policy, not model
         # context state. It becomes pending only when opening durable
@@ -78,7 +108,9 @@ class CompanionSession:
 
         store.reconcile_startup()
 
-        exchanges = store.load_exchanges()
+        exchanges = store.load_recent_exchanges(
+            self._restore_exchange_limit
+        )
 
         restored = []
         next_entry_id = 1
@@ -100,10 +132,18 @@ class CompanionSession:
                         exchange_id=(
                             exchange.exchange_id
                         ),
+                        created_at=(
+                            message.created_at.isoformat()
+                        ),
                     )
                 )
 
                 next_entry_id += 1
+
+        self._older_available = self._compute_older_available(
+            store,
+            restored,
+        )
 
         self._runtime_store = store
         self._transcript = restored
@@ -118,6 +158,113 @@ class CompanionSession:
 
         self._runtime_opened = True
 
+    @staticmethod
+    def _compute_older_available(
+        store,
+        restored_entries,
+    ):
+        if not restored_entries:
+            return False
+
+        first_message_id = next(
+            (
+                entry.message_id
+                for entry in restored_entries
+                if entry.message_id is not None
+            ),
+            None,
+        )
+
+        if first_message_id is None:
+            return False
+
+        return (
+            store.count_messages_before(
+                first_message_id
+            )
+            > 0
+        )
+
+    @property
+    def older_available(self) -> bool:
+        with self._lock:
+            self._ensure_runtime_opened()
+            return self._older_available
+
+    def older_messages(
+        self,
+        before_message_id,
+        *,
+        limit=100,
+    ):
+        """
+        Load a bounded window of durable messages older than the
+        given anchor message.
+
+        Returns (entries, has_more). Entries are oldest first and are
+        plain presentation dictionaries; they do not consume or affect
+        the local presentation cursor used by entries_after().
+        """
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 200
+        ):
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 200"
+            )
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return (), False
+
+            views = (
+                self._runtime_store
+                .load_messages_before(
+                    before_message_id,
+                    limit,
+                )
+            )
+
+            if not views:
+                return (), False
+
+            has_more = (
+                self._runtime_store
+                .count_messages_before(
+                    views[0].message_id
+                )
+                > 0
+            )
+
+            entries = tuple(
+                {
+                    "message_id": view.message_id,
+                    "exchange_id": view.exchange_id,
+                    "role": view.role,
+                    "text": view.text,
+                    "turn_source": view.exchange_source,
+                    "kind": view.exchange_kind,
+                    "created_at": (
+                        view.created_at.isoformat()
+                    ),
+                }
+                for view in views
+            )
+
+            return entries, has_more
+
     def _append_entry(
         self,
         *,
@@ -127,6 +274,7 @@ class CompanionSession:
         kind: str,
         message_id: str | None = None,
         exchange_id: str | None = None,
+        created_at: str | None = None,
     ) -> TranscriptEntry:
         entry = TranscriptEntry(
             id=self._next_entry_id,
@@ -136,6 +284,13 @@ class CompanionSession:
             kind=kind,
             message_id=message_id,
             exchange_id=exchange_id,
+            created_at=(
+                created_at
+                if created_at is not None
+                else datetime.now(
+                    timezone.utc
+                ).isoformat()
+            ),
         )
 
         self._next_entry_id += 1
@@ -167,24 +322,12 @@ class CompanionSession:
         self,
         exchange,
     ):
-        if self._runtime_store is not None:
-            retained_message_ids = {
-                message.message_id
-                for retained_exchange
-                in self._runtime_store.load_exchanges()
-                for message
-                in retained_exchange.messages
-            }
-
-            self._transcript = [
-                entry
-                for entry in self._transcript
-                if (
-                    entry.message_id
-                    in retained_message_ids
-                )
-            ]
-
+        # Durable text history is retained indefinitely, so a completed
+        # or terminal exchange only ever adds messages. Append the new
+        # messages directly instead of reloading the whole durable
+        # transcript after every turn. Duplicate message ids are
+        # skipped so a message already present from restore or an
+        # earlier partial record is never added twice.
         existing_message_ids = {
             entry.message_id
             for entry in self._transcript
@@ -205,6 +348,9 @@ class CompanionSession:
                 kind=exchange.kind,
                 message_id=message.message_id,
                 exchange_id=exchange.exchange_id,
+                created_at=(
+                    message.created_at.isoformat()
+                ),
             )
 
             existing_message_ids.add(

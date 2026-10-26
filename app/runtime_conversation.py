@@ -180,6 +180,25 @@ class ConversationMessageRecord:
 
 
 @dataclass(frozen=True)
+class ConversationMessageView:
+    """
+    One durable message joined with its owning exchange identity.
+
+    Used by bounded scrollback queries where the caller needs the
+    exchange source/kind without loading whole exchanges.
+    """
+
+    message_id: str
+    exchange_id: str
+    role: str
+    text: str
+    ordinal: int
+    created_at: datetime
+    exchange_source: str
+    exchange_kind: str
+
+
+@dataclass(frozen=True)
 class ConversationExchangeRecord:
     exchange_id: str
     source: str
@@ -1265,29 +1284,21 @@ class RuntimeConversationStore:
             ),
         )
 
-    def load_exchanges(
+    def _assemble_exchanges(
         self,
+        conn,
+        exchange_rows,
     ):
-        conn = self._connect()
+        messages_by_exchange = {}
 
-        try:
-            exchange_rows = conn.execute(
-                """
-                SELECT
-                    exchange_id,
-                    source,
-                    kind,
-                    state,
-                    created_at,
-                    completed_at,
-                    updated_at
-                FROM conversation_exchanges
-                ORDER BY sequence ASC
-                """
-            ).fetchall()
+        if exchange_rows:
+            placeholders = ", ".join(
+                "?"
+                for _ in exchange_rows
+            )
 
             message_rows = conn.execute(
-                """
+                f"""
                 SELECT
                     message_id,
                     exchange_id,
@@ -1296,41 +1307,40 @@ class RuntimeConversationStore:
                     ordinal,
                     created_at
                 FROM conversation_messages
-                ORDER BY
-                    sequence ASC
-                """
+                WHERE exchange_id IN ({placeholders})
+                ORDER BY sequence ASC
+                """,
+                [
+                    row[0]
+                    for row in exchange_rows
+                ],
             ).fetchall()
 
-        finally:
-            conn.close()
-
-        messages_by_exchange = {}
-
-        for row in message_rows:
-            message = (
-                ConversationMessageRecord(
-                    message_id=row[0],
-                    exchange_id=row[1],
-                    role=row[2],
-                    text=row[3],
-                    ordinal=row[4],
-                    created_at=(
-                        _datetime_from_text(
-                            row[5],
-                            label=(
-                                "message created_at"
-                            ),
-                        )
-                    ),
+            for row in message_rows:
+                message = (
+                    ConversationMessageRecord(
+                        message_id=row[0],
+                        exchange_id=row[1],
+                        role=row[2],
+                        text=row[3],
+                        ordinal=row[4],
+                        created_at=(
+                            _datetime_from_text(
+                                row[5],
+                                label=(
+                                    "message created_at"
+                                ),
+                            )
+                        ),
+                    )
                 )
-            )
 
-            messages_by_exchange.setdefault(
-                message.exchange_id,
-                [],
-            ).append(
-                message
-            )
+                messages_by_exchange.setdefault(
+                    message.exchange_id,
+                    [],
+                ).append(
+                    message
+                )
 
         exchanges = []
 
@@ -1387,6 +1397,247 @@ class RuntimeConversationStore:
 
         return tuple(
             exchanges
+        )
+
+    def load_exchanges(
+        self,
+    ):
+        conn = self._connect()
+
+        try:
+            exchange_rows = conn.execute(
+                """
+                SELECT
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                FROM conversation_exchanges
+                ORDER BY sequence ASC
+                """
+            ).fetchall()
+
+            return self._assemble_exchanges(
+                conn,
+                exchange_rows,
+            )
+
+        finally:
+            conn.close()
+
+    def load_recent_exchanges(
+        self,
+        limit,
+    ):
+        """
+        Load only the newest bounded window of exchanges.
+
+        Returns exchanges in authoritative repository chronology,
+        oldest first, so callers can treat the result exactly like a
+        tail slice of load_exchanges().
+        """
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+        ):
+            raise ValueError(
+                "limit must be a positive integer"
+            )
+
+        conn = self._connect()
+
+        try:
+            exchange_rows = conn.execute(
+                """
+                SELECT
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                FROM conversation_exchanges
+                ORDER BY sequence DESC
+                LIMIT ?
+                """,
+                (
+                    limit,
+                ),
+            ).fetchall()
+
+            exchange_rows.reverse()
+
+            return self._assemble_exchanges(
+                conn,
+                exchange_rows,
+            )
+
+        finally:
+            conn.close()
+
+    def count_messages_before(
+        self,
+        message_id,
+    ):
+        """
+        Count durable messages strictly older than one anchor message.
+
+        Returns 0 for an unknown anchor rather than failing: callers
+        use this for a has-more hint, and an unknown anchor simply
+        means there is nothing known to scroll back to.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            anchor = conn.execute(
+                """
+                SELECT sequence
+                FROM conversation_messages
+                WHERE message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+            if anchor is None:
+                return 0
+
+            return conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM conversation_messages
+                WHERE sequence < ?
+                """,
+                (
+                    anchor[0],
+                ),
+            ).fetchone()[0]
+
+        finally:
+            conn.close()
+
+    def load_messages_before(
+        self,
+        message_id,
+        limit,
+    ):
+        """
+        Load a bounded window of durable messages older than one
+        anchor message.
+
+        The anchor is identified by its durable message id. Results
+        exclude the anchor and are returned oldest first. An unknown
+        anchor id fails closed rather than silently returning an empty
+        window.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+        ):
+            raise ValueError(
+                "limit must be a positive integer"
+            )
+
+        conn = self._connect()
+
+        try:
+            anchor = conn.execute(
+                """
+                SELECT sequence
+                FROM conversation_messages
+                WHERE message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+            if anchor is None:
+                raise RuntimeConversationError(
+                    "Scrollback anchor message does "
+                    "not exist."
+                )
+
+            rows = conn.execute(
+                """
+                SELECT
+                    m.message_id,
+                    m.exchange_id,
+                    m.role,
+                    m.text,
+                    m.ordinal,
+                    m.created_at,
+                    e.source,
+                    e.kind
+                FROM conversation_messages m
+                JOIN conversation_exchanges e
+                    ON e.exchange_id = m.exchange_id
+                WHERE m.sequence < ?
+                ORDER BY m.sequence DESC
+                LIMIT ?
+                """,
+                (
+                    anchor[0],
+                    limit,
+                ),
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        views = []
+
+        for row in reversed(rows):
+            views.append(
+                ConversationMessageView(
+                    message_id=row[0],
+                    exchange_id=row[1],
+                    role=row[2],
+                    text=row[3],
+                    ordinal=row[4],
+                    created_at=_datetime_from_text(
+                        row[5],
+                        label="message created_at",
+                    ),
+                    exchange_source=row[6],
+                    exchange_kind=row[7],
+                )
+            )
+
+        return tuple(
+            views
         )
 
     def load_visible_messages(

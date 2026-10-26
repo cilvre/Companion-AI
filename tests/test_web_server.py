@@ -16,6 +16,7 @@ class FakeSession:
     def __init__(self):
         self.entries = []
         self.next_id = 1
+        self._older_available = False
 
     def _append(
         self,
@@ -71,6 +72,18 @@ class FakeSession:
             for entry in self.entries
             if entry.id > entry_id
         )
+
+    @property
+    def older_available(self):
+        return self._older_available
+
+    def older_messages(
+        self,
+        before_message_id,
+        *,
+        limit=100,
+    ):
+        return (), False
 
 
 @pytest.fixture
@@ -791,3 +804,170 @@ def test_active_companion_server_does_not_expose_preflight_discovery(
         )
 
         assert status == 404
+
+
+class ScrollbackFakeSession(FakeSession):
+    """Fake session exposing a bounded restore plus older history."""
+
+    def __init__(self):
+        super().__init__()
+
+        self._older_available = True
+        self.older_calls = []
+
+    def older_messages(
+        self,
+        before_message_id,
+        *,
+        limit=100,
+    ):
+        self.older_calls.append(
+            (before_message_id, limit)
+        )
+
+        if before_message_id != "known-anchor":
+            raise ValueError(
+                "Scrollback anchor message does "
+                "not exist."
+            )
+
+        if limit < 1 or limit > 200:
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 200"
+            )
+
+        return (
+            (
+                {
+                    "message_id": "older-2",
+                    "exchange_id": "older-exchange",
+                    "role": "user",
+                    "text": "Older question",
+                    "turn_source": "text",
+                    "kind": "conversation",
+                    "created_at": (
+                        "2026-10-25T10:00:00+00:00"
+                    ),
+                },
+                {
+                    "message_id": "older-1",
+                    "exchange_id": "older-exchange",
+                    "role": "companion",
+                    "text": "Older reply",
+                    "turn_source": "text",
+                    "kind": "conversation",
+                    "created_at": (
+                        "2026-10-25T10:00:05+00:00"
+                    ),
+                },
+            ),
+            True,
+        )
+
+
+def test_transcript_poll_reports_older_availability(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript?after=0",
+    )
+
+    assert status == 200
+    assert payload["older_available"] is True
+
+
+def test_transcript_older_window_returns_entries(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    fake = ScrollbackFakeSession()
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        fake,
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript"
+        + "?before_message=known-anchor&limit=50",
+    )
+
+    assert status == 200
+    assert payload["has_more"] is True
+    assert [
+        entry["message_id"]
+        for entry in payload["entries"]
+    ] == ["older-2", "older-1"]
+    assert fake.older_calls == [("known-anchor", 50)]
+
+
+def test_transcript_older_unknown_anchor_is_400(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript"
+        + "?before_message=unknown-anchor",
+    )
+
+    assert status == 400
+    assert "does" in payload["error"]
+
+
+def test_transcript_older_invalid_limit_is_400(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript"
+        + "?before_message=known-anchor&limit=0",
+    )
+
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript"
+        + "?before_message=known-anchor&limit=abc",
+    )
+
+    assert status == 400
+    assert "limit" in payload["error"]

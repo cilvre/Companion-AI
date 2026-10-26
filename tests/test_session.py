@@ -1127,6 +1127,227 @@ def test_persistent_submit_keeps_session_aligned_with_durable_retention(
 
 
 
+def test_bounded_restore_loads_only_recent_window(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    oldest = store.save_completed_exchange(
+        "Oldest question",
+        "Oldest reply",
+    )
+
+    for index in range(5):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=3,
+    )
+
+    entries = companion_session.transcript()
+
+    # Only the newest 3 exchanges are restored: Q2, Q3, Q4.
+    assert len(entries) == 6
+    assert [
+        entry.text
+        for entry in entries[:2]
+    ] == [
+        "Question 2",
+        "Reply 2",
+    ]
+
+    assert (
+        oldest.exchange_id
+        not in {
+            entry.exchange_id
+            for entry in entries
+        }
+    )
+
+    # Durable storage is untouched by the bounded restore.
+    assert len(store.load_exchanges()) == 6
+
+
+def test_older_available_reflects_unrestored_history(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    for index in range(4):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    bounded = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=2,
+    )
+
+    assert bounded.older_available is True
+
+    full = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=10,
+    )
+
+    assert full.older_available is False
+
+
+def test_older_messages_returns_older_window_and_has_more(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    for index in range(6):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=2,
+    )
+
+    entries = companion_session.transcript()
+
+    anchor = entries[0].message_id
+
+    older, has_more = companion_session.older_messages(
+        anchor,
+        limit=4,
+    )
+
+    assert has_more is True
+
+    # The anchor is "Question 4" (first restored entry); the window is
+    # the four messages strictly older than it, oldest first.
+    assert [
+        entry["text"]
+        for entry in older
+    ] == [
+        "Question 2",
+        "Reply 2",
+        "Question 3",
+        "Reply 3",
+    ]
+
+    assert all(
+        entry["role"] in {"user", "companion"}
+        and entry["turn_source"] == "text"
+        and entry["kind"] == "conversation"
+        and entry["created_at"]
+        for entry in older
+    )
+
+    # Scrollback does not disturb the live presentation cursor.
+    assert companion_session.transcript() == entries
+
+
+def test_older_messages_reports_no_more_at_oldest_edge(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    for index in range(4):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=2,
+    )
+
+    anchor = companion_session.transcript()[0].message_id
+
+    older, has_more = companion_session.older_messages(
+        anchor,
+        limit=100,
+    )
+
+    assert has_more is False
+    assert [
+        entry["text"]
+        for entry in older
+    ] == [
+        "Question 0",
+        "Reply 0",
+        "Question 1",
+        "Reply 1",
+    ]
+
+
+def test_older_messages_requires_sane_limit(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    store = session.RuntimeConversationStore(db)
+
+    store.save_completed_exchange("One", "A")
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    anchor = companion_session.transcript()[0].message_id
+
+    with pytest.raises(ValueError):
+        companion_session.older_messages(
+            anchor,
+            limit=0,
+        )
+
+    with pytest.raises(ValueError):
+        companion_session.older_messages(
+            anchor,
+            limit=500,
+        )
+
+
+def test_restore_exchange_limit_validation():
+    with pytest.raises(ValueError):
+        session.CompanionSession(
+            restore_exchange_limit=0,
+        )
+
+    with pytest.raises(ValueError):
+        session.CompanionSession(
+            restore_exchange_limit=True,
+        )
+
+
 def test_restored_temporal_context_is_offered_once(
     monkeypatch,
     tmp_path,
