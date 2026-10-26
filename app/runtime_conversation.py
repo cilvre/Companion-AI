@@ -12,7 +12,14 @@ from app.runtime_storage import (
 )
 
 
-DEFAULT_VISIBLE_MESSAGE_LIMIT = 50
+# Durable visible-text retention limit. None means stored text
+# conversation history is retained indefinitely, which is the product
+# policy: text history is small and continuity matters. A positive
+# integer cap remains supported as a configuration value (bounded test
+# storage or operator-limited deployments). Raw microphone audio is
+# never stored here; retained generated speech will carry its own
+# separate rolling cap when speech artifacts are implemented.
+DEFAULT_VISIBLE_MESSAGE_LIMIT = None
 
 class RuntimeConversationError(RuntimeError):
     """Durable conversation state cannot be transitioned safely."""
@@ -203,7 +210,7 @@ class RuntimeConversationStore:
             DEFAULT_VISIBLE_MESSAGE_LIMIT
         ),
     ):
-        if (
+        if visible_message_limit is not None and (
             isinstance(
                 visible_message_limit,
                 bool,
@@ -215,8 +222,8 @@ class RuntimeConversationStore:
             or visible_message_limit < 2
         ):
             raise ValueError(
-                "visible_message_limit must be "
-                "an integer of at least 2"
+                "visible_message_limit must be None "
+                "or an integer of at least 2"
             )
 
         self._runtime_db = (
@@ -261,6 +268,9 @@ class RuntimeConversationStore:
         self,
         conn,
     ):
+        if self._visible_message_limit is None:
+            return
+
         while True:
             visible_count = (
                 conn.execute(

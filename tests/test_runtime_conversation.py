@@ -522,16 +522,42 @@ def test_visible_message_limit_must_allow_normal_exchange(
         )
 
 
-def test_default_visible_message_limit_is_fifty(
+def test_default_retention_is_unlimited(
     tmp_path,
 ):
-    assert DEFAULT_VISIBLE_MESSAGE_LIMIT == 50
+    assert DEFAULT_VISIBLE_MESSAGE_LIMIT is None
 
     store = RuntimeConversationStore(
         tmp_path / "runtime.db"
     )
 
-    assert store.visible_message_limit == 50
+    assert store.visible_message_limit is None
+
+
+def test_stored_text_history_is_not_pruned_by_default(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    first = store.save_completed_exchange(
+        "First question",
+        "First reply",
+    )
+
+    for index in range(30):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+        )
+
+    exchanges = store.load_exchanges()
+
+    # 31 exchanges, none pruned.
+    assert len(exchanges) == 31
+    assert exchanges[0].exchange_id == first.exchange_id
+    assert len(store.load_visible_messages()) == 62
 
 
 def test_naive_completion_timestamp_is_rejected(

@@ -1091,18 +1091,23 @@ def test_persistent_submit_keeps_session_aligned_with_durable_retention(
         for message in exchange.messages
     ]
 
-    assert len(entries) == 50
-    assert len(durable_message_ids) == 50
+    # Default retention is unlimited: nothing is pruned, and the
+    # presentation transcript stays aligned with durable storage.
+    assert len(entries) == 52
+    assert len(durable_message_ids) == 52
 
     assert [
         entry.message_id
         for entry in entries
     ] == durable_message_ids
 
-    # The first complete logical exchange was pruned.
-    # Surviving presentation cursors keep their existing
-    # monotonic identity rather than being renumbered.
-    assert entries[0].id == 3
+    assert [
+        entry.id
+        for entry in entries[:2]
+    ] == [
+        1,
+        2,
+    ]
 
     assert [
         entry.id
