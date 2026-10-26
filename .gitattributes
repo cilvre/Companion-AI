@@ -1,0 +1,21 @@
+# Normalize line endings: LF in the repository and in Linux/macOS working trees.
+* text=auto eol=lf
+
+# Never treat these as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.db binary
+*.sqlite3 binary
+*.onnx binary
+*.safetensors binary
+*.pt binary
+*.pth binary
+*.zip binary
+*.ttf binary
+*.woff2 binary
