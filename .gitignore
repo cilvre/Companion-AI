@@ -8,3 +8,4 @@ recordings/
 *.wav
 ava_memory.db
 .orchestrator/history/
+.testrun/
