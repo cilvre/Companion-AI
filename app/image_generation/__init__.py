@@ -12,6 +12,11 @@ from app.image_generation.artifacts import (
     ImageArtifactStore,
     ImageProvenance,
 )
+from app.image_generation.comfyui import (
+    DEFAULT_NEGATIVE_PROMPT,
+    ComfyUIConfig,
+    ComfyUIProvider,
+)
 from app.image_generation.contract import (
     IMAGE_ERROR_CODES,
     JOB_STATES,
@@ -26,6 +31,9 @@ from app.image_generation.gallery import CompanionGallery
 
 __all__ = [
     "CompanionGallery",
+    "ComfyUIConfig",
+    "ComfyUIProvider",
+    "DEFAULT_NEGATIVE_PROMPT",
     "IMAGE_ERROR_CODES",
     "JOB_STATES",
     "ImageArtifact",

@@ -92,6 +92,11 @@ class ImageRequest:
         with the speech path. Carried, never interpreted here.
     size: requested output size.
     seed: optional deterministic seed for reproducibility.
+    negative_prompt: optional request-level negative prompt override.
+        When None, the provider's configured default negative prompt
+        applies. This is the backend field that a future per-companion
+        configuration surface will populate; the app-wide default
+        lives in provider configuration.
     """
 
     companion_id: str
@@ -100,6 +105,7 @@ class ImageRequest:
     reference_images: tuple = ()
     presentation_state: str | None = None
     seed: int | None = None
+    negative_prompt: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.companion_id, str) or not (
@@ -145,6 +151,17 @@ class ImageRequest:
         ):
             raise ImageContractError(
                 "seed must be a non-negative integer or None"
+            )
+
+        if (
+            self.negative_prompt is not None
+            and (
+                not isinstance(self.negative_prompt, str)
+                or not self.negative_prompt.strip()
+            )
+        ):
+            raise ImageContractError(
+                "negative_prompt must be a non-empty string or None"
             )
 
 
