@@ -208,6 +208,56 @@ function updateMicrophoneIdlePresentation() {
 }
 
 
+function buildMessageImages(artifactIds) {
+  const images = document.createElement("div");
+  images.className = "message-images";
+
+  for (const artifactId of artifactIds) {
+    const image = document.createElement("img");
+    image.className = "message-image";
+    image.src = (
+      "/api/gallery/image?artifact_id="
+      + encodeURIComponent(artifactId)
+    );
+    image.alt = "Generated image";
+    image.loading = "lazy";
+    images.appendChild(image);
+  }
+
+  return images;
+}
+
+
+function applyEntryImages(row, entry) {
+  // Idempotent in-place media update. A message whose images were
+  // linked after its text bubble was first rendered keeps one row:
+  // the existing image set is replaced, never duplicated. An entry
+  // without an images field carries no media information, so the
+  // existing media is left untouched.
+  if (!Array.isArray(entry.images)) {
+    return;
+  }
+
+  const column = row.querySelector(".message-column");
+
+  if (!column) {
+    return;
+  }
+
+  const existing = column.querySelector(".message-images");
+
+  if (existing) {
+    existing.remove();
+  }
+
+  if (entry.images.length) {
+    column.appendChild(
+      buildMessageImages(entry.images)
+    );
+  }
+}
+
+
 function createMessageEntry(entry) {
   const row = document.createElement("div");
   row.className = `message-row ${entry.role}`;
@@ -237,6 +287,13 @@ function createMessageEntry(entry) {
 
   column.appendChild(name);
   column.appendChild(bubble);
+
+  if (Array.isArray(entry.images) && entry.images.length) {
+    column.appendChild(
+      buildMessageImages(entry.images)
+    );
+  }
+
   row.appendChild(column);
 
   row.dataset.entryId = String(entry.id);
@@ -620,9 +677,24 @@ async function syncTranscript() {
         oldestMessageId = entry.message_id;
       }
 
-      insertBeforeThinking(
-        createMessageEntry(entry)
-      );
+      const existingRow = entry.message_id
+        ? transcript.querySelector(
+            `[data-message-id="${CSS.escape(
+              String(entry.message_id)
+            )}"]`
+          )
+        : null;
+
+      if (existingRow) {
+        // In-place update: the bubble already exists (for example a
+        // message whose images were linked after its first render),
+        // so refresh its media instead of appending a duplicate row.
+        applyEntryImages(existingRow, entry);
+      } else {
+        insertBeforeThinking(
+          createMessageEntry(entry)
+        );
+      }
 
       lastEntryId = Math.max(
         lastEntryId,

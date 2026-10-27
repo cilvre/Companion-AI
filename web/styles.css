@@ -324,6 +324,21 @@ input {
   border-top-right-radius: 7px;
 }
 
+.message-images {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.message-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  object-fit: cover;
+}
+
 .thinking-row {
   margin-top: 4px;
 }
