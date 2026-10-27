@@ -7,6 +7,8 @@ from threading import Thread
 import pytest
 
 import app.web_server as web_server
+from app.image_generation.artifacts import ImageProvenance
+from app.image_generation.gallery import CompanionGallery
 from app.interaction import CompanionTurn
 from app.output import CompanionAudioOutput
 from app.session import TranscriptEntry
@@ -971,3 +973,269 @@ def test_transcript_older_invalid_limit_is_400(
 
     assert status == 400
     assert "limit" in payload["error"]
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def png_test_bytes():
+    return PNG_MAGIC + b"fake-payload-bytes"
+
+
+@pytest.fixture
+def gallery_app(web_app, monkeypatch, tmp_path):
+    server, _, _, _ = web_app
+
+    gallery_root = tmp_path / "gallery-data"
+
+    monkeypatch.setattr(
+        web_server,
+        "_active_gallery",
+        lambda: CompanionGallery(
+            "rowan",
+            root=gallery_root,
+        ),
+    )
+
+    return server, CompanionGallery(
+        "rowan",
+        root=gallery_root,
+    )
+
+
+def store_test_image(gallery, artifact_id="artifact-1"):
+    return gallery.store_image(
+        data=png_test_bytes(),
+        width=8,
+        height=8,
+        provenance=ImageProvenance(
+            provider_id="test-provider",
+            model="test-model",
+            workflow_version="v1",
+            prompt="a tiny test image",
+        ),
+        artifact_id=artifact_id,
+    )
+
+
+def test_gallery_list_is_empty_by_default(gallery_app):
+    server, _ = gallery_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/gallery",
+    )
+
+    assert status == 200
+    assert payload == {"images": []}
+
+
+def test_gallery_list_returns_stored_images(gallery_app):
+    server, gallery = gallery_app
+
+    record = store_test_image(gallery)
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/gallery",
+    )
+
+    assert status == 200
+
+    images = payload["images"]
+
+    assert len(images) == 1
+    assert images[0]["artifact_id"] == record.artifact_id
+    assert images[0]["format"] == "png"
+    assert images[0]["width"] == 8
+    assert images[0]["prompt"] == "a tiny test image"
+    assert images[0]["url"] == (
+        "/api/gallery/image?artifact_id="
+        + record.artifact_id
+    )
+
+
+def test_gallery_image_download_returns_bytes(gallery_app):
+    server, gallery = gallery_app
+
+    record = store_test_image(gallery)
+
+    status, content_type, content = request(
+        server,
+        "GET",
+        "/api/gallery/image?artifact_id="
+        + record.artifact_id,
+    )
+
+    assert status == 200
+    assert content_type == "image/png"
+    assert content == png_test_bytes()
+
+
+def test_gallery_image_unknown_artifact_is_404(gallery_app):
+    server, _ = gallery_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/gallery/image?artifact_id=missing",
+    )
+
+    assert status == 404
+    assert payload["error"] == "Image not found"
+
+
+def test_gallery_image_requires_artifact_id(gallery_app):
+    server, _ = gallery_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/gallery/image",
+    )
+
+    assert status == 400
+    assert "artifact_id" in payload["error"]
+
+
+def test_gallery_delete_removes_image(gallery_app):
+    server, gallery = gallery_app
+
+    record = store_test_image(gallery)
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/gallery/delete",
+        {"artifact_id": record.artifact_id},
+    )
+
+    assert status == 200
+    assert payload == {
+        "ok": True,
+        "artifact_id": record.artifact_id,
+    }
+
+    assert gallery.get_image(record.artifact_id) is None
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/gallery",
+    )
+
+    assert payload == {"images": []}
+
+
+def test_gallery_delete_unknown_artifact_is_404(gallery_app):
+    server, _ = gallery_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/gallery/delete",
+        {"artifact_id": "missing"},
+    )
+
+    assert status == 404
+    assert payload["error"] == "Image not found"
+
+
+def test_gallery_delete_rejects_bad_payload(gallery_app):
+    server, _ = gallery_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/gallery/delete",
+        {"artifact_id": "   "},
+    )
+
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/gallery/delete",
+        {"artifact_id": "a", "extra": True},
+    )
+
+    assert status == 400
+    assert "extra" in payload["error"]
+
+
+class ImageLinkFakeSession(FakeSession):
+    """Session whose one durable message owns one image."""
+
+    def __init__(self):
+        super().__init__()
+
+        self.entries.append(
+            TranscriptEntry(
+                id=1,
+                role="companion",
+                text="Here is the picture.",
+                turn_source="text",
+                kind="conversation",
+                message_id="msg-1",
+                exchange_id="exchange-1",
+            )
+        )
+
+        self.next_id = 2
+
+    def message_images_map(self, message_ids):
+        if "msg-1" in message_ids:
+            return {"msg-1": ("artifact-9",)}
+
+        return {}
+
+
+def test_transcript_entries_carry_empty_images_by_default(
+    web_app,
+):
+    server, fake_session, _, _ = web_app
+
+    json_request(
+        server,
+        "POST",
+        "/api/message",
+        {"text": "Hello"},
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript?after=0",
+    )
+
+    assert status == 200
+    assert [entry["images"] for entry in payload["entries"]] == [
+        [],
+        [],
+    ]
+
+
+def test_transcript_entries_include_linked_images(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ImageLinkFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript?after=0",
+    )
+
+    assert status == 200
+    assert payload["entries"][0]["message_id"] == "msg-1"
+    assert payload["entries"][0]["images"] == ["artifact-9"]

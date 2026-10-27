@@ -2060,3 +2060,59 @@ def test_keyboard_interrupt_retains_restored_temporal_context(
             current,
         ),
     ]
+
+
+def test_message_images_map_uses_durable_links(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(
+        db
+    )
+
+    saved = store.save_completed_exchange(
+        "Draw something",
+        "Here you go.",
+    )
+
+    companion_message_id = next(
+        message.message_id
+        for message in saved.messages
+        if message.role == "companion"
+    )
+
+    store.attach_message_image(
+        companion_message_id,
+        "artifact-1",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    entries = companion_session.transcript()
+
+    images = companion_session.message_images_map(
+        [
+            entry.message_id
+            for entry in entries
+            if entry.message_id is not None
+        ]
+    )
+
+    assert images == {
+        companion_message_id: ("artifact-1",),
+    }
+
+
+def test_message_images_map_without_durable_store():
+    companion_session = session.CompanionSession()
+
+    assert companion_session.message_images_map(
+        ["msg-1"]
+    ) == {}

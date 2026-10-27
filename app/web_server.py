@@ -22,6 +22,8 @@ from app.audio_devices import (
 )
 from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
+from app.image_generation.artifacts import ImageArtifactError
+from app.image_generation.gallery import CompanionGallery
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
 from app.runtime_conversation import (
@@ -82,6 +84,17 @@ RUNTIME_STATE = CompanionRuntimeState()
 
 def _serialize_transcript_entry(entry):
     return asdict(entry)
+
+
+def _active_gallery():
+    """Gallery for the active companion.
+
+    Gallery endpoints always operate on the active companion only:
+    there is no companion selector in the API, which keeps gallery
+    access user-only and scoped to one companion by construction.
+    """
+
+    return CompanionGallery(ACTIVE_COMPANION.id)
 
 
 def _serialize_application_settings():
@@ -658,14 +671,16 @@ class CompanionRequestHandler(
             after
         )
 
+        payload = [
+            _serialize_transcript_entry(entry)
+            for entry in entries
+        ]
+
+        self._enrich_entries_with_images(payload)
+
         self._send_json(
             {
-                "entries": [
-                    _serialize_transcript_entry(
-                        entry
-                    )
-                    for entry in entries
-                ],
+                "entries": payload,
                 "older_available": (
                     ACTIVE_SESSION.older_available
                 ),
@@ -707,12 +722,53 @@ class CompanionRequestHandler(
             )
             return
 
+        payload = list(entries)
+
+        self._enrich_entries_with_images(payload)
+
         self._send_json(
             {
-                "entries": list(entries),
+                "entries": payload,
                 "has_more": has_more,
             }
         )
+
+    def _enrich_entries_with_images(self, entries):
+        """Attach linked gallery artifact ids to transcript entries.
+
+        Entries without a durable message id, or whose message has no
+        linked images, get an empty images list. A lookup failure
+        never breaks the transcript: entries simply carry no images.
+        """
+
+        message_ids = [
+            entry["message_id"]
+            for entry in entries
+            if entry.get("message_id")
+        ]
+
+        images_by_message = {}
+
+        if message_ids:
+            lookup = getattr(
+                ACTIVE_SESSION,
+                "message_images_map",
+                None,
+            )
+
+            if callable(lookup):
+                try:
+                    images_by_message = lookup(message_ids)
+                except Exception:
+                    images_by_message = {}
+
+        for entry in entries:
+            entry["images"] = list(
+                images_by_message.get(
+                    entry.get("message_id"),
+                    (),
+                )
+            )
 
     def _serve_avatar(self):
         avatar = ACTIVE_COMPANION.avatar_for()
@@ -725,6 +781,154 @@ class CompanionRequestHandler(
             return
 
         self._serve_file(avatar)
+
+    def _serve_gallery(self):
+        gallery = _active_gallery()
+
+        try:
+            images = gallery.list_images()
+        except ImageArtifactError as exc:
+            self._send_json_error(
+                f"Gallery listing failed: {exc}",
+                status=500,
+            )
+            return
+
+        self._send_json(
+            {
+                "images": [
+                    {
+                        "artifact_id": image.artifact_id,
+                        "filename": image.filename,
+                        "format": image.format,
+                        "width": image.width,
+                        "height": image.height,
+                        "byte_size": image.byte_size,
+                        "created_at": (
+                            image.created_at.isoformat()
+                        ),
+                        "prompt": image.provenance.prompt,
+                        "url": (
+                            "/api/gallery/image?artifact_id="
+                            + image.artifact_id
+                        ),
+                    }
+                    for image in images
+                ],
+            }
+        )
+
+    def _serve_gallery_image(self, parsed):
+        artifact_ids = parse_qs(parsed.query).get(
+            "artifact_id",
+            [],
+        )
+
+        artifact_id = (
+            artifact_ids[0].strip()
+            if artifact_ids
+            else ""
+        )
+
+        if not artifact_id:
+            self._send_json_error(
+                "artifact_id is required"
+            )
+            return
+
+        gallery = _active_gallery()
+
+        try:
+            record = gallery.get_image(artifact_id)
+
+            if record is None:
+                self._send_json_error(
+                    "Image not found",
+                    status=404,
+                )
+                return
+
+            content = gallery.read_image_bytes(artifact_id)
+        except ImageArtifactError as exc:
+            self._send_json_error(
+                f"Image could not be read: {exc}",
+                status=500,
+            )
+            return
+
+        if content is None:
+            self._send_json_error(
+                "Image not found",
+                status=404,
+            )
+            return
+
+        self._send_bytes(
+            content,
+            content_type=(
+                "image/png"
+                if record.format == "png"
+                else "image/jpeg"
+            ),
+        )
+
+    def _handle_gallery_delete(self):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        unknown = set(payload) - {"artifact_id"}
+
+        if unknown:
+            self._send_json_error(
+                "Unknown gallery field: "
+                + sorted(unknown)[0]
+            )
+            return
+
+        artifact_id = payload.get("artifact_id")
+
+        if (
+            not isinstance(artifact_id, str)
+            or not artifact_id.strip()
+        ):
+            self._send_json_error(
+                "artifact_id must be a non-empty string"
+            )
+            return
+
+        gallery = _active_gallery()
+
+        try:
+            deleted = gallery.delete_image(artifact_id)
+        except ImageArtifactError as exc:
+            self._send_json_error(
+                f"Image could not be deleted: {exc}",
+                status=500,
+            )
+            return
+
+        if not deleted:
+            self._send_json_error(
+                "Image not found",
+                status=404,
+            )
+            return
+
+        self._send_json(
+            {
+                "ok": True,
+                "artifact_id": artifact_id,
+            }
+        )
 
     def _handle_transcribe(self):
         try:
@@ -1075,6 +1279,14 @@ class CompanionRequestHandler(
             self._serve_avatar()
             return
 
+        if path == "/api/gallery":
+            self._serve_gallery()
+            return
+
+        if path == "/api/gallery/image":
+            self._serve_gallery_image(parsed)
+            return
+
         self.send_error(404)
 
     def do_POST(self):
@@ -1112,6 +1324,10 @@ class CompanionRequestHandler(
 
         if parsed.path == "/api/settings":
             self._handle_settings()
+            return
+
+        if parsed.path == "/api/gallery/delete":
+            self._handle_gallery_delete()
             return
 
         self.send_error(404)

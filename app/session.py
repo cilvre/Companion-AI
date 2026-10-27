@@ -489,6 +489,25 @@ class CompanionSession:
 
             return turn
 
+    def message_images_map(self, message_ids):
+        """
+        Map message id to linked gallery artifact ids.
+
+        Returns an empty mapping when no durable store exists or no
+        message carries a link. Only messages with at least one link
+        appear in the mapping.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return {}
+
+            return self._runtime_store.load_message_images_map(
+                message_ids
+            )
+
     def transcript(self) -> tuple[TranscriptEntry, ...]:
         with self._lock:
             self._ensure_runtime_opened()
