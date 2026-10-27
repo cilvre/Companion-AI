@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 
-RUNTIME_SCHEMA_VERSION = 1
+RUNTIME_SCHEMA_VERSION = 2
 
 _REQUIRED_V1_TABLES = frozenset(
     {
@@ -39,6 +39,29 @@ _REQUIRED_V1_COLUMNS = {
             "role",
             "text",
             "ordinal",
+            "created_at",
+        }
+    ),
+}
+
+# Schema v2 adds one table: durable links from conversation
+# messages to image artifacts. Link rows cascade with their
+# message, but the artifacts themselves live in the companion
+# gallery with an independent lifecycle: pruning or deleting
+# conversation history never deletes gallery images.
+_REQUIRED_V2_TABLES = _REQUIRED_V1_TABLES | frozenset(
+    {
+        "conversation_message_images",
+    }
+)
+
+_REQUIRED_V2_COLUMNS = {
+    **_REQUIRED_V1_COLUMNS,
+    "conversation_message_images": frozenset(
+        {
+            "sequence",
+            "message_id",
+            "artifact_id",
             "created_at",
         }
     ),
@@ -210,21 +233,71 @@ def _read_schema_version(
     return version
 
 
-def _validate_v1_schema(
+def _create_message_images_table(
     cur,
+):
+    cur.execute(
+        """
+        CREATE TABLE conversation_message_images (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL,
+            artifact_id TEXT NOT NULL
+                CHECK (
+                    length(trim(artifact_id)) > 0
+                ),
+            created_at TIMESTAMP NOT NULL
+                DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (
+                message_id,
+                artifact_id
+            ),
+            FOREIGN KEY (
+                message_id
+            )
+            REFERENCES conversation_messages (
+                message_id
+            )
+            ON DELETE CASCADE
+        )
+        """
+    )
+
+
+def _migrate_v1_to_v2(
+    cur,
+):
+    """Additive v1 -> v2 migration: link table plus version bump."""
+
+    _create_message_images_table(
+        cur
+    )
+
+    cur.execute(
+        """
+        UPDATE runtime_schema
+        SET schema_version = 2
+        WHERE id = 1
+        """
+    )
+
+
+def _validate_schema_shape(
+    cur,
+    required_tables,
+    required_columns,
 ):
     tables = _application_tables(
         cur
     )
 
     missing = (
-        _REQUIRED_V1_TABLES
+        required_tables
         - tables
     )
 
     if missing:
         raise RuntimeStorageError(
-            "Runtime schema version 1 is "
+            "Runtime schema is "
             "missing required tables: "
             + ", ".join(
                 sorted(
@@ -235,12 +308,12 @@ def _validate_v1_schema(
 
     unexpected = (
         tables
-        - _REQUIRED_V1_TABLES
+        - required_tables
     )
 
     if unexpected:
         raise RuntimeStorageError(
-            "Runtime schema version 1 contains "
+            "Runtime schema contains "
             "unexpected application tables: "
             + ", ".join(
                 sorted(
@@ -252,7 +325,7 @@ def _validate_v1_schema(
     for (
         table,
         expected_columns,
-    ) in _REQUIRED_V1_COLUMNS.items():
+    ) in required_columns.items():
         actual_columns = _table_columns(
             cur,
             table,
@@ -295,7 +368,7 @@ def _validate_v1_schema(
                 )
 
             raise RuntimeStorageError(
-                "Runtime schema version 1 "
+                "Runtime schema "
                 f"table {table!r} does not match "
                 "the required shape ("
                 + "; ".join(
@@ -303,6 +376,26 @@ def _validate_v1_schema(
                 )
                 + ")."
             )
+
+
+def _validate_v1_schema(
+    cur,
+):
+    _validate_schema_shape(
+        cur,
+        _REQUIRED_V1_TABLES,
+        _REQUIRED_V1_COLUMNS,
+    )
+
+
+def _validate_v2_schema(
+    cur,
+):
+    _validate_schema_shape(
+        cur,
+        _REQUIRED_V2_TABLES,
+        _REQUIRED_V2_COLUMNS,
+    )
 
 
 def init_runtime_storage(
@@ -357,6 +450,23 @@ def init_runtime_storage(
                 cur
             )
 
+            # Fresh databases are created directly at the current
+            # schema version: the v1 tables plus the v2 link table.
+            cur.execute(
+                """
+                UPDATE runtime_schema
+                SET schema_version = ?
+                WHERE id = 1
+                """,
+                (
+                    RUNTIME_SCHEMA_VERSION,
+                ),
+            )
+
+            _create_message_images_table(
+                cur
+            )
+
         version = _read_schema_version(
             cur
         )
@@ -368,6 +478,20 @@ def init_runtime_storage(
                 f"version {RUNTIME_SCHEMA_VERSION}."
             )
 
+        if version == 1:
+            # Validate the declared v1 shape before migrating so a
+            # corrupted v1 database fails closed instead of being
+            # migrated into an invalid v2 shape.
+            _validate_v1_schema(
+                cur
+            )
+
+            _migrate_v1_to_v2(
+                cur
+            )
+
+            version = 2
+
         if version < RUNTIME_SCHEMA_VERSION:
             raise RuntimeStorageError(
                 "Runtime database schema migration "
@@ -375,7 +499,7 @@ def init_runtime_storage(
                 "implemented."
             )
 
-        _validate_v1_schema(
+        _validate_v2_schema(
             cur
         )
 
@@ -389,3 +513,191 @@ def init_runtime_storage(
         conn.close()
 
     return runtime_db
+
+
+def _require_nonblank(
+    value,
+    label,
+):
+    if (
+        not isinstance(
+            value,
+            str,
+        )
+        or not value.strip()
+    ):
+        raise RuntimeStorageError(
+            f"{label} must be a non-empty string."
+        )
+
+    return value.strip()
+
+
+def link_message_image(
+    runtime_db,
+    message_id,
+    artifact_id,
+):
+    """
+    Record durably that a conversation message owns an image artifact.
+
+    The link is idempotent: linking the same message and artifact
+    twice keeps one link row. The message must already exist, so
+    links can never be created for messages that were never stored.
+    """
+
+    message_id = _require_nonblank(
+        message_id,
+        "message_id",
+    )
+    artifact_id = _require_nonblank(
+        artifact_id,
+        "artifact_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        conn.execute(
+            "PRAGMA foreign_keys = ON"
+        )
+
+        known_message = conn.execute(
+            """
+            SELECT 1
+            FROM conversation_messages
+            WHERE message_id = ?
+            LIMIT 1
+            """,
+            (
+                message_id,
+            ),
+        ).fetchone()
+
+        if known_message is None:
+            raise RuntimeStorageError(
+                f"Cannot link image to unknown "
+                f"conversation message "
+                f"{message_id!r}."
+            )
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO
+                conversation_message_images
+                (
+                    message_id,
+                    artifact_id
+                )
+            VALUES (?, ?)
+            """,
+            (
+                message_id,
+                artifact_id,
+            ),
+        )
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+
+def list_message_images(
+    runtime_db,
+    message_id,
+):
+    """Artifact ids linked to one message, in link order."""
+
+    message_id = _require_nonblank(
+        message_id,
+        "message_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT artifact_id
+            FROM conversation_message_images
+            WHERE message_id = ?
+            ORDER BY sequence
+            """,
+            (
+                message_id,
+            ),
+        ).fetchall()
+
+    finally:
+        conn.close()
+
+    return [
+        row[0]
+        for row in rows
+    ]
+
+
+def list_exchange_message_images(
+    runtime_db,
+    exchange_id,
+):
+    """
+    Map message id to its artifact ids for one exchange.
+
+    Messages without images are absent from the map. Ordered by
+    message ordinal then link order so callers can rebuild a
+    transcript's image layout in conversation order.
+    """
+
+    exchange_id = _require_nonblank(
+        exchange_id,
+        "exchange_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                links.message_id,
+                links.artifact_id
+            FROM conversation_message_images
+                AS links
+            JOIN conversation_messages
+                AS messages
+                ON messages.message_id =
+                    links.message_id
+            WHERE messages.exchange_id = ?
+            ORDER BY
+                messages.ordinal,
+                links.sequence
+            """,
+            (
+                exchange_id,
+            ),
+        ).fetchall()
+
+    finally:
+        conn.close()
+
+    images_by_message: dict[
+        str, list[str]
+    ] = {}
+
+    for message_id, artifact_id in rows:
+        images_by_message.setdefault(
+            message_id,
+            [],
+        ).append(
+            artifact_id
+        )
+
+    return images_by_message

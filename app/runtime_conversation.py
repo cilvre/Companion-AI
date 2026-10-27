@@ -1640,6 +1640,178 @@ class RuntimeConversationStore:
             views
         )
 
+    def attach_message_image(
+        self,
+        message_id,
+        artifact_id,
+    ):
+        """
+        Link one durable gallery artifact to one durable message.
+
+        The link is idempotent: attaching the same artifact to the
+        same message twice stores one row. The link cascades with
+        its message, but the artifact itself lives in the companion
+        gallery and is never deleted by conversation pruning.
+
+        Fails closed when either id does not identify an existing
+        row, so a link can never point at a message or artifact that
+        this companion does not own.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        artifact_id = _clean_nonempty_text(
+            artifact_id,
+            label="artifact_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            message_row = conn.execute(
+                """
+                SELECT 1
+                FROM conversation_messages
+                WHERE message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+            if message_row is None:
+                raise RuntimeConversationError(
+                    "Message does not exist."
+                )
+
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO conversation_message_images
+                (
+                    message_id,
+                    artifact_id
+                )
+                VALUES (?, ?)
+                """,
+                (
+                    message_id,
+                    artifact_id,
+                ),
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+    def load_message_images(
+        self,
+        message_id,
+    ):
+        """
+        Load artifact ids linked to one message, oldest link first.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            rows = conn.execute(
+                """
+                SELECT artifact_id
+                FROM conversation_message_images
+                WHERE message_id = ?
+                ORDER BY sequence ASC
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        return tuple(
+            row[0]
+            for row in rows
+        )
+
+    def load_message_images_map(
+        self,
+        message_ids,
+    ):
+        """
+        Load artifact ids for many messages in one query.
+
+        Returns a mapping of message id to artifact id tuple. Only
+        messages with at least one link appear in the mapping.
+        """
+
+        message_ids = [
+            _clean_nonempty_text(
+                message_id,
+                label="message_id",
+            )
+            for message_id in message_ids
+        ]
+
+        if not message_ids:
+            return {}
+
+        conn = self._connect()
+
+        try:
+            placeholders = ", ".join(
+                "?"
+                for _ in message_ids
+            )
+
+            rows = conn.execute(
+                f"""
+                SELECT
+                    message_id,
+                    artifact_id
+                FROM conversation_message_images
+                WHERE message_id IN ({placeholders})
+                ORDER BY sequence ASC
+                """,
+                message_ids,
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        images_by_message = {}
+
+        for message_id, artifact_id in rows:
+            images_by_message.setdefault(
+                message_id,
+                [],
+            ).append(
+                artifact_id
+            )
+
+        return {
+            message_id: tuple(artifact_ids)
+            for message_id, artifact_ids
+            in images_by_message.items()
+        }
+
     def load_visible_messages(
         self,
     ):
