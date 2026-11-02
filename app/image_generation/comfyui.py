@@ -15,14 +15,18 @@ Lifecycle rules:
 * Generation is asynchronous: submit returns a queued job keyed by
   ComfyUI's prompt id; poll maps ComfyUI history state onto the
   contract's job states; fetch_image downloads completed bytes.
-* Reference images are not accepted yet: capabilities declare
-  supports_reference_images=False, so validate_request rejects such
-  requests locally before any network call. The identity increment
-  will extend the workflow template and flip the declaration.
+* Reference images are accepted only in identity mode
+  (workflow_mode=identity-sdxl-v1): capabilities declare
+  supports_reference_images from config, so validate_request still
+  rejects refs for text2image endpoints locally before any network
+  call. Identity mode resolves artifact ids via an injected
+  reference_resolver, uploads them through /upload/image, and
+  substitutes them into the operator-provided workflow template.
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import copy
 import json
 import random
 from urllib.error import HTTPError, URLError
@@ -38,10 +42,14 @@ from app.image_generation.contract import (
     ProviderCapabilities,
     validate_request,
 )
+from app.image_generation.uploads import upload_reference_images
 
 
 PROVIDER_ID = "comfyui"
 WORKFLOW_VERSION = "text2image-v1"
+IDENTITY_WORKFLOW_VERSION = "identity-sdxl-v1"
+
+WORKFLOW_MODES = (WORKFLOW_VERSION, IDENTITY_WORKFLOW_VERSION)
 
 # The operator's validated aesthetic baseline for companion imagery
 # (skin-quality and anatomy guards). App-wide default now; a request
@@ -84,6 +92,14 @@ class ComfyUIConfig:
         output_prefix="companion",
         request_timeout=15.0,
         supported_sizes=DEFAULT_SIZES,
+        workflow_mode=WORKFLOW_VERSION,
+        supports_reference_images=False,
+        max_reference_images=0,
+        identity_workflow=None,
+        instantid_weight=0.8,
+        instantid_control_weight=0.5,
+        ipadapter_faceid_weight=0.8,
+        facedetailer_denoise=0.35,
     ):
         if not isinstance(endpoint, str) or not endpoint.strip():
             raise ImageContractError(
@@ -132,6 +148,71 @@ class ComfyUIConfig:
                     "supported_sizes entries must be ImageSize"
                 )
 
+        if workflow_mode not in WORKFLOW_MODES:
+            raise ImageContractError(
+                f"workflow_mode must be one of {WORKFLOW_MODES}"
+            )
+
+        if not isinstance(supports_reference_images, bool):
+            raise ImageContractError(
+                "supports_reference_images must be a boolean"
+            )
+
+        if (
+            isinstance(max_reference_images, bool)
+            or not isinstance(max_reference_images, int)
+            or max_reference_images < 0
+        ):
+            raise ImageContractError(
+                "max_reference_images must be a non-negative integer"
+            )
+
+        if supports_reference_images and max_reference_images < 1:
+            raise ImageContractError(
+                "supports_reference_images requires "
+                "max_reference_images >= 1"
+            )
+
+        if identity_workflow is not None:
+            if not isinstance(identity_workflow, dict) or not identity_workflow:
+                raise ImageContractError(
+                    "identity_workflow must be a non-empty dict or None"
+                )
+
+        if (
+            workflow_mode == IDENTITY_WORKFLOW_VERSION
+            and identity_workflow is None
+        ):
+            raise ImageContractError(
+                "identity-sdxl-v1 workflow_mode requires an "
+                "identity_workflow template"
+            )
+
+        for name in (
+            "instantid_weight",
+            "instantid_control_weight",
+            "ipadapter_faceid_weight",
+            "facedetailer_denoise",
+        ):
+            value = locals()[name]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not 0.0 <= float(value) <= 2.0
+            ):
+                raise ImageContractError(
+                    f"{name} must be a number between 0.0 and 2.0"
+                )
+
+        self.workflow_mode = workflow_mode
+        self.supports_reference_images = supports_reference_images
+        self.max_reference_images = max_reference_images
+        self.identity_workflow = identity_workflow
+        self.instantid_weight = float(instantid_weight)
+        self.instantid_control_weight = float(instantid_control_weight)
+        self.ipadapter_faceid_weight = float(ipadapter_faceid_weight)
+        self.facedetailer_denoise = float(facedetailer_denoise)
+
         self.endpoint = endpoint.strip().rstrip("/")
         self.checkpoint = checkpoint.strip()
         self.default_negative_prompt = default_negative_prompt
@@ -163,6 +244,47 @@ class UrllibTransport:
 
     def get(self, url):
         with urlopen(url, timeout=self._timeout) as response:
+            return (response.status, response.read())
+
+    def post_multipart(self, url, fields, filename, filedata):
+        """POST multipart/form-data with one file part named 'image'.
+
+        Matches ComfyUI's /upload/image contract (overwrite/type
+        fields plus the image file).
+        """
+
+        boundary = f"----companion-{uuid4().hex}"
+        parts = []
+        for key, value in fields.items():
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{key}"\r\n\r\n'
+                f"{value}\r\n"
+            )
+        parts.append(
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="image"; '
+            f'filename="{filename}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        )
+        body = b"".join(
+            [part.encode("utf-8") for part in parts]
+            + [
+                bytes(filedata),
+                f"\r\n--{boundary}--\r\n".encode("utf-8"),
+            ]
+        )
+        request = Request(
+            url,
+            data=body,
+            headers={
+                "Content-Type": (
+                    f"multipart/form-data; boundary={boundary}"
+                )
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=self._timeout) as response:
             return (response.status, response.read())
 
 
@@ -205,21 +327,35 @@ def _classify_history_failure(status_entry):
 
 
 class ComfyUIProvider:
-    """Text-to-image provider for one declared ComfyUI endpoint."""
+    """Image provider for one declared ComfyUI endpoint.
+
+    workflow_mode selects the graph: text2image-v1 (default) or
+    identity-sdxl-v1 (reference-image conditioned, operator-provided
+    workflow template). In identity mode a reference_resolver
+    callable maps artifact ids -> (filename, bytes) pairs; the
+    provider uploads them via /upload/image before submitting.
+    """
 
     provider_id = PROVIDER_ID
-    workflow_version = WORKFLOW_VERSION
 
-    def __init__(self, config, transport=None):
+    def __init__(self, config, transport=None, reference_resolver=None):
         if not isinstance(config, ComfyUIConfig):
             raise ImageContractError(
                 "config must be a ComfyUIConfig"
+            )
+
+        if reference_resolver is not None and not callable(
+            reference_resolver
+        ):
+            raise ImageContractError(
+                "reference_resolver must be callable or None"
             )
 
         self._config = config
         self._transport = transport or UrllibTransport(
             config.request_timeout
         )
+        self._reference_resolver = reference_resolver
         self._client_id = str(uuid4())
 
         # Completed-job metadata keyed by job id.
@@ -234,9 +370,15 @@ class ComfyUIProvider:
             provider_id=self.provider_id,
             endpoint=self._config.endpoint,
             supported_sizes=self._config.supported_sizes,
-            supports_reference_images=False,
-            max_reference_images=0,
+            supports_reference_images=(
+                self._config.supports_reference_images
+            ),
+            max_reference_images=self._config.max_reference_images,
         )
+
+    @property
+    def workflow_version(self):
+        return self._config.workflow_mode
 
     @property
     def model_name(self):
@@ -322,6 +464,147 @@ class ComfyUIProvider:
 
     # -- job lifecycle ----------------------------------------------------
 
+    def build_identity_workflow(self, request, seed, reference_names):
+        """API-format workflow for one identity request.
+
+        The graph itself is operator-provided configuration
+        (config.identity_workflow, API-format dict exported from
+        ComfyUI) because the InstantID/IPAdapter/FaceDetailer node
+        set is the operator's validated chain, not ours to guess.
+        The builder deep-copies the template and substitutes
+        placeholder tokens:
+
+            __PROMPT__ __NEGATIVE_PROMPT__ __SEED__ __WIDTH__
+            __HEIGHT__ __INSTANTID_WEIGHT__
+            __INSTANTID_CONTROL_WEIGHT__
+            __IPADAPTER_FACEID_WEIGHT__ __FACEDETAILER_DENOISE__
+            __REFERENCE_0__ ... __REFERENCE_N__
+
+        A token equal to a placeholder is replaced with the typed
+        value (int/float preserved); tokens embedded in longer
+        strings are replaced textually. Unresolved reference tokens
+        or out-of-range reference indices fail closed.
+        """
+
+        template = self._config.identity_workflow
+
+        if not isinstance(template, dict) or not template:
+            raise ImageContractError(
+                "identity mode requires an identity_workflow template"
+            )
+
+        negative = (
+            request.negative_prompt
+            if request.negative_prompt is not None
+            else self._config.default_negative_prompt
+        )
+
+        mapping = {
+            "__PROMPT__": request.prompt,
+            "__NEGATIVE_PROMPT__": negative,
+            "__SEED__": seed,
+            "__WIDTH__": request.size.width,
+            "__HEIGHT__": request.size.height,
+            "__INSTANTID_WEIGHT__": self._config.instantid_weight,
+            "__INSTANTID_CONTROL_WEIGHT__": (
+                self._config.instantid_control_weight
+            ),
+            "__IPADAPTER_FACEID_WEIGHT__": (
+                self._config.ipadapter_faceid_weight
+            ),
+            "__FACEDETAILER_DENOISE__": (
+                self._config.facedetailer_denoise
+            ),
+        }
+
+        for index, name in enumerate(reference_names):
+            mapping[f"__REFERENCE_{index}__"] = name
+
+        workflow = self._substitute(copy.deepcopy(template), mapping)
+
+        leftover = self._find_placeholder(workflow)
+        if leftover:
+            raise ImageContractError(
+                f"identity workflow template has unresolved "
+                f"placeholder: {leftover}"
+            )
+
+        return workflow
+
+    @staticmethod
+    def _substitute(node, mapping):
+        if isinstance(node, dict):
+            return {
+                key: ComfyUIProvider._substitute(value, mapping)
+                for key, value in node.items()
+            }
+
+        if isinstance(node, list):
+            return [
+                ComfyUIProvider._substitute(item, mapping)
+                for item in node
+            ]
+
+        if isinstance(node, str):
+            if node in mapping:
+                return mapping[node]
+            for token, value in mapping.items():
+                if token in node and isinstance(value, str):
+                    node = node.replace(token, value)
+            return node
+
+        return node
+
+    @staticmethod
+    def _find_placeholder(node):
+        if isinstance(node, dict):
+            for value in node.values():
+                found = ComfyUIProvider._find_placeholder(value)
+                if found:
+                    return found
+            return ""
+
+        if isinstance(node, list):
+            for item in node:
+                found = ComfyUIProvider._find_placeholder(item)
+                if found:
+                    return found
+            return ""
+
+        if isinstance(node, str) and node.startswith("__") and node.endswith("__"):
+            return node
+
+        return ""
+
+    def _workflow_for(self, request, seed):
+        """Build the workflow for the configured mode.
+
+        Identity mode resolves request.reference_images through the
+        injected resolver and uploads them before substitution.
+        Raises ImageContractError on resolver gaps or upload
+        rejection: a local, truthful rejection before any queueing.
+        """
+
+        if self._config.workflow_mode != IDENTITY_WORKFLOW_VERSION:
+            return self.build_workflow(request, seed)
+
+        if self._reference_resolver is None:
+            raise ImageContractError(
+                "identity mode requires a reference_resolver"
+            )
+
+        images = self._reference_resolver(request.reference_images)
+
+        reference_names = upload_reference_images(
+            self._transport,
+            self._config.endpoint,
+            images,
+        )
+
+        return self.build_identity_workflow(
+            request, seed, reference_names
+        )
+
     def submit(self, request):
         """Validate locally, then queue the workflow on the endpoint.
 
@@ -339,7 +622,7 @@ class ComfyUIProvider:
             else random.randint(0, MAX_SEED)
         )
 
-        workflow = self.build_workflow(request, seed)
+        workflow = self._workflow_for(request, seed)
 
         now = datetime.now(timezone.utc)
 
