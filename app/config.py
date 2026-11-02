@@ -1,3 +1,4 @@
+import json
 import os
 
 from app.companion import load_active_companion
@@ -97,3 +98,66 @@ LLM_MAX_RESPONSE_TOKENS = 600
 # Extra room kept unused so prompt growth cannot run directly
 # into the model's context boundary.
 LLM_CONTEXT_SAFETY_TOKENS = 500
+
+
+# ============================================================
+# LLM sampling parameters
+# ============================================================
+
+# Chat sampling is sent explicitly on every request so companion
+# output never depends on the chat provider's hidden per-model
+# defaults (samplers, penalties, DRY chains). Defaults are
+# deliberately neutral; temperature is the only value the
+# companion previously sent.
+
+def _env_float(name, default):
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+
+
+def _env_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+
+
+def _env_json_object(name):
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"{name} must be a JSON object, got {raw!r}"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{name} must be a JSON object, got {raw!r}")
+    return parsed
+
+
+LLM_TEMPERATURE = _env_float("COMPANION_LLM_TEMPERATURE", 0.7)
+LLM_TOP_P = _env_float("COMPANION_LLM_TOP_P", 1.0)
+LLM_TOP_K = _env_int("COMPANION_LLM_TOP_K", 40)
+LLM_MIN_P = _env_float("COMPANION_LLM_MIN_P", 0.05)
+LLM_REPEAT_PENALTY = _env_float("COMPANION_LLM_REPEAT_PENALTY", 1.0)
+
+# Optional fixed seed for reproducible companion output during
+# emotion/presentation testing. Unset means provider default
+# (nondeterministic sampling).
+LLM_SEED = _env_int("COMPANION_LLM_SEED", None)
+
+# Escape hatch for provider-specific sampler fields the companion
+# does not model directly, e.g. {"dry_multiplier": 0} to disable
+# LM Studio's DRY sampler. Merged last, so it can override the
+# explicit values above.
+LLM_EXTRA_SAMPLING = _env_json_object("COMPANION_LLM_EXTRA_SAMPLING")

@@ -4,6 +4,11 @@ import pytest
 import requests
 
 import app.llm as llm
+from app.config import (
+    _env_float,
+    _env_int,
+    _env_json_object,
+)
 from app.model_catalog import (
     ModelCatalogUnavailable,
 )
@@ -115,6 +120,163 @@ def test_generate_response_requires_already_loaded_chat_model(
     assert reasoning is None
     assert len(captured) == 1
     assert captured[0]["json"]["model"] == "chat-model"
+
+
+def test_generate_response_sends_explicit_sampling_defaults(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+    monkeypatch.setattr(llm, "LLM_TEMPERATURE", 0.7)
+    monkeypatch.setattr(llm, "LLM_TOP_P", 1.0)
+    monkeypatch.setattr(llm, "LLM_TOP_K", 40)
+    monkeypatch.setattr(llm, "LLM_MIN_P", 0.05)
+    monkeypatch.setattr(llm, "LLM_REPEAT_PENALTY", 1.0)
+    monkeypatch.setattr(llm, "LLM_SEED", None)
+    monkeypatch.setattr(llm, "LLM_EXTRA_SAMPLING", {})
+
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(json)
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        fake_post,
+    )
+
+    llm.generate_response([])
+
+    payload = captured[0]
+    assert payload["temperature"] == 0.7
+    assert payload["top_p"] == 1.0
+    assert payload["top_k"] == 40
+    assert payload["min_p"] == 0.05
+    assert payload["repeat_penalty"] == 1.0
+    # Unset seed means provider default: the key must be absent.
+    assert "seed" not in payload
+
+
+def test_generate_response_includes_seed_and_extras(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+    monkeypatch.setattr(llm, "LLM_SEED", 1234)
+    monkeypatch.setattr(
+        llm,
+        "LLM_EXTRA_SAMPLING",
+        {"dry_multiplier": 0, "top_k": 20},
+    )
+
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(json)
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        fake_post,
+    )
+
+    llm.generate_response([])
+
+    payload = captured[0]
+    assert payload["seed"] == 1234
+    assert payload["dry_multiplier"] == 0
+    # Extras merge last and can override explicit values.
+    assert payload["top_k"] == 20
+
+
+def test_env_float_accepts_values_and_rejects_garbage(
+    monkeypatch,
+):
+    monkeypatch.setenv("TEST_FLOAT", "0.25")
+    assert _env_float("TEST_FLOAT", 0.7) == 0.25
+
+    monkeypatch.setenv("TEST_FLOAT", "")
+    assert _env_float("TEST_FLOAT", 0.7) == 0.7
+
+    monkeypatch.delenv("TEST_FLOAT", raising=False)
+    assert _env_float("TEST_FLOAT", 0.7) == 0.7
+
+    monkeypatch.setenv("TEST_FLOAT", "warm")
+    with pytest.raises(ValueError):
+        _env_float("TEST_FLOAT", 0.7)
+
+
+def test_env_int_supports_none_default_and_rejects_garbage(
+    monkeypatch,
+):
+    monkeypatch.delenv("TEST_INT", raising=False)
+    assert _env_int("TEST_INT", None) is None
+
+    monkeypatch.setenv("TEST_INT", "42")
+    assert _env_int("TEST_INT", None) == 42
+
+    monkeypatch.setenv("TEST_INT", "4.5")
+    with pytest.raises(ValueError):
+        _env_int("TEST_INT", None)
+
+
+def test_env_json_object_requires_object(
+    monkeypatch,
+):
+    monkeypatch.delenv("TEST_JSON", raising=False)
+    assert _env_json_object("TEST_JSON") == {}
+
+    monkeypatch.setenv("TEST_JSON", '{"dry_multiplier": 0}')
+    assert _env_json_object("TEST_JSON") == {"dry_multiplier": 0}
+
+    monkeypatch.setenv("TEST_JSON", "[1, 2]")
+    with pytest.raises(ValueError):
+        _env_json_object("TEST_JSON")
+
+    monkeypatch.setenv("TEST_JSON", "not json")
+    with pytest.raises(ValueError):
+        _env_json_object("TEST_JSON")
 
 
 def test_generate_response_refuses_unloaded_chat_model(

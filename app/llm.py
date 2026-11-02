@@ -10,6 +10,13 @@ from app.config import (
     LM_MODEL,
     LM_STUDIO_URL,
     LLM_MAX_RESPONSE_TOKENS,
+    LLM_TEMPERATURE,
+    LLM_TOP_P,
+    LLM_TOP_K,
+    LLM_MIN_P,
+    LLM_REPEAT_PENALTY,
+    LLM_SEED,
+    LLM_EXTRA_SAMPLING,
 )
 
 
@@ -121,23 +128,51 @@ def _require_loaded_chat_model(
         )
 
 
+def _sampling_payload():
+    """
+    Build the explicit sampling block for a chat request.
+
+    Every parameter the companion considers meaningful is sent on
+    every request so companion output (including emotion tags)
+    never depends on the chat provider's hidden per-model
+    defaults. Provider-specific extras merge last.
+    """
+
+    payload = {
+        "temperature": LLM_TEMPERATURE,
+        "top_p": LLM_TOP_P,
+        "top_k": LLM_TOP_K,
+        "min_p": LLM_MIN_P,
+        "repeat_penalty": LLM_REPEAT_PENALTY,
+    }
+
+    if LLM_SEED is not None:
+        payload["seed"] = LLM_SEED
+
+    payload.update(LLM_EXTRA_SAMPLING)
+
+    return payload
+
+
 def generate_response(messages):
     _require_loaded_chat_model()
 
+    request_payload = {
+        "model": LM_MODEL,
+        "messages": messages,
+        "max_tokens": (
+            LLM_MAX_RESPONSE_TOKENS
+        ),
+        "stream": False,
+        "chat_template_kwargs": {
+            "enable_thinking": False
+        },
+    }
+    request_payload.update(_sampling_payload())
+
     response = requests.post(
         LM_STUDIO_URL,
-        json={
-            "model": LM_MODEL,
-            "messages": messages,
-            "temperature": 0.7,
-            "max_tokens": (
-                LLM_MAX_RESPONSE_TOKENS
-            ),
-            "stream": False,
-            "chat_template_kwargs": {
-                "enable_thinking": False
-            },
-        },
+        json=request_payload,
         timeout=120,
     )
 
