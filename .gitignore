@@ -6,6 +6,12 @@ data/
 models/
 recordings/
 *.wav
-ava_memory.db
+*.db
+*.db-journal
 .orchestrator/history/
 .testrun/
+.pytest_cache/
+backups/
+opencode.json
+*.before-*
+watcher.lock*
