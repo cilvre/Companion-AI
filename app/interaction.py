@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.conversation import ask_companion
+from app.emotion import parse_emotion_tag
 from app.memory import (
     analyze_user_memories,
     extract_memories,
@@ -21,6 +22,7 @@ class CompanionTurn:
     response_text: str | None
     source: str
     kind: str
+    emotion: str | None = None
 
 
 def _clarification_turn_guidance(
@@ -212,6 +214,12 @@ def process_companion_turn(
             )
         )
 
+    # The emotion tag is a machine-readable declaration, not prose.
+    # It is stripped here so display, persistence, memory extraction,
+    # and speech all see clean text; the label travels on the turn
+    # for delivery-voice and expression consumers.
+    emotion, answer = parse_emotion_tag(answer)
+
     if not answer:
         return CompanionTurn(
             user_text=text,
@@ -242,4 +250,5 @@ def process_companion_turn(
         response_text=answer,
         source=source,
         kind="conversation",
+        emotion=emotion,
     )

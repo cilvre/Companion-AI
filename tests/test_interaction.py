@@ -160,11 +160,95 @@ def test_voice_and_text_share_conversation_history(
     ]
 
 
+def test_emotion_tag_is_stripped_and_carried_on_turn(
+    monkeypatch,
+):
+    disable_commands(monkeypatch)
+    disable_extraction(monkeypatch)
+
+    monkeypatch.setattr(
+        interaction,
+        "ask_companion",
+        lambda user_text: (
+            "[emotion:playful] There you are."
+        ),
+    )
+
+    turn = interaction.process_companion_turn(
+        "Hello there.",
+        source="text",
+    )
+
+    assert turn.kind == "conversation"
+    assert turn.response_text == "There you are."
+    assert turn.emotion == "playful"
+
+
+def test_turn_without_emotion_tag_has_no_emotion(
+    monkeypatch,
+):
+    disable_commands(monkeypatch)
+    disable_extraction(monkeypatch)
+
+    monkeypatch.setattr(
+        interaction,
+        "ask_companion",
+        lambda user_text: "Plain reply.",
+    )
+
+    turn = interaction.process_companion_turn(
+        "Hello there.",
+        source="text",
+    )
+
+    assert turn.response_text == "Plain reply."
+    assert turn.emotion is None
+
+
+def test_tag_only_response_is_a_no_response_turn(
+    monkeypatch,
+):
+    disable_commands(monkeypatch)
+    disable_extraction(monkeypatch)
+
+    extracted = []
+
+    monkeypatch.setattr(
+        interaction,
+        "analyze_user_memories",
+        lambda user_text: (),
+    )
+
+    monkeypatch.setattr(
+        interaction,
+        "extract_memories",
+        lambda user_text, response: extracted.append(
+            response
+        ),
+    )
+
+    monkeypatch.setattr(
+        interaction,
+        "ask_companion",
+        lambda user_text: "[emotion:neutral]",
+    )
+
+    turn = interaction.process_companion_turn(
+        "Hello there.",
+        source="text",
+    )
+
+    # A tag with no spoken content must not fabricate an empty
+    # conversation turn or feed empty text to memory extraction.
+    assert turn.kind == "no_response"
+    assert turn.response_text is None
+    assert extracted == []
+
+
 def test_normal_turn_runs_memory_extraction(
     monkeypatch,
 ):
     disable_commands(monkeypatch)
-
     monkeypatch.setattr(
         interaction,
         "ask_companion",

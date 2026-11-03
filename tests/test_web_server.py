@@ -307,6 +307,7 @@ def test_message_uses_shared_session_and_schedules_tts(
         ),
         "source": "text",
         "kind": "conversation",
+        "emotion": None,
     }
 
     assert len(fake_session.entries) == 2
