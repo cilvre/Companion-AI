@@ -11,6 +11,7 @@ from app.creator.synthesis import (
     PersonaSynthesisResult,
     RUNTIME_TEMPLATE_MARKERS,
 )
+from app.emotion import EMOTION_LABELS
 
 
 def synthesis():
@@ -278,5 +279,42 @@ def test_renderer_still_includes_authored_inner_life():
 
     assert (
         synthesis().inner_life
+        in prompt
+    )
+
+
+def test_renderer_includes_emotion_declaration_contract():
+    prompt = render_runtime_prompt(
+        "Rowan",
+        synthesis(),
+    )
+
+    assert "EMOTION DECLARATION" in prompt
+
+    assert "[emotion:label]" in prompt
+
+    # Every parseable label must be offered to the model, and
+    # nothing outside the closed vocabulary may appear.
+    label_line = next(
+        line
+        for line in prompt.splitlines()
+        if line.startswith("neutral,")
+    )
+    listed = [
+        token.strip()
+        for token in label_line.split(",")
+    ]
+    assert listed == list(EMOTION_LABELS)
+
+    # The contract must stay person-agnostic so one block serves
+    # every companion: no addressee is named.
+    declaration = prompt.split(
+        "EMOTION DECLARATION"
+    )[-1].split("-" * 60)[1]
+    assert "the operator" not in declaration
+    assert "user" not in declaration.lower()
+
+    assert (
+        "automatically removes the tag"
         in prompt
     )

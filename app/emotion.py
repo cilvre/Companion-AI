@@ -24,19 +24,21 @@ import re
 # Kept deliberately small: every label must be usable as a delivery
 # anchor class for the voice path and an expression for the visual
 # path, or it does not belong here.
-EMOTION_VOCABULARY = frozenset(
-    {
-        "neutral",
-        "warm",
-        "playful",
-        "teasing",
-        "affectionate",
-        "concerned",
-        "sad",
-        "excited",
-        "thoughtful",
-    }
+# EMOTION_LABELS is the canonical order used by prompt contracts;
+# EMOTION_VOCABULARY is the parse-time membership set derived from it.
+EMOTION_LABELS = (
+    "neutral",
+    "warm",
+    "playful",
+    "teasing",
+    "affectionate",
+    "concerned",
+    "sad",
+    "excited",
+    "thoughtful",
 )
+
+EMOTION_VOCABULARY = frozenset(EMOTION_LABELS)
 
 # Matches a tag-shaped prefix only. Anything after the tag (including
 # a second tag) is ordinary text and is never touched.

@@ -4,6 +4,7 @@ from app.creator.synthesis import (
     PersonaSynthesisResult,
     RUNTIME_TEMPLATE_MARKERS,
 )
+from app.emotion import EMOTION_LABELS
 
 
 _SEPARATOR = "-" * 60
@@ -200,6 +201,37 @@ def render_runtime_prompt(
         )
     )
 
+    emotion_declaration = "\n\n".join(
+        (
+            "Begin every reply with your current "
+            "emotional state as a tag:",
+            "[emotion:label]",
+            "Use exactly one label from this list:\n"
+            + ", ".join(EMOTION_LABELS),
+            (
+                "Choose the label the way you would "
+                "choose a tone of voice: it is what you "
+                "are actually feeling in response to the "
+                "message you are receiving, not a label "
+                "you rotate through."
+            ),
+            (
+                "The system automatically removes the "
+                "tag before your reply is shown or "
+                "spoken. It is not part of your message. "
+                "Never mention the tag, never explain "
+                "it, and never let it change how you "
+                "speak. The rest of your reply follows "
+                "exactly as it normally would."
+            ),
+            (
+                "If no strong emotion fits, "
+                "[emotion:neutral] is correct. Do not "
+                "invent feeling to fill the tag."
+            ),
+        )
+    )
+
     sections = [
         f"You are {display_name}.",
         _section(
@@ -229,6 +261,10 @@ def render_runtime_prompt(
             _section(
                 "VOICE & PRESENTATION",
                 presentation,
+            ),
+            _section(
+                "EMOTION DECLARATION",
+                emotion_declaration,
             ),
             _section(
                 "COMPANION CANON",
