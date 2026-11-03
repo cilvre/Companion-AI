@@ -85,6 +85,12 @@ EMOTION_ALIASES = {
     "worried": "concerned",
     "anxious": "concerned",
     "flirty": "teasing",
+    # 2026-11-03 bake-off additions, approved by the operator after
+    # each was observed in a real run (see docs sec 9-10):
+    "soft": "warm",          # Qwen user-echo leak, seen twice
+    "flattered": "warm",     # Lumimaid Dell H2 t10
+    "confused": "concerned", # Lumimaid Dell H1 t16
+    "relaxed": "neutral",    # Qwen9B Dell H2 t6
 }
 
 # Parse modes for classify_emotion_tag / parse_emotion_tag.

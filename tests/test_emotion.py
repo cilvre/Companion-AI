@@ -345,3 +345,32 @@ def test_analyze_reply_strips_alias_tag():
 
     assert metrics["words"] == 2
     assert metrics["emote_count"] == 1
+
+
+# --- bake-off alias additions (approved 2026-11-03) -------------------------
+
+def test_soft_alias_resolves_to_warm():
+    emotion, text = parse_emotion_tag("[emotion:soft] Come here.")
+    assert emotion == "warm"
+    assert text == "Come here."
+
+
+def test_flattered_alias_resolves_to_warm():
+    emotion, text = parse_emotion_tag("[emotion:flattered] Thank you.")
+    assert emotion == "warm"
+
+
+def test_confused_alias_resolves_to_concerned():
+    emotion, text = parse_emotion_tag("[emotion:confused] Explain?")
+    assert emotion == "concerned"
+
+
+def test_relaxed_alias_resolves_to_neutral():
+    emotion, text = parse_emotion_tag("[emotion:relaxed] All good.")
+    assert emotion == "neutral"
+
+
+def test_bakeoff_aliases_work_in_lenient_mode():
+    result = classify_emotion_tag("[soft] I'll come right over.", mode=TAG_LENIENT)
+    assert result["emotion"] == "warm"
+    assert result["source"] == "alias"
