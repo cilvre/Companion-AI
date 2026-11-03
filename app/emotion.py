@@ -16,6 +16,22 @@ Parsing never fails: a missing tag means "no declaration" (None),
 and any tag-shaped prefix is stripped even when its label is unknown,
 so malformed model output cannot leak into chat text or TTS.
 
+Two tolerance layers sit on top of the strict contract:
+
+1. EMOTION_ALIASES maps curated near-synonyms onto canonical labels
+   (curious -> thoughtful). An alias hit returns the canonical label
+   and counts as valid. Aliases are hand-curated, never fuzzy: a
+   word outside the vocabulary and the alias map still counts
+   invalid, which keeps the TTS anchor / avatar expression surface
+   closed and keeps invented labels visible as a model defect signal.
+
+2. TAG_LENIENT mode additionally accepts a bare bracketed label
+   ([playful] without the "emotion:" prefix) when the label resolves
+   through the vocabulary or the alias map. Models drift into this
+   short form often (observed repeatedly in the 2026-11-03 bake-off);
+   the label is right and only the syntax drifted. Lenient mode is
+   opt-in per call; the production default stays strict.
+
 This module also hosts the emote-leak gate used by the roleplay model
 bake-off harness (docs/roleplay-model-targets.md section 7). The
 companion format is speakable prose with a leading emotion tag; light
@@ -47,38 +63,161 @@ EMOTION_LABELS = (
 
 EMOTION_VOCABULARY = frozenset(EMOTION_LABELS)
 
+# Curated near-synonyms accepted at parse time and normalized onto a
+# canonical label. Hand-curated only, never fuzzy matching. Keys and
+# values are lowercase; every value must be in EMOTION_VOCABULARY.
+# Downstream consumers (voice anchors, avatar expressions) only ever
+# see canonical labels: the alias layer is parse-time normalization,
+# invisible past this boundary.
+EMOTION_ALIASES = {
+    "curious": "thoughtful",
+    "interested": "thoughtful",
+    "caring": "affectionate",
+    "loving": "affectionate",
+    "tender": "affectionate",
+    "happy": "excited",
+    "thrilled": "excited",
+    "glad": "excited",
+    "amused": "playful",
+    "mischievous": "playful",
+    "wistful": "sad",
+    "lonely": "sad",
+    "worried": "concerned",
+    "anxious": "concerned",
+    "flirty": "teasing",
+}
+
+# Parse modes for classify_emotion_tag / parse_emotion_tag.
+TAG_STRICT = "strict"
+TAG_LENIENT = "lenient"
+
+# Tag classification outcomes.
+TAG_VALID = "valid"
+TAG_INVALID = "invalid"
+TAG_MISSING = "missing"
+
 # Matches a tag-shaped prefix only. Anything after the tag (including
 # a second tag) is ordinary text and is never touched.
 _EMOTION_TAG_PREFIX = re.compile(
     r"^\s*\[emotion\s*:\s*([A-Za-z][A-Za-z0-9_-]*)\s*\]\s*"
 )
 
+# Lenient-mode fallback: a bare bracketed single-word label such as
+# [playful]. Only accepted when the label resolves through the
+# vocabulary or the alias map. Malformed shapes like [affectionate:
+# (colon, unclosed bracket) deliberately match neither regex and
+# therefore stay visible failures.
+_BARE_LABEL_PREFIX = re.compile(
+    r"^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*"
+)
 
-def parse_emotion_tag(text):
+
+def _resolve_label(label):
+    """
+    Map a raw lowercase label onto a canonical emotion, or None.
+
+    Vocabulary hits resolve to themselves; alias hits resolve to the
+    canonical target; anything else is None.
+    """
+
+    if label in EMOTION_VOCABULARY:
+        return label
+    return EMOTION_ALIASES.get(label)
+
+
+def classify_emotion_tag(text, mode=TAG_STRICT):
+    """
+    Classify a companion reply's emotion tag.
+
+    Returns a dict with:
+      emotion     canonical label, or None when absent/unresolvable
+      body        reply text with any tag-shaped prefix stripped
+      status      TAG_VALID, TAG_INVALID (tag-shaped, unknown label),
+                  or TAG_MISSING (no tag-shaped prefix at all)
+      source      "vocabulary", "alias", or None
+      body_empty  True when the remaining body is blank, i.e. the
+                  model emitted a tag and nothing else (an empty
+                  chat bubble / silent TTS in production)
+
+    mode=TAG_STRICT accepts only the contract form [emotion:label].
+    mode=TAG_LENIENT additionally accepts a bare [label] when it
+    resolves through the vocabulary or the alias map; an
+    unresolvable bare label is still stripped and reported invalid
+    so it cannot leak into chat text or TTS.
+
+    Never raises: non-string or empty input classifies as TAG_MISSING
+    with the input returned unchanged as body.
+    """
+
+    if not isinstance(text, str) or not text:
+        return {
+            "emotion": None,
+            "body": text,
+            "status": TAG_MISSING,
+            "source": None,
+            "body_empty": False,
+        }
+
+    match = _EMOTION_TAG_PREFIX.match(text)
+    emotion = None
+    source = None
+    status = TAG_MISSING
+
+    if match is not None:
+        label = match.group(1).lower()
+        emotion = _resolve_label(label)
+        if emotion is not None:
+            source = "vocabulary" if label in EMOTION_VOCABULARY else "alias"
+            status = TAG_VALID
+        else:
+            status = TAG_INVALID
+    elif mode == TAG_LENIENT:
+        match = _BARE_LABEL_PREFIX.match(text)
+        if match is not None:
+            label = match.group(1).lower()
+            emotion = _resolve_label(label)
+            if emotion is not None:
+                source = "vocabulary" if label in EMOTION_VOCABULARY else "alias"
+                status = TAG_VALID
+            else:
+                status = TAG_INVALID
+        else:
+            match = None
+
+    if match is None:
+        return {
+            "emotion": None,
+            "body": text,
+            "status": TAG_MISSING,
+            "source": None,
+            "body_empty": not text.strip(),
+        }
+
+    body = text[match.end():]
+
+    return {
+        "emotion": emotion,
+        "body": body,
+        "status": status,
+        "source": source,
+        "body_empty": not body.strip(),
+    }
+
+
+def parse_emotion_tag(text, mode=TAG_STRICT):
     """
     Split a companion reply into (emotion, clean_text).
 
     Returns (None, text) unchanged when text is not a string, is
     empty, or carries no tag-shaped prefix. When a tag is present the
-    prefix is always removed; the returned emotion is the lowercase
-    label when it is in the vocabulary, otherwise None.
+    prefix is always removed; the returned emotion is the canonical
+    lowercase label when it is in the vocabulary or the alias map,
+    otherwise None. mode=TAG_LENIENT additionally accepts the bare
+    [label] form; see classify_emotion_tag for full semantics.
     """
 
-    if not isinstance(text, str) or not text:
-        return None, text
-
-    match = _EMOTION_TAG_PREFIX.match(text)
-
-    if match is None:
-        return None, text
-
-    label = match.group(1).lower()
-    clean = text[match.end():]
-
-    emotion = label if label in EMOTION_VOCABULARY else None
-
-    return emotion, clean
-
+    result = classify_emotion_tag(text, mode=mode)
+    return result["emotion"], result["body"]
 
 # ---------------------------------------------------------------------------
 # Emote-leak gate (roleplay bake-off scoring)

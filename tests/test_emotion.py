@@ -201,3 +201,147 @@ def test_emote_verdict_between_thresholds_warns():
     verdict = emote_verdict([light] * 8 + [clean] * 12)
 
     assert verdict["status"] == "WARN"
+
+
+# --- alias map -------------------------------------------------------------
+
+from app.emotion import (
+    EMOTION_ALIASES,
+    TAG_INVALID,
+    TAG_LENIENT,
+    TAG_MISSING,
+    TAG_STRICT,
+    TAG_VALID,
+    classify_emotion_tag,
+)
+
+
+def test_alias_values_are_all_canonical():
+    assert all(value in EMOTION_VOCABULARY for value in EMOTION_ALIASES.values())
+    assert all(key == key.lower() for key in EMOTION_ALIASES)
+    assert set(EMOTION_ALIASES).isdisjoint(EMOTION_VOCABULARY)
+
+
+def test_alias_resolves_to_canonical_label():
+    emotion, text = parse_emotion_tag("[emotion:curious] Hello there.")
+
+    assert emotion == "thoughtful"
+    assert text == "Hello there."
+
+
+def test_alias_hit_is_stripped_like_a_normal_tag():
+    emotion, text = parse_emotion_tag("[emotion:curious]Hello.")
+
+    assert emotion == "thoughtful"
+    assert "curious" not in text
+
+
+def test_unknown_label_is_not_rescued_by_alias_layer():
+    emotion, text = parse_emotion_tag("[emotion:enthusiastic] Hi.")
+
+    assert emotion is None
+    assert text == "Hi."
+
+
+# --- lenient bare-[label] acceptance ---------------------------------------
+
+def test_lenient_accepts_bare_in_vocab_label():
+    emotion, text = parse_emotion_tag("[affectionate] Hello.", mode=TAG_LENIENT)
+
+    assert emotion == "affectionate"
+    assert text == "Hello."
+
+
+def test_lenient_bare_label_resolves_aliases():
+    emotion, text = parse_emotion_tag("[curious] Hello.", mode=TAG_LENIENT)
+
+    assert emotion == "thoughtful"
+    assert text == "Hello."
+
+
+def test_strict_mode_rejects_bare_label():
+    emotion, text = parse_emotion_tag("[affectionate] Hello.")
+
+    assert emotion is None
+    assert text == "[affectionate] Hello."
+
+
+def test_lenient_leaves_malformed_bare_bracket_visible():
+    # [annoyed:label] is bracket-shaped but not tag-shaped (colon
+    # inside): like [affectionate: it stays a visible failure rather
+    # than being silently stripped.
+    emotion, text = parse_emotion_tag("[annoyed:label] Hi.", mode=TAG_LENIENT)
+
+    assert emotion is None
+    assert text == "[annoyed:label] Hi."
+
+
+def test_lenient_leaves_malformed_bracket_visible():
+    emotion, text = parse_emotion_tag("[affectionate: Hello there.", mode=TAG_LENIENT)
+
+    assert emotion is None
+    assert text == "[affectionate: Hello there."
+
+
+# --- classify_emotion_tag ---------------------------------------------------
+
+def test_classify_valid_vocabulary_tag():
+    result = classify_emotion_tag("[emotion:warm] Hi.")
+
+    assert result["emotion"] == "warm"
+    assert result["status"] == TAG_VALID
+    assert result["source"] == "vocabulary"
+    assert result["body"] == "Hi."
+
+
+def test_classify_alias_source():
+    result = classify_emotion_tag("[emotion:curious] Hi.")
+
+    assert result["emotion"] == "thoughtful"
+    assert result["status"] == TAG_VALID
+    assert result["source"] == "alias"
+
+
+def test_classify_invalid_tag_is_stripped():
+    result = classify_emotion_tag("[emotion:enthusiastic] Hi.")
+
+    assert result["emotion"] is None
+    assert result["status"] == TAG_INVALID
+    assert result["body"] == "Hi."
+
+
+def test_classify_missing_tag_returns_text_unchanged():
+    result = classify_emotion_tag("No tag here.")
+
+    assert result["status"] == TAG_MISSING
+    assert result["body"] == "No tag here."
+
+
+def test_classify_lenient_bare_label_is_valid():
+    result = classify_emotion_tag("[playful] Hi.", mode=TAG_LENIENT)
+
+    assert result["emotion"] == "playful"
+    assert result["status"] == TAG_VALID
+
+
+def test_classify_empty_body_flag():
+    result = classify_emotion_tag("[emotion:neutral]   ")
+
+    assert result["status"] == TAG_VALID
+    assert result["body_empty"] is True
+
+
+def test_classify_non_string_is_missing():
+    result = classify_emotion_tag(None)
+
+    assert result["status"] == TAG_MISSING
+    assert result["body"] is None
+
+
+# --- interaction with the emote gate ----------------------------------------
+
+def test_analyze_reply_strips_alias_tag():
+    metrics = analyze_reply("[emotion:curious] *waves* Hello.")
+
+    assert metrics["words"] == 2
+    assert metrics["emote_count"] == 1
