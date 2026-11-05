@@ -1,5 +1,6 @@
 import base64
 from copy import deepcopy
+import subprocess
 
 import requests
 
@@ -16,8 +17,16 @@ _PROVISIONING_CONFIG_FIELDS = frozenset(
     {
         "endpoint_url",
         "timeout_seconds",
+        "extraction_command",
+        "extraction_timeout_seconds",
     }
 )
+
+# The extraction step stops the runtime service, loads the 1.7B Base
+# speaker encoder, writes xvec.npy, and restarts the service. On an 8 GB
+# card that whole choreography can take a couple of minutes; the default
+# leaves generous headroom for model load plus health wait.
+_DEFAULT_EXTRACTION_TIMEOUT_SECONDS = 600.0
 
 _PROVISIONING_COMPATIBILITY_FIELDS = frozenset(
     {
@@ -158,10 +167,60 @@ def _provisioning_config(
             "must be positive"
         )
 
+    extraction_command = provisioning.get(
+        "extraction_command"
+    )
+
+    if extraction_command is not None:
+        if (
+            not isinstance(extraction_command, list)
+            or not extraction_command
+            or not all(
+                isinstance(part, str) and part.strip()
+                for part in extraction_command
+            )
+        ):
+            raise TypeError(
+                "config.provisioning.extraction_command "
+                "must be null or a non-empty list "
+                "of command strings"
+            )
+
+    extraction_timeout_seconds = provisioning.get(
+        "extraction_timeout_seconds",
+        _DEFAULT_EXTRACTION_TIMEOUT_SECONDS,
+    )
+
+    if (
+        isinstance(extraction_timeout_seconds, bool)
+        or not isinstance(
+            extraction_timeout_seconds,
+            (int, float),
+        )
+    ):
+        raise TypeError(
+            "config.provisioning.extraction_timeout_seconds "
+            "must be a number"
+        )
+
+    extraction_timeout_seconds = float(
+        extraction_timeout_seconds
+    )
+
+    if extraction_timeout_seconds <= 0:
+        raise ValueError(
+            "config.provisioning.extraction_timeout_seconds "
+            "must be positive"
+        )
+
     return {
         "endpoint_url": endpoint_url,
         "timeout_seconds": (
             timeout_seconds
+        ),
+        "extraction_command": extraction_command,
+        "extraction_timeout_seconds": (
+            extraction_timeout_seconds
         ),
     }
 
@@ -236,7 +295,14 @@ def _response_result(
         "voice_id",
     }
 
-    if set(payload) != expected:
+    # speaker_embedding is an optional service capability report:
+    # whether the provisioned asset already carries xvec.npy. Older
+    # services omit it, which means "unknown", not "absent".
+    optional = {"speaker_embedding"}
+
+    if not expected.issubset(set(payload)) or set(
+        payload
+    ) - expected - optional:
         raise (
             CreatorVoiceDeliveryProvisioningUnavailable(
                 "Qwen voice provisioning "
@@ -284,8 +350,20 @@ def _response_result(
             )
         )
 
+    speaker_embedding = payload.get("speaker_embedding")
+
+    if speaker_embedding is not None and not isinstance(
+        speaker_embedding, bool
+    ):
+        raise (
+            CreatorVoiceDeliveryProvisioningUnavailable(
+                "Qwen voice provisioning "
+                "speaker_embedding flag is invalid"
+            )
+        )
+
     try:
-        return (
+        result = (
             CreatorVoiceDeliveryProvisioningResult(
                 provider_id=provider_id,
                 voice_id=voice_id,
@@ -301,6 +379,8 @@ def _response_result(
                 "result is invalid"
             )
         ) from exc
+
+    return result, speaker_embedding
 
 
 class QwenCreatorVoiceDeliveryProvisioner:
@@ -322,6 +402,7 @@ class QwenCreatorVoiceDeliveryProvisioner:
         *,
         config,
         post=None,
+        subprocess_run=None,
     ):
         if (
             post is not None
@@ -331,6 +412,16 @@ class QwenCreatorVoiceDeliveryProvisioner:
         ):
             raise TypeError(
                 "post must be callable"
+            )
+
+        if (
+            subprocess_run is not None
+            and not callable(
+                subprocess_run
+            )
+        ):
+            raise TypeError(
+                "subprocess_run must be callable"
             )
 
         self._config = (
@@ -343,6 +434,12 @@ class QwenCreatorVoiceDeliveryProvisioner:
             requests.post
             if post is None
             else post
+        )
+
+        self._subprocess_run = (
+            subprocess.run
+            if subprocess_run is None
+            else subprocess_run
         )
 
     @property
@@ -455,6 +552,88 @@ class QwenCreatorVoiceDeliveryProvisioner:
             response
         )
 
-        return _response_result(
+        result, speaker_embedding = _response_result(
             response
         )
+
+        # The CustomVoice runtime can only synthesize from a stored
+        # speaker embedding, and provisioning itself never extracts one:
+        # the 1.7B Base encoder cannot co-reside with the runtime service
+        # on an 8 GB card. Unless the service reports the embedding is
+        # already present, run the operator-configured extraction
+        # command. That command owns the stop-service -> extract ->
+        # restart choreography; the application deliberately never
+        # manages the provider process itself.
+        if speaker_embedding is False or (
+            speaker_embedding is None
+            and self._config["extraction_command"] is not None
+        ):
+            self._run_extraction_step(
+                result.voice_id,
+            )
+
+        return result
+
+    def _run_extraction_step(
+        self,
+        voice_id,
+    ):
+        command = self._config["extraction_command"]
+
+        if command is None:
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Provisioned voice has no speaker embedding "
+                    "and config.provisioning.extraction_command "
+                    "is not configured, so the Creator flow "
+                    "cannot complete voice delivery"
+                )
+            )
+
+        argv = [*command, "--voice-id", voice_id]
+
+        try:
+            completed = self._subprocess_run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=self._config[
+                    "extraction_timeout_seconds"
+                ],
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Voice speaker-embedding extraction "
+                    "timed out"
+                )
+            ) from exc
+        except OSError as exc:
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    "Voice speaker-embedding extraction "
+                    "command could not be started"
+                )
+            ) from exc
+
+        if getattr(completed, "returncode", 1) != 0:
+            detail = ""
+
+            for stream in (
+                getattr(completed, "stderr", None),
+                getattr(completed, "stdout", None),
+            ):
+                if isinstance(stream, str) and stream.strip():
+                    detail = stream.strip()
+                    break
+
+            message = "Voice speaker-embedding extraction failed"
+
+            if detail:
+                message += f": {detail[:1000]}"
+
+            raise (
+                CreatorVoiceDeliveryProvisioningUnavailable(
+                    message
+                )
+            )

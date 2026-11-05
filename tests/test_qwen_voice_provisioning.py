@@ -1,4 +1,5 @@
 import base64
+import subprocess
 
 import pytest
 import requests
@@ -420,6 +421,8 @@ def test_qwen_provisioner_accepts_historical_placeholder_fields_as_inert(
                 "api/voices/provision"
             ),
             "timeout_seconds": 180.0,
+            "extraction_command": None,
+            "extraction_timeout_seconds": 600.0,
         }
     )
 
@@ -709,3 +712,264 @@ def test_qwen_provisioner_rejects_invalid_post():
             config=config(),
             post="not-callable",
         )
+
+
+class FakeCompleted:
+    def __init__(self, *, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def extraction_config(**overrides):
+    base = config()
+    base["provisioning"]["extraction_command"] = [
+        "/opt/flow/run-xvec-extract-flow.sh",
+    ]
+    base["provisioning"].update(overrides)
+    return base
+
+
+def embedding_response(value):
+    return FakeResponse(
+        payload={
+            "provider_id": "qwen",
+            "voice_id": "op-provider-runtime-001",
+            "speaker_embedding": value,
+        }
+    )
+
+
+def test_provisioning_config_accepts_extraction_fields():
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(extraction_timeout_seconds=90),
+        post=lambda *a, **k: FakeResponse(),
+    )
+
+    assert value.provisioning_config["extraction_command"] == [
+        "/opt/flow/run-xvec-extract-flow.sh",
+    ]
+    assert value.provisioning_config["extraction_timeout_seconds"] == 90.0
+
+
+def test_provisioning_config_defaults_extraction_timeout():
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: FakeResponse(),
+    )
+
+    assert (
+        value.provisioning_config["extraction_timeout_seconds"]
+        == 600.0
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "not-a-list",
+        [],
+        ["/ok", ""],
+        ["/ok", 5],
+    ],
+)
+def test_provisioning_config_rejects_bad_extraction_command(command):
+    base = config()
+    base["provisioning"]["extraction_command"] = command
+
+    with pytest.raises(TypeError):
+        QwenCreatorVoiceDeliveryProvisioner(
+            config=base,
+            post=lambda *a, **k: FakeResponse(),
+        )
+
+
+@pytest.mark.parametrize("timeout", [True, 0, -1, "240"])
+def test_provisioning_config_rejects_bad_extraction_timeout(timeout):
+    base = extraction_config(
+        extraction_timeout_seconds=timeout
+    )
+
+    raises = TypeError if isinstance(timeout, (bool, str)) else ValueError
+    with pytest.raises(raises):
+        QwenCreatorVoiceDeliveryProvisioner(
+            config=base,
+            post=lambda *a, **k: FakeResponse(),
+        )
+
+
+def test_provision_skips_extraction_when_embedding_present(tmp_path):
+    calls = []
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(True),
+        subprocess_run=lambda *a, **k: calls.append(a) or FakeCompleted(),
+    )
+
+    result = value.provision(provisioning_request(tmp_path))
+
+    assert result.voice_id == "op-provider-runtime-001"
+    assert calls == []
+
+
+def test_provision_runs_extraction_when_embedding_missing(tmp_path):
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return FakeCompleted()
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(extraction_timeout_seconds=77),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=fake_run,
+    )
+
+    result = value.provision(provisioning_request(tmp_path))
+
+    assert result.voice_id == "op-provider-runtime-001"
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv == [
+        "/opt/flow/run-xvec-extract-flow.sh",
+        "--voice-id",
+        "op-provider-runtime-001",
+    ]
+    assert kwargs["timeout"] == 77.0
+    assert kwargs["capture_output"] is True
+
+
+def test_provision_unknown_embedding_runs_configured_command(tmp_path):
+    # Older services omit the capability flag: unknown means "run the
+    # idempotent flow", which no-ops when xvec.npy already exists.
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return FakeCompleted()
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: FakeResponse(),
+        subprocess_run=fake_run,
+    )
+
+    value.provision(provisioning_request(tmp_path))
+
+    assert calls == [
+        [
+            "/opt/flow/run-xvec-extract-flow.sh",
+            "--voice-id",
+            "op-provider-runtime-001",
+        ]
+    ]
+
+
+def test_provision_unknown_embedding_without_command_succeeds(tmp_path):
+    # Backward compatibility: legacy service + no configured command
+    # behaves exactly as before this feature.
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=config(),
+        post=lambda *a, **k: FakeResponse(),
+    )
+
+    result = value.provision(provisioning_request(tmp_path))
+
+    assert result.voice_id == "op-provider-runtime-001"
+
+
+def test_provision_without_command_fails_when_embedding_missing(tmp_path):
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=config(),
+        post=lambda *a, **k: embedding_response(False),
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="extraction_command",
+    ):
+        value.provision(provisioning_request(tmp_path))
+
+
+def test_provision_surfaces_extraction_failure(tmp_path):
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=lambda *a, **k: FakeCompleted(
+            returncode=1,
+            stderr="extraction failed (rc 1): encoder exploded",
+        ),
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="encoder exploded",
+    ):
+        value.provision(provisioning_request(tmp_path))
+
+
+def test_provision_maps_extraction_timeout(tmp_path):
+    def fake_run(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="flow", timeout=1)
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=fake_run,
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="timed out",
+    ):
+        value.provision(provisioning_request(tmp_path))
+
+
+def test_provision_maps_extraction_start_failure(tmp_path):
+    def fake_run(*args, **kwargs):
+        raise FileNotFoundError("no such script")
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=fake_run,
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="could not be started",
+    ):
+        value.provision(provisioning_request(tmp_path))
+
+
+def test_provisioning_response_rejects_non_bool_embedding_flag(tmp_path):
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response("yes"),
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="speaker_embedding flag is invalid",
+    ):
+        value.provision(provisioning_request(tmp_path))
+
+
+def test_provisioning_response_rejects_unknown_fields(tmp_path):
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: FakeResponse(
+            payload={
+                "provider_id": "qwen",
+                "voice_id": "op-x",
+                "surprise": 1,
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CreatorVoiceDeliveryProvisioningUnavailable,
+        match="unsupported shape",
+    ):
+        value.provision(provisioning_request(tmp_path))

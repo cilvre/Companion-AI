@@ -2374,6 +2374,13 @@ class QwenRuntimeService:
             "voice_id": (
                 asset.voice_id
             ),
+            # Whether the provisioned asset already carries the stored
+            # speaker embedding the CustomVoice runtime synthesizes from.
+            # False tells the Creator flow its extraction step still has
+            # to run for this voice.
+            "speaker_embedding": (
+                asset.speaker_embedding_path is not None
+            ),
         }
 
     def health_payload(
