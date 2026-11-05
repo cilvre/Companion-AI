@@ -1,6 +1,11 @@
 import base64
 from copy import deepcopy
+import json
+import os
+from pathlib import Path
 import subprocess
+import tempfile
+import threading
 
 import requests
 
@@ -403,6 +408,7 @@ class QwenCreatorVoiceDeliveryProvisioner:
         config,
         post=None,
         subprocess_run=None,
+        progress_callback=None,
     ):
         if (
             post is not None
@@ -424,6 +430,16 @@ class QwenCreatorVoiceDeliveryProvisioner:
                 "subprocess_run must be callable"
             )
 
+        if (
+            progress_callback is not None
+            and not callable(
+                progress_callback
+            )
+        ):
+            raise TypeError(
+                "progress_callback must be callable"
+            )
+
         self._config = (
             _provisioning_config(
                 config
@@ -442,6 +458,8 @@ class QwenCreatorVoiceDeliveryProvisioner:
             else subprocess_run
         )
 
+        self._progress_callback = progress_callback
+
     @property
     def provisioning_config(
         self,
@@ -449,6 +467,31 @@ class QwenCreatorVoiceDeliveryProvisioner:
         return deepcopy(
             self._config
         )
+
+    def set_progress_callback(
+        self,
+        progress_callback,
+    ):
+        """
+        Attach or detach the per-attempt extraction progress callback.
+
+        The Creator flow attaches a callback before each provisioning
+        attempt and detaches it afterwards. Only one delivery attempt can
+        be in flight at a time (enforced by Creator delivery state), so
+        swapping the callback here is safe.
+        """
+
+        if (
+            progress_callback is not None
+            and not callable(
+                progress_callback
+            )
+        ):
+            raise TypeError(
+                "progress_callback must be callable or None"
+            )
+
+        self._progress_callback = progress_callback
 
     def provision(
         self,
@@ -590,7 +633,33 @@ class QwenCreatorVoiceDeliveryProvisioner:
                 )
             )
 
+        status_file = None
+
+        if self._progress_callback is not None:
+            handle = tempfile.NamedTemporaryFile(
+                prefix="xvec-status-",
+                suffix=".jsonl",
+                delete=False,
+            )
+            handle.close()
+            status_file = Path(handle.name)
+
         argv = [*command, "--voice-id", voice_id]
+
+        if status_file is not None:
+            argv += ["--status-file", str(status_file)]
+
+        stop_tailing = threading.Event()
+        tail_thread = None
+
+        if status_file is not None:
+            tail_thread = threading.Thread(
+                target=self._tail_status_file,
+                args=(status_file, stop_tailing),
+                name="xvec-extract-status-tail",
+                daemon=True,
+            )
+            tail_thread.start()
 
         try:
             completed = self._subprocess_run(
@@ -616,6 +685,16 @@ class QwenCreatorVoiceDeliveryProvisioner:
                 )
             ) from exc
 
+        finally:
+            if tail_thread is not None:
+                stop_tailing.set()
+                tail_thread.join(timeout=2)
+            if status_file is not None:
+                try:
+                    status_file.unlink()
+                except OSError:
+                    pass
+
         if getattr(completed, "returncode", 1) != 0:
             detail = ""
 
@@ -637,3 +716,72 @@ class QwenCreatorVoiceDeliveryProvisioner:
                     message
                 )
             )
+
+    def _tail_status_file(
+        self,
+        status_file,
+        stop_event,
+    ):
+        """
+        Forward extraction stages from the flow script's status file.
+
+        The status file is tiny (a handful of appended JSON lines), so the
+        tailer simply re-reads it on a short interval and reports each new
+        complete line. Malformed or partial lines are skipped; the tailer
+        is best-effort and never affects the provisioning outcome. A final
+        drain runs after stop_event is set so the last stage is not lost.
+        """
+
+        processed = 0
+
+        while True:
+            try:
+                content = status_file.read_text(
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except OSError:
+                content = ""
+
+            lines = content.splitlines()
+
+            complete_count = len(lines)
+            if content and not content.endswith("\n"):
+                complete_count -= 1
+
+            for line in lines[processed:complete_count]:
+                stage = self._parse_status_line(line)
+                if stage is not None:
+                    try:
+                        self._progress_callback(stage)
+                    except Exception:
+                        pass
+
+            processed = max(processed, complete_count)
+
+            if stop_event.is_set():
+                return
+
+            stop_event.wait(0.5)
+
+    @staticmethod
+    def _parse_status_line(line):
+        line = line.strip()
+
+        if not line:
+            return None
+
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            return None
+
+        if not isinstance(payload, dict):
+            return None
+
+        stage = payload.get("stage")
+
+        if not isinstance(stage, str) or not stage:
+            return None
+
+        return stage

@@ -448,6 +448,11 @@ class CompanionCreatorWebState:
         self._voice_delivery_state = (
             CreatorVoiceDeliveryState()
         )
+        # Process-local extraction progress stage for the in-flight
+        # provisioning attempt (None until the flow reports a stage).
+        # Deliberately not durable: restart converts PROVISIONING to
+        # INTERRUPTED, so a stale stage can never outlive its attempt.
+        self._voice_delivery_stage = None
         self._ready_greeting_state = (
             CreatorReadyGreetingState()
         )
@@ -2370,10 +2375,19 @@ class CompanionCreatorWebState:
         previous_state = (
             self._voice_delivery_state
         )
+        previous_stage = (
+            self._voice_delivery_stage
+        )
 
         self._voice_delivery_state = (
             next_state
         )
+
+        if next_state.status is not (
+            CreatorVoiceDeliveryStatus
+            .PROVISIONING
+        ):
+            self._voice_delivery_stage = None
 
         saved = self._autosave_locked()
 
@@ -2383,6 +2397,9 @@ class CompanionCreatorWebState:
         ):
             self._voice_delivery_state = (
                 previous_state
+            )
+            self._voice_delivery_stage = (
+                previous_stage
             )
 
             raise CompanionCreatorPersistenceError(
@@ -2594,6 +2611,31 @@ class CompanionCreatorWebState:
                 )
             )
 
+    def record_voice_delivery_stage(
+        self,
+        stage,
+    ):
+        """
+        Record the current in-flight extraction stage for the browser.
+
+        Only meaningful while delivery is PROVISIONING; any other time the
+        stage is ignored. Never persisted and never affects the durable
+        delivery outcome.
+        """
+
+        with self._lock:
+            if (
+                self._voice_delivery_state.status
+                is not CreatorVoiceDeliveryStatus
+                .PROVISIONING
+            ):
+                return
+
+            if not isinstance(stage, str) or not stage:
+                return
+
+            self._voice_delivery_stage = stage
+
     def complete_voice_delivery(
         self,
         attempt,
@@ -2675,9 +2717,21 @@ class CompanionCreatorWebState:
                 ),
             },
             "delivery": (
-                self
-                ._voice_delivery_state
-                .to_public_mapping()
+                {
+                    **self
+                    ._voice_delivery_state
+                    .to_public_mapping(),
+                    "stage": (
+                        self._voice_delivery_stage
+                        if (
+                            self._voice_delivery_state
+                            .status
+                            is CreatorVoiceDeliveryStatus
+                            .PROVISIONING
+                        )
+                        else None
+                    ),
+                }
             ),
         }
 
@@ -3921,6 +3975,25 @@ class CompanionChooserState:
         into a newer Creator state.
         """
 
+        set_progress = getattr(
+            provisioner,
+            "set_progress_callback",
+            None,
+        )
+
+        if callable(set_progress):
+            try:
+                set_progress(
+                    lambda stage: (
+                        self._creator_state
+                        .record_voice_delivery_stage(
+                            stage,
+                        )
+                    )
+                )
+            except TypeError:
+                set_progress = None
+
         try:
             canonical_asset = (
                 source.load(
@@ -3984,6 +4057,12 @@ class CompanionChooserState:
                 exc
             ).strip()
 
+            if callable(set_progress):
+                try:
+                    set_progress(None)
+                except TypeError:
+                    pass
+
             self._fail_creator_voice_delivery_worker(
                 attempt,
                 operation_id,
@@ -3999,6 +4078,12 @@ class CompanionChooserState:
             return
 
         except Exception:
+            if callable(set_progress):
+                try:
+                    set_progress(None)
+                except TypeError:
+                    pass
+
             self._fail_creator_voice_delivery_worker(
                 attempt,
                 operation_id,
@@ -4009,6 +4094,12 @@ class CompanionChooserState:
             )
 
             return
+
+        if callable(set_progress):
+            try:
+                set_progress(None)
+            except TypeError:
+                pass
 
         try:
             self._creator_state.complete_voice_delivery(
