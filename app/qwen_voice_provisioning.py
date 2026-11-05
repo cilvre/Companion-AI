@@ -14,6 +14,10 @@ from app.creator.voice_provisioning import (
     CreatorVoiceDeliveryProvisioningResult,
     CreatorVoiceDeliveryProvisioningUnavailable,
 )
+from app.creator_gpu_task import (
+    CreatorGpuTaskError,
+    run_gpu_task_command,
+)
 
 
 _DEFAULT_TIMEOUT_SECONDS = 180.0
@@ -621,6 +625,14 @@ class QwenCreatorVoiceDeliveryProvisioner:
         self,
         voice_id,
     ):
+        """
+        Run the operator-configured extraction command as a GPU task.
+
+        The generic runner owns the status-file tailing and error
+        mapping; this wrapper only supplies the Qwen-specific argv and
+        translates failures into the provisioning error the Creator
+        flow already handles as a recoverable step failure.
+        """
         command = self._config["extraction_command"]
 
         if command is None:
@@ -633,165 +645,21 @@ class QwenCreatorVoiceDeliveryProvisioner:
                 )
             )
 
-        status_file = None
-
-        if self._progress_callback is not None:
-            handle = tempfile.NamedTemporaryFile(
-                prefix="xvec-status-",
-                suffix=".jsonl",
-                delete=False,
-            )
-            handle.close()
-            status_file = Path(handle.name)
-
-        argv = [*command, "--voice-id", voice_id]
-
-        if status_file is not None:
-            argv += ["--status-file", str(status_file)]
-
-        stop_tailing = threading.Event()
-        tail_thread = None
-
-        if status_file is not None:
-            tail_thread = threading.Thread(
-                target=self._tail_status_file,
-                args=(status_file, stop_tailing),
-                name="xvec-extract-status-tail",
-                daemon=True,
-            )
-            tail_thread.start()
-
         try:
-            completed = self._subprocess_run(
-                argv,
-                capture_output=True,
-                text=True,
-                timeout=self._config[
+            run_gpu_task_command(
+                command=command,
+                label="Voice speaker-embedding extraction",
+                timeout_seconds=self._config[
                     "extraction_timeout_seconds"
                 ],
+                argv_extra=["--voice-id", voice_id],
+                subprocess_run=self._subprocess_run,
+                progress_callback=self._progress_callback,
+                status_prefix="xvec-status-",
             )
-        except subprocess.TimeoutExpired as exc:
+        except CreatorGpuTaskError as exc:
             raise (
                 CreatorVoiceDeliveryProvisioningUnavailable(
-                    "Voice speaker-embedding extraction "
-                    "timed out"
+                    str(exc)
                 )
             ) from exc
-        except OSError as exc:
-            raise (
-                CreatorVoiceDeliveryProvisioningUnavailable(
-                    "Voice speaker-embedding extraction "
-                    "command could not be started"
-                )
-            ) from exc
-
-        finally:
-            if tail_thread is not None:
-                stop_tailing.set()
-                tail_thread.join(timeout=2)
-            if status_file is not None:
-                try:
-                    status_file.unlink()
-                except OSError:
-                    pass
-
-        if getattr(completed, "returncode", 1) != 0:
-            detail = ""
-
-            for stream in (
-                getattr(completed, "stderr", None),
-                getattr(completed, "stdout", None),
-            ):
-                if isinstance(stream, str) and stream.strip():
-                    detail = stream.strip()
-                    break
-
-            message = "Voice speaker-embedding extraction failed"
-
-            if detail:
-                message += f": {detail[:1000]}"
-
-            raise (
-                CreatorVoiceDeliveryProvisioningUnavailable(
-                    message
-                )
-            )
-
-    def _tail_status_file(
-        self,
-        status_file,
-        stop_event,
-    ):
-        """
-        Forward extraction stages from the flow script's status file.
-
-        The status file is tiny (a handful of appended JSON lines), so the
-        tailer simply re-reads it on a short interval and reports each new
-        complete line. Malformed or partial lines are skipped; the tailer
-        is best-effort and never affects the provisioning outcome. A final
-        drain runs after stop_event is set so the last stage is not lost.
-        """
-
-        processed = 0
-
-        def drain():
-            nonlocal processed
-
-            try:
-                content = status_file.read_text(
-                    encoding="utf-8",
-                    errors="replace",
-                )
-            except OSError:
-                return
-
-            lines = content.splitlines()
-
-            complete_count = len(lines)
-            if content and not content.endswith("\n"):
-                complete_count -= 1
-
-            for line in lines[processed:complete_count]:
-                stage = self._parse_status_line(line)
-                if stage is not None:
-                    try:
-                        self._progress_callback(stage)
-                    except Exception:
-                        pass
-
-            processed = max(processed, complete_count)
-
-        while True:
-            drain()
-
-            if stop_event.is_set():
-                # Final drain: the subprocess may have finished (and the
-                # main thread set the event) between this drain and the
-                # stop check, so re-read once more before exiting. The
-                # processed counter makes the extra drain idempotent.
-                drain()
-                return
-
-            stop_event.wait(0.5)
-
-    @staticmethod
-    def _parse_status_line(line):
-        line = line.strip()
-
-        if not line:
-            return None
-
-        try:
-            payload = json.loads(line)
-        except ValueError:
-            return None
-
-        if not isinstance(payload, dict):
-            return None
-
-        stage = payload.get("stage")
-
-        if not isinstance(stage, str) or not stage:
-            return None
-
-        return stage
