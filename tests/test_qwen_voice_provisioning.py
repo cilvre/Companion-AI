@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -973,3 +974,71 @@ def test_provisioning_response_rejects_unknown_fields(tmp_path):
         match="unsupported shape",
     ):
         value.provision(provisioning_request(tmp_path))
+
+
+def test_provision_forwards_status_file_stages(tmp_path):
+    stages = []
+
+    def fake_run(argv, **kwargs):
+        # The provisioner must pass a status file when a progress
+        # callback is attached; simulate the flow script writing stages.
+        status_path = Path(argv[argv.index("--status-file") + 1])
+        status_path.write_text(
+            '{"stage": "stopping_speech", "at": 1}\n'
+            '{"stage": "extracting", "at": 2}\n'
+            'not-json\n'
+            '{"stage": "done", "at": 3}\n',
+            encoding="utf-8",
+        )
+        return FakeCompleted()
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=fake_run,
+        progress_callback=stages.append,
+    )
+
+    value.provision(provisioning_request(tmp_path))
+
+    assert stages == ["stopping_speech", "extracting", "done"]
+
+
+def test_provision_without_progress_callback_skips_status_file(tmp_path):
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return FakeCompleted()
+
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: embedding_response(False),
+        subprocess_run=fake_run,
+    )
+
+    value.provision(provisioning_request(tmp_path))
+
+    assert "--status-file" not in calls[0]
+
+
+def test_set_progress_callback_validation_and_detach():
+    value = QwenCreatorVoiceDeliveryProvisioner(
+        config=extraction_config(),
+        post=lambda *a, **k: FakeResponse(),
+    )
+
+    with pytest.raises(TypeError):
+        value.set_progress_callback("not-callable")
+
+    value.set_progress_callback(lambda stage: None)
+    value.set_progress_callback(None)
+
+
+def test_progress_callback_rejected_at_construction():
+    with pytest.raises(TypeError):
+        QwenCreatorVoiceDeliveryProvisioner(
+            config=extraction_config(),
+            post=lambda *a, **k: FakeResponse(),
+            progress_callback=42,
+        )

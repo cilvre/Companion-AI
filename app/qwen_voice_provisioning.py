@@ -734,14 +734,16 @@ class QwenCreatorVoiceDeliveryProvisioner:
 
         processed = 0
 
-        while True:
+        def drain():
+            nonlocal processed
+
             try:
                 content = status_file.read_text(
                     encoding="utf-8",
                     errors="replace",
                 )
             except OSError:
-                content = ""
+                return
 
             lines = content.splitlines()
 
@@ -759,7 +761,15 @@ class QwenCreatorVoiceDeliveryProvisioner:
 
             processed = max(processed, complete_count)
 
+        while True:
+            drain()
+
             if stop_event.is_set():
+                # Final drain: the subprocess may have finished (and the
+                # main thread set the event) between this drain and the
+                # stop check, so re-read once more before exiting. The
+                # processed counter makes the extra drain idempotent.
+                drain()
                 return
 
             stop_event.wait(0.5)

@@ -1,3 +1,9 @@
+// Expectation-setting copy for the voice-preparation progress note.
+// Measured on reference hardware (warm caches): full flow ~20s
+// (stop 3s, extract 7s, restart+health 10s); cold caches can run
+// longer, so the note rounds up to a minute.
+const VOICE_PREPARATION_EXPECTED_NOTE = "a minute.";
+
 const stageTitle = document.querySelector(
   "#creator-stage-title"
 );
@@ -3748,13 +3754,42 @@ function buildVoiceDeliveryStatus(
   if (
     delivery.status === "provisioning"
   ) {
+    const stageMessages = {
+      stopping_speech: (
+        "Pausing speech for a moment so we can "
+        + "study the accepted voice sample..."
+      ),
+      extracting: (
+        "Listening closely to the voice sample to "
+        + "learn what makes their voice theirs..."
+      ),
+      restarting_speech: (
+        "Learning done \u2014 bringing speech back up..."
+      ),
+      waiting_ready: (
+        "Almost there \u2014 making sure speech is "
+        + "ready for conversation..."
+      ),
+      done: (
+        "Finishing up..."
+      ),
+    };
+
     heading.textContent = (
       "Finding their voice..."
     );
 
     status.textContent = (
-      "Preparing the accepted voice for conversation. "
-      + "You can leave this page and resume later."
+      (
+        stageMessages[delivery.stage]
+        || (
+          "Preparing the accepted voice for "
+          + "conversation..."
+        )
+      )
+      + " This usually takes about "
+      + VOICE_PREPARATION_EXPECTED_NOTE
+      + " You can leave this page and resume later."
     );
   } else if (
     delivery.status === "ready"

@@ -5296,6 +5296,7 @@ def test_creator_voice_delivery_state_starts_not_started(
             "provider_id": None,
             "voice_id": None,
             "error_message": None,
+            "stage": None,
         }
     )
 
@@ -5622,6 +5623,115 @@ def test_creator_voice_delivery_failure_is_retryable_and_durable(
     )
 
 
+def test_creator_voice_delivery_stage_tracks_provisioning(
+    chooser_server,
+):
+    creator_state, _state = (
+        complete_browser_creator_to_review(
+            chooser_server
+        )
+    )
+
+    creator_state.accept_review()
+
+    canonical = CanonicalVoiceIdentity(
+        canonical_voice_id="Rowan Vale",
+        source_provider_id="qwen",
+        source_candidate_id=(
+            "design-run-42-option-2"
+        ),
+        source_kind="designed",
+    )
+
+    creator_state.resolve_voice_setup(
+        chooser.CreatorVoiceSetupResolution
+        .accepted(
+            canonical
+        )
+    )
+
+    # Before provisioning starts, no stage is exposed.
+    assert (
+        creator_state.serialized_state()[
+            "voice_setup"
+        ][
+            "delivery"
+        ][
+            "stage"
+        ]
+        is None
+    )
+
+    attempt = (
+        creator_state.begin_voice_delivery(
+            "qwen"
+        )
+    )
+
+    creator_state.record_voice_delivery_stage(
+        "extracting",
+    )
+
+    delivery = (
+        creator_state.serialized_state()[
+            "voice_setup"
+        ][
+            "delivery"
+        ]
+    )
+
+    assert delivery["status"] == "provisioning"
+    assert delivery["stage"] == "extracting"
+
+    # Invalid stage values are ignored.
+    creator_state.record_voice_delivery_stage("")
+    creator_state.record_voice_delivery_stage(None)
+
+    assert (
+        creator_state.serialized_state()[
+            "voice_setup"
+        ][
+            "delivery"
+        ][
+            "stage"
+        ]
+        == "extracting"
+    )
+
+    # Settling the attempt clears the stage.
+    creator_state.complete_voice_delivery(
+        attempt,
+        "rowan-runtime-001",
+    )
+
+    delivery = (
+        creator_state.serialized_state()[
+            "voice_setup"
+        ][
+            "delivery"
+        ]
+    )
+
+    assert delivery["status"] == "ready"
+    assert delivery["stage"] is None
+
+    # Stages recorded outside provisioning are ignored.
+    creator_state.record_voice_delivery_stage(
+        "extracting",
+    )
+
+    assert (
+        creator_state.serialized_state()[
+            "voice_setup"
+        ][
+            "delivery"
+        ][
+            "stage"
+        ]
+        is None
+    )
+
+
 def test_creator_voice_delivery_completion_is_durable(
     chooser_server,
 ):
@@ -5701,6 +5811,7 @@ def test_creator_voice_delivery_completion_is_durable(
                 "rowan-runtime-001"
             ),
             "error_message": None,
+            "stage": None,
         }
     )
 
@@ -5978,6 +6089,7 @@ def test_creator_voice_delivery_retry_route_starts_hidden_delivery(
         "provider_id": "qwen",
         "voice_id": None,
         "error_message": None,
+        "stage": None,
     }
 
     assert (
@@ -13165,6 +13277,7 @@ def test_browser_creator_candidate_accept_starts_async_delivery_and_reaches_read
             "provider_id": "qwen",
             "voice_id": None,
             "error_message": None,
+            "stage": None,
         }
 
         assert (
