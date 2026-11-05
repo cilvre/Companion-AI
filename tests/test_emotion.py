@@ -374,3 +374,13 @@ def test_bakeoff_aliases_work_in_lenient_mode():
     result = classify_emotion_tag("[soft] I'll come right over.", mode=TAG_LENIENT)
     assert result["emotion"] == "warm"
     assert result["source"] == "alias"
+
+
+def test_lenient_accepts_sadness_alias_bare_label():
+    # Qwen3.6-35B probe v2/v3 t5 shape drift: bare [sadness]/[sad].
+    emotion, text = parse_emotion_tag("[sadness] Oh, the operator.", mode=TAG_LENIENT)
+    assert emotion == "sad"
+    assert text == "Oh, the operator."
+    emotion, text = parse_emotion_tag("[sad] Oh, the operator.", mode=TAG_LENIENT)
+    assert emotion == "sad"
+    assert text == "Oh, the operator."

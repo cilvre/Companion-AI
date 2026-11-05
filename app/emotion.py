@@ -91,6 +91,7 @@ EMOTION_ALIASES = {
     "flattered": "warm",     # Lumimaid Dell H2 t10
     "confused": "concerned", # Lumimaid Dell H1 t16
     "relaxed": "neutral",    # Qwen9B Dell H2 t6
+    "sadness": "sad",       # Qwen3.6-35B probe v2 t5 (2026-11-04)
 }
 
 # Parse modes for classify_emotion_tag / parse_emotion_tag.

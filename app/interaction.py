@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.conversation import ask_companion
-from app.emotion import parse_emotion_tag
+from app.emotion import TAG_LENIENT, parse_emotion_tag
 from app.memory import (
     analyze_user_memories,
     extract_memories,
@@ -218,7 +218,7 @@ def process_companion_turn(
     # It is stripped here so display, persistence, memory extraction,
     # and speech all see clean text; the label travels on the turn
     # for delivery-voice and expression consumers.
-    emotion, answer = parse_emotion_tag(answer)
+    emotion, answer = parse_emotion_tag(answer, mode=TAG_LENIENT)
 
     if not answer:
         return CompanionTurn(
