@@ -59,7 +59,8 @@ def main():
 
             if turn.response_text:
                 AUDIO_OUTPUT.speak(
-                    turn.response_text
+                    turn.response_text,
+                    emotion=turn.emotion,
                 )
 
         except KeyboardInterrupt:

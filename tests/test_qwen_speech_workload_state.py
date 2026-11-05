@@ -17,7 +17,7 @@ from app.speech_workload_state import (
 
 
 MODEL_ID = (
-    "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+    "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 )
 
 
@@ -141,7 +141,7 @@ def test_matching_ready_qwen_health_proves_resident():
 
     assert state.workload_id == (
         "speech:qwen:"
-        "Qwen3-TTS-12Hz-0.6B-Base"
+        "Qwen3-TTS-12Hz-1.7B-CustomVoice"
     )
 
     assert calls == [

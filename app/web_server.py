@@ -167,19 +167,19 @@ def _audio_update_from_payload(payload):
     return update
 
 
-def _speak_background_worker(text):
+def _speak_background_worker(text, emotion=None):
     try:
-        AUDIO_OUTPUT.speak(text)
+        AUDIO_OUTPUT.speak(text, emotion=emotion)
     except Exception as exc:
         print(
             f"\nTTS ERROR: {exc}\n"
         )
 
 
-def _start_speech_background(text):
+def _start_speech_background(text, emotion=None):
     thread = Thread(
         target=_speak_background_worker,
-        args=(text,),
+        args=(text, emotion),
         daemon=True,
         name="companion-tts",
     )
@@ -1051,7 +1051,8 @@ class CompanionRequestHandler(
 
         if turn.response_text:
             _start_speech_background(
-                turn.response_text
+                turn.response_text,
+                turn.emotion,
             )
 
         try:

@@ -17,6 +17,7 @@ def speak_companion(
     text: str,
     *,
     volume: float = 1.0,
+    emotion: str | None = None,
 ):
     if not text or not text.strip():
         print("TTS skipped: empty response.")
@@ -55,6 +56,7 @@ def speak_companion(
         text=spoken_text,
         companion_id=ACTIVE_COMPANION.id,
         voice_id=ACTIVE_COMPANION.voice_name,
+        emotion=emotion,
     )
 
     print(

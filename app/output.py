@@ -125,6 +125,8 @@ class CompanionAudioOutput:
     def speak(
         self,
         text: str | None,
+        *,
+        emotion: str | None = None,
     ) -> bool:
         if not text or not text.strip():
             return False
@@ -140,6 +142,7 @@ class CompanionAudioOutput:
             result = speak_companion(
                 text,
                 volume=volume,
+                emotion=emotion,
             )
 
         if result is not None:

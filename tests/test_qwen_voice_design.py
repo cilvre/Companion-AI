@@ -94,7 +94,7 @@ def config():
         "runtime": {
             "model": (
                 "Qwen/"
-                "Qwen3-TTS-12Hz-0.6B-Base"
+                "Qwen3-TTS-12Hz-1.7B-CustomVoice"
             ),
         },
         "voice_design": {

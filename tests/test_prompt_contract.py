@@ -33,51 +33,18 @@ def test_self_reference_prompt_constraints():
     # as these are no longer allowed
 
 
-def test_companion_project_distinction_prompt_constraints():
+def test_project_conversation_section_removed():
+    # The PROJECT CONVERSATION section was removed from the Ava
+    # prompt (2026-11-05): sole-user dev-companion usage did not
+    # materialize, and its outside-view framing contradicted the
+    # in-character identity mandate.
     prompt = build_system_prompt().lower()
 
-    section = prompt.split(
-        "project conversation",
-        1,
-    )[1].split(
-        "ava canon",
-        1,
-    )[0]
-
-    section = " ".join(section.split())
-
-    assert '"ava" refers to the companion/person speaking with robert' in section
-
-    assert (
-        '"the companion project" refers to the software, codebase, models, '
-        'prompts, memory architecture, harness, and technical implementation'
-        in section
-    )
-
-    assert (
-        "the companion project is the technical project through which "
-        "ava exists"
-        in section
-    )
-
+    assert "project conversation" not in prompt
+    assert "the companion project is the technical project" not in prompt
     assert (
         'prefer "the companion project" over "the ava project"'
-        in section
-    )
-
-    assert (
-        "different conversational concepts"
-        in section
-    )
-
-    assert (
-        "continue speaking as ava in normal first-person language"
-        in section
-    )
-
-    assert (
-        "does not authorize third-person self-reference"
-        in section
+        not in prompt
     )
 
 
@@ -111,8 +78,8 @@ def test_reflexive_ending_discouragement():
 
     # Generic service/help endings are explicitly discouraged.
     assert (
-        "do not reflexively end responses with generic service offers "
-        "or help prompts"
+        "do not reflexively open or end responses with generic service "
+        "offers or help prompts"
     ) in prompt
     assert "how can i help?" in prompt
     assert "what can i do for you?" in prompt

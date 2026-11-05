@@ -553,6 +553,7 @@ def test_runtime_request_keeps_only_runtime_contract():
         "text": "Hello from Rowan.",
         "companion_id": "rowan",
         "voice_id": "rowan-canonical",
+        "emotion": None,
         "runtime": {
             "model": MODEL_ID,
             "attention": "sdpa",
@@ -1051,6 +1052,7 @@ def test_runtime_health_exposes_resident_identity(
         "dtype": None,
         "resource_id": None,
         "cached_voices": 0,
+        "custom_voice_runtime": False,
     }
 
 
@@ -1579,4 +1581,358 @@ def test_stable_nvidia_resource_rejects_invalid_identity(
             get_device_properties=(
                 lambda index: None
             ),
+        )
+
+
+# --- emotion channel: request contract -------------------------------
+
+
+def test_runtime_request_accepts_optional_emotion():
+    payload = request_payload()
+
+    payload["emotion"] = "warm"
+
+    parsed = parse_runtime_request(payload)
+
+    assert parsed["emotion"] == "warm"
+
+
+def test_runtime_request_defaults_emotion_to_none():
+    parsed = parse_runtime_request(
+        request_payload()
+    )
+
+    assert parsed["emotion"] is None
+
+
+@pytest.mark.parametrize(
+    "emotion",
+    ["", "   ", 7, True],
+)
+def test_runtime_request_rejects_invalid_emotion(
+    emotion,
+):
+    payload = request_payload()
+
+    payload["emotion"] = emotion
+
+    with pytest.raises(
+        QwenServiceRequestError
+    ):
+        parse_runtime_request(
+            payload
+        )
+
+
+# --- emotion channel: stored speaker embedding -----------------------
+
+
+def test_voice_store_loads_optional_speaker_embedding(
+    tmp_path,
+):
+    write_voice(tmp_path)
+
+    embedding = (
+        Path(tmp_path)
+        / "rowan-canonical"
+        / "xvec.npy"
+    )
+
+    embedding.write_bytes(
+        b"fake-npy-bytes"
+    )
+
+    store = QwenVoiceAssetStore(
+        tmp_path
+    )
+
+    asset = store.load(
+        "rowan-canonical"
+    )
+
+    assert asset.speaker_embedding_path == embedding
+
+
+def test_voice_store_without_embedding_stays_compatible(
+    tmp_path,
+):
+    write_voice(tmp_path)
+
+    store = QwenVoiceAssetStore(
+        tmp_path
+    )
+
+    asset = store.load(
+        "rowan-canonical"
+    )
+
+    assert (
+        asset.speaker_embedding_path
+        is None
+    )
+
+
+# --- emotion channel: CustomVoice runtime ----------------------------
+
+
+class FakeCustomVoiceModel:
+    def __init__(self):
+        import torch
+
+        self.anchor = torch.zeros(1)
+        self.tokenize_calls = []
+        self.generate_calls = []
+        self.inner = self
+        self.speech_tokenizer = self
+
+    @property
+    def model(self):
+        return self
+
+    def parameters(self):
+        return iter([self.anchor])
+
+    def _tokenize_texts(self, texts):
+        self.tokenize_calls.append(list(texts))
+
+        return [
+            [1, 2, 3]
+            for _ in texts
+        ]
+
+    def _build_assistant_text(self, text):
+        return f"assistant::{text}"
+
+    def _build_instruct_text(self, instruct):
+        return f"instruct::{instruct}"
+
+    def _prompt_items_to_voice_clone_prompt(
+        self,
+        items,
+    ):
+        return ("vcp", tuple(items))
+
+    def generate(self, **kwargs):
+        self.generate_calls.append(kwargs)
+
+        return (["codes"], None)
+
+    def decode(self, payloads):
+        import numpy as np
+
+        return (
+            [np.zeros(4)],
+            24000,
+        )
+
+
+def custom_voice_service(
+    tmp_path,
+    *,
+    with_embedding=True,
+):
+    import numpy as np
+
+    write_voice(tmp_path)
+
+    if with_embedding:
+        np.save(
+            str(
+                Path(tmp_path)
+                / "rowan-canonical"
+                / "xvec.npy"
+            ),
+            np.zeros(8, dtype="float32"),
+        )
+
+    model = FakeCustomVoiceModel()
+
+    encoded = []
+
+    def encode(
+        wav,
+        sample_rate,
+    ):
+        encoded.append(
+            (
+                wav,
+                sample_rate,
+            )
+        )
+
+        return b"RIFF\x00\x00\x00\x00WAVEcv"
+
+    value = QwenRuntimeService(
+        model=model,
+        model_id=(
+            "Qwen/"
+            "Qwen3-TTS-12Hz-"
+            "1.7B-CustomVoice"
+        ),
+        attention="sdpa",
+        voice_store=(
+            QwenVoiceAssetStore(
+                tmp_path
+            )
+        ),
+        wav_encoder=encode,
+    )
+
+    return (
+        value,
+        model,
+        encoded,
+    )
+
+
+def install_fake_qwen_tts(monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType(
+        "qwen_tts.inference.qwen3_tts_model"
+    )
+
+    class VoiceClonePromptItem:
+        def __init__(
+            self,
+            **kwargs,
+        ):
+            self.kwargs = kwargs
+
+    module.VoiceClonePromptItem = (
+        VoiceClonePromptItem
+    )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "qwen_tts",
+        types.ModuleType("qwen_tts"),
+    )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "qwen_tts.inference",
+        types.ModuleType("qwen_tts.inference"),
+    )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "qwen_tts.inference.qwen3_tts_model",
+        module,
+    )
+
+
+def test_custom_voice_runtime_flag_and_health(
+    tmp_path,
+):
+    value, _model, _encoded = (
+        custom_voice_service(tmp_path)
+    )
+
+    assert value.custom_voice_runtime is True
+
+    assert (
+        value.health_payload()[
+            "custom_voice_runtime"
+        ]
+        is True
+    )
+
+
+def test_custom_voice_synthesis_applies_emotion_instruct(
+    tmp_path,
+    monkeypatch,
+):
+    install_fake_qwen_tts(monkeypatch)
+
+    value, model, encoded = (
+        custom_voice_service(tmp_path)
+    )
+
+    payload = request_payload(
+        model=(
+            "Qwen/"
+            "Qwen3-TTS-12Hz-"
+            "1.7B-CustomVoice"
+        )
+    )
+
+    payload["emotion"] = "warm"
+
+    content = value.synthesize(payload)
+
+    assert content == b"RIFF\x00\x00\x00\x00WAVEcv"
+
+    assert encoded
+
+    call = model.generate_calls[-1]
+
+    assert call["instruct_ids"] is not None
+
+    instruct_text = model.tokenize_calls[-1][0]
+
+    assert instruct_text.startswith(
+        "instruct::"
+    )
+    assert "warmly" in instruct_text
+
+
+def test_custom_voice_plain_for_neutral(
+    tmp_path,
+    monkeypatch,
+):
+    install_fake_qwen_tts(monkeypatch)
+
+    value, model, _encoded = (
+        custom_voice_service(tmp_path)
+    )
+
+    payload = request_payload(
+        model=(
+            "Qwen/"
+            "Qwen3-TTS-12Hz-"
+            "1.7B-CustomVoice"
+        )
+    )
+
+    payload["emotion"] = "neutral"
+
+    value.synthesize(payload)
+
+    assert (
+        model.generate_calls[-1][
+            "instruct_ids"
+        ]
+        is None
+    )
+
+
+def test_custom_voice_requires_stored_embedding(
+    tmp_path,
+    monkeypatch,
+):
+    install_fake_qwen_tts(monkeypatch)
+
+    value, _model, _encoded = (
+        custom_voice_service(
+            tmp_path,
+            with_embedding=False,
+        )
+    )
+
+    payload = request_payload(
+        model=(
+            "Qwen/"
+            "Qwen3-TTS-12Hz-"
+            "1.7B-CustomVoice"
+        )
+    )
+
+    with pytest.raises(
+        QwenVoiceAssetError,
+        match="xvec.npy",
+    ):
+        value.synthesize(
+            payload
         )

@@ -72,7 +72,7 @@ class BuiltinSpeechProviderCatalog:
                                 "model": (
                                     "Qwen/"
                                     "Qwen3-TTS-12Hz-"
-                                    "0.6B-Base"
+                                    "1.7B-CustomVoice"
                                 ),
                                 "attention": "sdpa",
                             },
@@ -99,7 +99,7 @@ class BuiltinSpeechProviderCatalog:
                         workload_id=(
                             "speech:qwen:"
                             "Qwen3-TTS-12Hz-"
-                            "0.6B-Base"
+                            "1.7B-CustomVoice"
                         ),
                         modes=(
                             WorkloadFitmentMode(
@@ -110,7 +110,7 @@ class BuiltinSpeechProviderCatalog:
                                     ACCELERATOR_MEMORY
                                 ),
                                 required_memory_bytes=(
-                                    4
+                                    5
                                     * _GIB
                                 ),
                                 safety_margin_bytes=(

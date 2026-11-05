@@ -192,7 +192,7 @@ def test_builtin_catalog_exposes_qwen_runtime_and_voice_design_defaults():
                 "model": (
                     "Qwen/"
                     "Qwen3-TTS-12Hz-"
-                    "0.6B-Base"
+                    "1.7B-CustomVoice"
                 ),
                 "attention": "sdpa",
             },
@@ -351,7 +351,7 @@ def test_qwen_catalog_publishes_characterized_runtime_fitment():
         profile.workload_id
         == (
             "speech:qwen:"
-            "Qwen3-TTS-12Hz-0.6B-Base"
+            "Qwen3-TTS-12Hz-1.7B-CustomVoice"
         )
     )
 
@@ -371,7 +371,7 @@ def test_qwen_catalog_publishes_characterized_runtime_fitment():
     assert (
         mode.required_memory_bytes
         == (
-            4
+            5
             * 1024
             * 1024
             * 1024

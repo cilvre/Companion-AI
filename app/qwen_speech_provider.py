@@ -246,6 +246,9 @@ class QwenSpeechProvider:
             ),
         }
 
+        if request.emotion is not None:
+            payload["emotion"] = request.emotion
+
         response = self._post(
             self.endpoint_url,
             json=payload,

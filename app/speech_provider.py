@@ -30,6 +30,7 @@ class SpeechSynthesisRequest:
     text: str
     companion_id: str
     voice_id: str
+    emotion: str | None = None
 
     def __post_init__(
         self,
@@ -55,6 +56,16 @@ class SpeechSynthesisRequest:
             if not value.strip():
                 raise ValueError(
                     f"{field_name} is required"
+                )
+
+        if self.emotion is not None:
+            if not isinstance(self.emotion, str):
+                raise TypeError(
+                    "emotion must be a string or None"
+                )
+            if not self.emotion.strip():
+                raise ValueError(
+                    "emotion must not be blank"
                 )
 
 

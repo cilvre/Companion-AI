@@ -94,7 +94,7 @@ def speech_state(
     return SpeechWorkloadState(
         workload_id=(
             "speech:qwen:"
-            "Qwen3-TTS-12Hz-0.6B-Base"
+            "Qwen3-TTS-12Hz-1.7B-CustomVoice"
         ),
         residency=residency,
         resource_id=resource_id,
@@ -1485,7 +1485,7 @@ def test_companion_runtime_combines_hypothetical_chat_and_speech():
 
     assert (
         result.required_memory_bytes
-        == 6 * GIB
+        == 7 * GIB
     )
 
     assert (

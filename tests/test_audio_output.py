@@ -91,8 +91,8 @@ def test_voice_output_can_be_enabled_for_any_text(
     monkeypatch.setattr(
         output,
         "speak_companion",
-        lambda text, volume: spoken.append(
-            (text, volume)
+        lambda text, volume, emotion=None: spoken.append(
+            (text, volume, emotion)
         ),
     )
 
@@ -102,6 +102,7 @@ def test_voice_output_can_be_enabled_for_any_text(
         (
             "Typed reply",
             0.75,
+            None,
         )
     ]
 

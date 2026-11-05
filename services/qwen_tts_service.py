@@ -53,7 +53,7 @@ SUPPORTED_PROVISIONING_MEDIA_TYPES = (
 )
 
 DEFAULT_MODEL_ID = (
-    "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+    "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 )
 
 DEFAULT_ATTENTION = "sdpa"
@@ -86,6 +86,48 @@ REQUEST_FIELDS = frozenset(
         "runtime",
     }
 )
+
+OPTIONAL_REQUEST_FIELDS = frozenset(
+    {
+        "emotion",
+    }
+)
+
+# Service-owned emotion -> instruct map. The companion sends the
+# canonical label from its closed vocabulary; the natural-language
+# delivery instruction is Qwen-specific and lives here. Labels absent
+# from this map (neutral, thoughtful) synthesize plain: the 2026-11-04
+# reference-length audition showed instruct competes with a strongly
+# characterized voice and only earns its cost when the label implies
+# an actual delivery shift.
+EMOTION_INSTRUCT_MAP = {
+    "warm": (
+        "Speak warmly and gently, slow and close,"
+        " comforting."
+    ),
+    "affectionate": (
+        "Speak softly and affectionately, warm and"
+        " close."
+    ),
+    "concerned": (
+        "Speak in a low, steady, caring tone."
+    ),
+    "sad": (
+        "Speak quietly and tenderly, with gentle"
+        " sadness."
+    ),
+    "playful": (
+        "Speak playfully and brightly, with a smile"
+        " in your voice."
+    ),
+    "excited": (
+        "Speak with bright energy and excitement."
+    ),
+    "teasing": (
+        "Speak playfully and teasingly, amused, with"
+        " a lilt."
+    ),
+}
 
 RUNTIME_FIELDS = frozenset(
     {
@@ -501,6 +543,7 @@ class QwenVoiceAsset:
     reference_audio: Path
     reference_text: str
     language: str
+    speaker_embedding_path: Path | None = None
 
     def __post_init__(
         self,
@@ -573,6 +616,28 @@ class QwenVoiceAsset:
             language,
         )
 
+        embedding_path = (
+            self.speaker_embedding_path
+        )
+
+        if embedding_path is not None:
+            embedding_path = Path(
+                embedding_path
+            ).expanduser()
+
+            if not embedding_path.is_file():
+                raise QwenVoiceAssetError(
+                    "Qwen voice speaker embedding"
+                    f" file is missing for"
+                    f" {self.voice_id!r}"
+                )
+
+        object.__setattr__(
+            self,
+            "speaker_embedding_path",
+            embedding_path,
+        )
+
 
 class QwenVoiceAssetStore:
     """
@@ -632,6 +697,11 @@ class QwenVoiceAssetStore:
         reference_text_path = (
             voice_dir
             / "reference.txt"
+        )
+
+        speaker_embedding = (
+            voice_dir
+            / "xvec.npy"
         )
 
         missing = [
@@ -764,6 +834,11 @@ class QwenVoiceAssetStore:
             language=metadata[
                 "language"
             ],
+            speaker_embedding_path=(
+                speaker_embedding
+                if speaker_embedding.is_file()
+                else None
+            ),
         )
 
     def _load_provisioning_replay(
@@ -1239,6 +1314,7 @@ def parse_runtime_request(
     unknown = (
         set(payload)
         - REQUEST_FIELDS
+        - OPTIONAL_REQUEST_FIELDS
     )
 
     missing = (
@@ -1279,6 +1355,16 @@ def parse_runtime_request(
     voice_id = _voice_id(
         payload["voice_id"]
     )
+
+    emotion = payload.get(
+        "emotion"
+    )
+
+    if emotion is not None:
+        emotion = _required_text(
+            emotion,
+            field_name="emotion",
+        )
 
     runtime = _json_object(
         payload["runtime"],
@@ -1353,6 +1439,7 @@ def parse_runtime_request(
             companion_id
         ),
         "voice_id": voice_id,
+        "emotion": emotion,
         "runtime": {
             "model": model,
             "attention": attention,
@@ -1890,6 +1977,14 @@ class QwenRuntimeService:
             field_name="model_id",
         )
 
+        # The CustomVoice runtime synthesizes through the stored
+        # speaker-embedding path and can apply instruct strings; the
+        # Base runtime keeps the historical full-ICL path where the
+        # emotion label is accepted but has no delivery effect.
+        self.custom_voice_runtime = "CustomVoice" in (
+            self.model_id
+        )
+
         self.attention = _required_text(
             attention,
             field_name="attention",
@@ -2056,6 +2151,32 @@ class QwenRuntimeService:
                 f"{self.attention!r}"
             )
 
+        if (
+            self.custom_voice_runtime
+        ):
+            with self._lock:
+                try:
+                    wavs, sample_rate = (
+                        self._synthesize_xvec_locked(
+                            request
+                        )
+                    )
+                except (
+                    QwenVoiceAssetNotFound,
+                    QwenVoiceAssetError,
+                ):
+                    raise
+                except Exception as exc:
+                    raise QwenRuntimeSynthesisError(
+                        "Qwen CustomVoice runtime"
+                        " synthesis failed"
+                    ) from exc
+
+                return self._wav_encoder(
+                    wavs[0],
+                    sample_rate,
+                )
+
         with self._lock:
             asset, prompt = (
                 self
@@ -2107,6 +2228,126 @@ class QwenRuntimeService:
                 sample_rate,
             )
 
+    def _synthesize_xvec_locked(
+        self,
+        request,
+    ):
+        """
+        Synthesize on the CustomVoice runtime from a stored speaker
+        embedding, optionally steering delivery with an instruct
+        string resolved from the request emotion label.
+
+        Deliberately uses the raw model generate path: the packaged
+        generate_voice_clone API has no instruct parameter, and
+        generate_custom_voice only accepts built-in speaker ids.
+        Heavy imports stay inside the method so importing this module
+        for unit tests needs neither qwen_tts nor CUDA PyTorch.
+        """
+
+        import numpy as np
+        import torch
+        from qwen_tts.inference.qwen3_tts_model import (
+            VoiceClonePromptItem,
+        )
+
+        asset = (
+            self.voice_store.load(
+                request["voice_id"]
+            )
+        )
+
+        if asset.speaker_embedding_path is None:
+            raise QwenVoiceAssetError(
+                "CustomVoice runtime requires a stored"
+                " speaker embedding (xvec.npy) for"
+                f" {request['voice_id']!r}; provision"
+                " the voice through the Creator flow"
+            )
+
+        embedding = np.load(
+            str(asset.speaker_embedding_path)
+        )
+        spk = torch.from_numpy(
+            np.asarray(
+                embedding,
+                dtype="float32",
+            )
+        ).to(
+            next(
+                self.model.model.parameters()
+            ).device
+        )
+
+        item = VoiceClonePromptItem(
+            ref_code=None,
+            ref_spk_embedding=spk,
+            x_vector_only_mode=True,
+            icl_mode=False,
+            ref_text=None,
+        )
+        vcp = (
+            self.model
+            ._prompt_items_to_voice_clone_prompt(
+                [item]
+            )
+        )
+
+        input_ids = (
+            self.model._tokenize_texts(
+                [
+                    self.model
+                    ._build_assistant_text(
+                        request["text"]
+                    )
+                ]
+            )
+        )
+
+        instruct = EMOTION_INSTRUCT_MAP.get(
+            request["emotion"] or ""
+        )
+
+        instruct_ids = None
+
+        if instruct is not None:
+            instruct_ids = [
+                self.model._tokenize_texts(
+                    [
+                        self.model
+                        ._build_instruct_text(
+                            instruct
+                        )
+                    ]
+                )[0]
+            ]
+
+        codes, _ = self.model.model.generate(
+            input_ids=input_ids,
+            instruct_ids=instruct_ids,
+            voice_clone_prompt=vcp,
+            languages=[asset.language],
+            **request["runtime"]["generation"],
+        )
+
+        wavs, sample_rate = (
+            self.model.model.speech_tokenizer.decode(
+                [
+                    {
+                        "audio_codes": c,
+                    }
+                    for c in codes
+                ]
+            )
+        )
+
+        return (
+            [
+                np.asarray(w).squeeze()
+                for w in wavs
+            ],
+            sample_rate,
+        )
+
     def provision_voice(
         self,
         payload,
@@ -2150,6 +2391,9 @@ class QwenRuntimeService:
             ),
             "cached_voices": (
                 self.cached_voice_count
+            ),
+            "custom_voice_runtime": (
+                self.custom_voice_runtime
             ),
         }
 
