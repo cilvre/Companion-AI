@@ -298,6 +298,8 @@ def test_candidate_metadata_contains_no_filesystem_path(
         "reference_text",
         "language",
         "media_type",
+        "saved_at",
+        "keep",
     }
 
     encoded = json.dumps(
@@ -754,3 +756,140 @@ def test_stored_candidate_keeps_path_outside_domain_listing(
         stored.listing.candidate,
         "reference_text",
     )
+
+
+def _timed_saves(monkeypatch):
+    """Make saved_at deterministic and strictly increasing per save."""
+
+    ticks = iter(range(1000, 2000))
+    monkeypatch.setattr(
+        "app.creator.voice_candidate_storage.time.time",
+        lambda: float(next(ticks)),
+    )
+
+
+def test_list_returns_newest_first(tmp_path, monkeypatch):
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+    _timed_saves(monkeypatch)
+
+    save_candidate(store, draft_id, label="first")
+    save_candidate(store, draft_id, label="second")
+    save_candidate(store, draft_id, label="third")
+
+    listed = [
+        item.listing.label for item in store.list(draft_id)
+    ]
+    assert listed == ["third", "second", "first"]
+
+
+def test_saved_at_and_keep_defaults_on_save(tmp_path):
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+
+    stored = save_candidate(store, draft_id)
+
+    assert stored.listing.saved_at > 0
+    assert stored.listing.keep is False
+
+
+def test_set_keep_roundtrips(tmp_path):
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+
+    stored = save_candidate(store, draft_id)
+    candidate_id = stored.listing.candidate.candidate_id
+
+    store.set_keep(draft_id, candidate_id, True)
+    loaded = store.load(draft_id, candidate_id)
+    assert loaded.listing.keep is True
+
+    store.set_keep(draft_id, candidate_id, False)
+    loaded = store.load(draft_id, candidate_id)
+    assert loaded.listing.keep is False
+
+
+def test_cull_removes_oldest_unpinned_at_threshold(
+    tmp_path,
+    monkeypatch,
+):
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+    _timed_saves(monkeypatch)
+
+    for index in range(8):
+        save_candidate(store, draft_id, label=f"voice-{index}")
+
+    # Exactly at threshold: nothing culled yet.
+    assert len(store.list(draft_id)) == 8
+
+    save_candidate(store, draft_id, label="voice-8")
+
+    listed = [
+        item.listing.label for item in store.list(draft_id)
+    ]
+    assert len(listed) == 8
+    assert "voice-0" not in listed
+    assert "voice-8" in listed
+
+
+def test_cull_spares_kept_candidates(tmp_path, monkeypatch):
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+    _timed_saves(monkeypatch)
+
+    oldest = save_candidate(store, draft_id, label="precious")
+    store.set_keep(
+        draft_id,
+        oldest.listing.candidate.candidate_id,
+        True,
+    )
+
+    for index in range(1, 9):
+        save_candidate(store, draft_id, label=f"voice-{index}")
+
+    # 9 saved, one kept: excess is 1, so the oldest UNPINNED item
+    # (voice-1) is culled while precious survives. Kept items count
+    # toward the total; the cap only forces removal of unpinned ones.
+    listed = [
+        item.listing.label for item in store.list(draft_id)
+    ]
+    assert "precious" in listed
+    assert "voice-1" not in listed
+    assert len(listed) == 8
+
+
+def test_v1_metadata_without_new_fields_still_loads(tmp_path):
+    store, _draft_store, draft_id, draft_dir = (
+        draft_environment(tmp_path)
+    )
+
+    stored = save_candidate(store, draft_id)
+    candidate_id = stored.listing.candidate.candidate_id
+
+    metadata_path = (
+        draft_dir
+        / VOICE_CANDIDATE_DIRECTORY
+        / candidate_id
+        / VOICE_CANDIDATE_METADATA_FILENAME
+    )
+
+    metadata = json.loads(
+        metadata_path.read_text(encoding="utf-8")
+    )
+    del metadata["saved_at"]
+    del metadata["keep"]
+    metadata["schema_version"] = 1
+    metadata_path.write_text(
+        json.dumps(metadata, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    loaded = store.load(draft_id, candidate_id)
+    assert loaded.listing.saved_at == 0.0
+    assert loaded.listing.keep is False

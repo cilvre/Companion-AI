@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+import time
 import os
 from pathlib import Path
 import shutil
@@ -38,7 +39,16 @@ VOICE_CANDIDATE_METADATA_FILENAME = (
     "metadata.json"
 )
 
-VOICE_CANDIDATE_SCHEMA_VERSION = 1
+VOICE_CANDIDATE_SCHEMA_VERSION = 2
+
+# Read-compatible schema versions (v1 lacked saved_at/keep metadata).
+VOICE_CANDIDATE_SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
+
+# Temporary candidate inventory cap: once a draft holds this many
+# candidates, saving another culls the oldest non-kept ones down to
+# this count. Kept ("maybe") candidates are never culled, so the cap
+# is a ceiling for unpinned inventory, not a hard limit.
+VOICE_CANDIDATE_CULL_THRESHOLD = 8
 
 _SUPPORTED_WAV_MEDIA_TYPES = frozenset(
     {
@@ -409,7 +419,10 @@ class CreatorVoiceCandidateStore:
         reference_text,
         language,
         media_type="audio/wav",
+        keep=False,
     ):
+        saved_at = time.time()
+
         if not isinstance(
             content,
             bytes,
@@ -544,6 +557,8 @@ class CreatorVoiceCandidateStore:
                 CreatorVoiceCandidateListing(
                     candidate=candidate,
                     label=label,
+                    saved_at=saved_at,
+                    keep=bool(keep),
                 )
             )
 
@@ -571,6 +586,12 @@ class CreatorVoiceCandidateStore:
                 ),
                 "media_type": (
                     media_type
+                ),
+                "saved_at": (
+                    saved_at
+                ),
+                "keep": (
+                    bool(keep)
                 ),
             }
 
@@ -617,6 +638,11 @@ class CreatorVoiceCandidateStore:
             )
 
             published = True
+
+            self._cull_to_threshold(
+                draft_id,
+                candidates_dir,
+            )
 
             return StoredCreatorVoiceCandidate(
                 listing=listing,
@@ -721,9 +747,15 @@ class CreatorVoiceCandidateStore:
             "media_type",
         }
 
+        optional_fields = {
+            "saved_at",
+            "keep",
+        }
+
         unknown = (
             set(metadata)
             - expected_fields
+            - optional_fields
         )
 
         missing = (
@@ -753,7 +785,9 @@ class CreatorVoiceCandidateStore:
             metadata[
                 "schema_version"
             ]
-            != VOICE_CANDIDATE_SCHEMA_VERSION
+            not in (
+                VOICE_CANDIDATE_SUPPORTED_SCHEMA_VERSIONS
+            )
         ):
             raise CreatorVoiceCandidateStorageError(
                 "Unsupported creator voice "
@@ -799,6 +833,18 @@ class CreatorVoiceCandidateStore:
                         metadata[
                             "label"
                         ]
+                    ),
+                    saved_at=float(
+                        metadata.get(
+                            "saved_at",
+                            0.0,
+                        )
+                    ),
+                    keep=bool(
+                        metadata.get(
+                            "keep",
+                            False,
+                        )
                     ),
                 )
             )
@@ -892,21 +938,146 @@ class CreatorVoiceCandidateStore:
                 )
             )
 
+        # Newest first: the browser shows the latest generated batch
+        # at the top. saved_at ties fall back to candidate id for a
+        # stable order; v1 records (saved_at 0.0) sort oldest.
         return tuple(
             sorted(
                 stored,
                 key=lambda item: (
-                    item
-                    .listing
-                    .label
-                    .casefold(),
-                    item
-                    .listing
-                    .candidate
-                    .candidate_id,
+                    -item.listing.saved_at,
+                    item.listing.candidate.candidate_id,
                 ),
             )
         )
+
+    def set_keep(
+        self,
+        draft_id,
+        candidate_id,
+        keep,
+    ):
+        """Pin or unpin one candidate from automatic culling."""
+
+        _normalized, candidate_dir = (
+            self._candidate_directory(
+                draft_id,
+                candidate_id,
+            )
+        )
+
+        metadata_path = (
+            candidate_dir
+            / VOICE_CANDIDATE_METADATA_FILENAME
+        )
+
+        try:
+            metadata = json.loads(
+                metadata_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (
+            OSError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise CreatorVoiceCandidateStorageError(
+                "Creator voice candidate metadata "
+                "could not be read"
+            ) from exc
+
+        if not isinstance(
+            metadata,
+            dict,
+        ):
+            raise CreatorVoiceCandidateStorageError(
+                "Creator voice candidate metadata "
+                "must be an object"
+            )
+
+        metadata["keep"] = bool(keep)
+
+        temporary_path = metadata_path.with_suffix(
+            ".json.tmp"
+        )
+
+        with temporary_path.open(
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            json.dump(
+                metadata,
+                handle,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            handle.write("\n")
+            handle.flush()
+            os.fsync(
+                handle.fileno()
+            )
+
+        os.replace(
+            temporary_path,
+            metadata_path,
+        )
+
+    def _cull_to_threshold(
+        self,
+        draft_id,
+        candidates_dir,
+    ):
+        """
+        Cull oldest non-kept candidates down to the inventory cap.
+
+        Called after a successful save. Kept candidates and the newest
+        unpinned ones survive; anything beyond the threshold in age
+        order is deleted. Never raises for missing entries: culling is
+        housekeeping and must not fail the save that triggered it.
+        """
+
+        try:
+            stored = self.list(
+                draft_id
+            )
+        except (
+            OSError,
+            CreatorVoiceCandidateStorageError,
+        ):
+            return
+
+        if len(stored) <= VOICE_CANDIDATE_CULL_THRESHOLD:
+            return
+
+        candidates = sorted(
+            stored,
+            # Oldest unpinned first: keep-flagged items are excluded.
+            key=lambda item: (
+                item.listing.saved_at,
+                item.listing.candidate.candidate_id,
+            ),
+        )
+
+        excess = len(stored) - VOICE_CANDIDATE_CULL_THRESHOLD
+
+        for item in candidates:
+            if excess <= 0:
+                break
+
+            if item.listing.keep:
+                continue
+
+            try:
+                shutil.rmtree(
+                    candidates_dir
+                    / item.listing.candidate.candidate_id
+                )
+            except OSError:
+                continue
+
+            excess -= 1
 
     def delete(
         self,

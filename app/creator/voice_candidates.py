@@ -50,6 +50,8 @@ class CreatorVoiceCandidateListing:
 
     candidate: CreatorVoiceCandidate
     label: str
+    saved_at: float = 0.0
+    keep: bool = False
 
     def __post_init__(
         self,
@@ -62,6 +64,18 @@ class CreatorVoiceCandidateListing:
                 "candidate must be a "
                 "CreatorVoiceCandidate"
             )
+
+        object.__setattr__(
+            self,
+            "saved_at",
+            float(self.saved_at),
+        )
+
+        object.__setattr__(
+            self,
+            "keep",
+            bool(self.keep),
+        )
 
         object.__setattr__(
             self,
