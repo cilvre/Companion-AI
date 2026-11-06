@@ -16,6 +16,17 @@ elif [ -d "$WORKSPACE/models/Qwen3-TTS-12Hz-1.7B-CustomVoice" ]; then MODEL="$WO
 else MODEL="$(ls -d "$HF/models--Qwen--Qwen3-TTS-12Hz-1.7B-CustomVoice/snapshots/"*/ 2>/dev/null | head -n1)"; fi
 [ -n "${MODEL:-}" ] && [ -d "$MODEL" ] || { echo "No 1.7B-CustomVoice model found; set QWEN_TTS_MODEL_PATH" >&2; exit 1; }
 VOICE_ROOT="${QWEN_VOICE_ROOT:-$HOME/.local/share/companion-ai/speech/qwen/voices}"
+# PyTorch allocator tuning, NVIDIA only. Expandable segments lower the caching
+# allocator's retained high-water mark after long syntheses (measured ~780 MiB
+# on RTX 2000 Ada; docs/spike-tts-streaming-2026-11-07.md). The ROCm build
+# shares this allocator knob but has proven unstable with expandable segments,
+# so gate on an actual NVIDIA device and never clobber an explicit operator
+# setting.
+if [ -z "${PYTORCH_CUDA_ALLOC_CONF:-}" ] \
+   && command -v nvidia-smi >/dev/null 2>&1 \
+   && nvidia-smi -L >/dev/null 2>&1; then
+  export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
+fi
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
 exec "$VENV/bin/python" "$REPO/services/qwen_tts_service.py" \
   --model-path "$MODEL" --voice-root "$VOICE_ROOT" \
