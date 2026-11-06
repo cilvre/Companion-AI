@@ -4,6 +4,11 @@
 // longer, so the note rounds up to a minute.
 const VOICE_PREPARATION_EXPECTED_NOTE = "a minute.";
 
+// VoiceDesign GPU swap expectation. Measured on the Dell (RTX 2000
+// Ada): stop + VoiceDesign load + health-wait runs ~15-20 s warm,
+// longer cold, so the same rounded-up note as voice preparation.
+const VOICE_SWAP_EXPECTED_NOTE = "a minute.";
+
 const stageTitle = document.querySelector(
   "#creator-stage-title"
 );
@@ -1667,6 +1672,12 @@ function scheduleSynthesisPoll(
     === "provisioning"
   );
 
+  const gpuSwapActive = Boolean(
+    creator.voice_setup
+    && creator.voice_setup.gpu_swap
+    && !creator.voice_setup.gpu_swap.failed
+  );
+
   const readyGreeting = (
     creator.ready_greeting_generation
     || {
@@ -1685,6 +1696,7 @@ function scheduleSynthesisPoll(
     !synthesisGenerating
     && !deliveryProvisioning
     && !greetingGenerating
+    && !gpuSwapActive
   ) {
     return;
   }
@@ -3180,11 +3192,71 @@ function buildVoiceDesignSubflow() {
 }
 
 
+function buildVoiceGpuSwapBanner(gpuSwap) {
+  if (!gpuSwap) {
+    return null;
+  }
+
+  const banner = document.createElement("p");
+
+  banner.className = "creator-review-saved";
+
+  if (gpuSwap.failed) {
+    banner.textContent =
+      "Their voice studio could not get ready. "
+      + "Speech is still available \u2014 try opening the "
+      + "voice designer again.";
+
+    return banner;
+  }
+
+  const stageMessages = {
+    stopping_speech:
+      "Pausing speech for a moment so their voice "
+      + "studio can take over the graphics card...",
+    starting_design:
+      "Waking up the voice designer...",
+    waiting_ready:
+      "Almost there \u2014 making sure the voice "
+      + "designer is ready...",
+    done:
+      "Ready when you are...",
+  };
+
+  banner.textContent =
+    (
+      stageMessages[gpuSwap.stage]
+      || "Getting their voice studio ready..."
+    )
+    + " This usually takes about "
+    + VOICE_SWAP_EXPECTED_NOTE;
+
+  return banner;
+}
+
+
 function buildVoiceSetupSubflow(
-  flow
+  flow,
+  gpuSwap
 ) {
   if (flow === "design") {
-    return buildVoiceDesignSubflow();
+    const designSection = buildVoiceDesignSubflow();
+
+    const banner = buildVoiceGpuSwapBanner(gpuSwap);
+
+    if (banner) {
+      designSection.prepend(banner);
+    }
+
+    if (gpuSwap && !gpuSwap.failed) {
+      designSection
+        .querySelectorAll("button")
+        .forEach((button) => {
+          button.disabled = true;
+        });
+    }
+
+    return designSection;
   }
 
   const section = document.createElement(
@@ -3976,7 +4048,8 @@ function renderVoiceSetup(
     ) {
       questionsRoot.appendChild(
         buildVoiceSetupSubflow(
-          activeFlow
+          activeFlow,
+          voiceSetup.gpu_swap
         )
       );
     } else {
