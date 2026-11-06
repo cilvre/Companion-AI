@@ -760,6 +760,72 @@ def _model_requirement_from_assessment(
     )
 
 
+def _vision_projector_notes(
+    workloads,
+    models,
+):
+    """
+    GAP 4: advisory note when a selected model's vision projector is active.
+
+    The mmproj-crash class: a loaded multimodal projector adds a fixed GPU
+    allocation (measured ~861 MiB on Qwen3.5/3.6 GGUFs) that crashes or
+    squeezes the load on 8 GB cards. Instead of carrying launch-flag
+    folklore, the app checks the provider's live discovery state: a
+    matched model reporting vision capability means the projector is
+    loaded and its footprint is already charged against current usage.
+    """
+
+    notes = []
+
+    if not models:
+        return notes
+
+    seen = set()
+
+    for roles, model_selection in workloads:
+        matches = (
+            _matching_discovered_models(
+                models,
+                model_selection,
+            )
+        )
+
+        if len(matches) != 1:
+            continue
+
+        model = matches[0]
+
+        if not model.vision:
+            continue
+
+        if model.model_key in seen:
+            continue
+
+        seen.add(
+            model.model_key
+        )
+
+        notes.append(
+            (
+                _model_role_label(
+                    roles
+                )
+                + ": "
+                + model.model_key
+                + " has its vision projector active "
+                "(provider reports vision capability). "
+                "The projector adds a fixed GPU "
+                "allocation that can crash or squeeze "
+                "the load on small cards; if this "
+                "model is used for text-only chat, "
+                "disable the vision/mmproj adapter on "
+                "the provider."
+            )
+        )
+
+    return notes
+
+
 def _model_recommendation(
     settings,
     hardware,
@@ -930,6 +996,13 @@ def _model_recommendation(
                 hardware,
             )
         )
+
+    notes.extend(
+        _vision_projector_notes(
+            workloads,
+            models,
+        )
+    )
 
     return SystemFitmentRecommendation(
         component_id="model_provider",

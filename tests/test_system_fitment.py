@@ -1970,3 +1970,131 @@ def test_companion_runtime_excludes_creator_workload():
         for note
         in value.notes
     )
+
+
+def _vision_probe_settings_and_estimator():
+    from app.model_workload_estimator import (
+        ModelWorkloadEstimate,
+    )
+
+    class Estimator:
+        def estimate(
+            self,
+            selection,
+        ):
+            return ModelWorkloadEstimate(
+                provider_id=(
+                    selection.provider_id
+                ),
+                endpoint_url=(
+                    selection.endpoint_url
+                ),
+                model_key=(
+                    selection.model_key
+                ),
+                provider_resource_id=(
+                    "provider/model-a"
+                ),
+                estimated_accelerator_memory_bytes=(
+                    2 * GIB
+                ),
+                estimated_total_memory_bytes=(
+                    3 * GIB
+                ),
+                source="provider-estimate",
+            )
+
+    selected = ModelSelection(
+        provider_id="llamacpp",
+        endpoint_url=(
+            "http://models.test:9931"
+        ),
+        model_key="model-a",
+    )
+
+    settings = ApplicationSettings(
+        model_provider=(
+            ModelProviderSelection(
+                provider_id="llamacpp",
+                deployment="local",
+                endpoint_url=(
+                    "http://models.test:9931"
+                ),
+            )
+        ),
+        chat_model=selected,
+    )
+
+    return settings, Estimator(), selected
+
+
+def test_gap4_vision_projector_note_when_vision_active():
+    from app.model_catalog import AvailableModel
+
+    settings, estimator, selected = (
+        _vision_probe_settings_and_estimator()
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="llamacpp",
+                    endpoint_url=(
+                        "http://models.test:9931"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    vision=True,
+                    loaded=True,
+                    loaded_instance_count=1,
+                ),
+            ),
+            model_workload_estimator=estimator,
+        ),
+        "model_provider",
+    )
+
+    assert any(
+        "vision projector active" in note
+        for note in value.notes
+    )
+
+
+def test_gap4_no_vision_note_when_vision_off():
+    from app.model_catalog import AvailableModel
+
+    settings, estimator, selected = (
+        _vision_probe_settings_and_estimator()
+    )
+
+    value = recommendation_for(
+        build_system_fitment_recommendations(
+            settings,
+            hardware(),
+            providers(),
+            discovered_models=(
+                AvailableModel(
+                    provider_id="llamacpp",
+                    endpoint_url=(
+                        "http://models.test:9931"
+                    ),
+                    model_key="model-a",
+                    display_name="Model A",
+                    vision=False,
+                    loaded=True,
+                    loaded_instance_count=1,
+                ),
+            ),
+            model_workload_estimator=estimator,
+        ),
+        "model_provider",
+    )
+
+    assert not any(
+        "vision projector" in note
+        for note in value.notes
+    )
