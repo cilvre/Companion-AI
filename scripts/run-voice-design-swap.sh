@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Exclusive-GPU voice model swap for the Creator VoiceDesign subflow.
+#
+# Invoked by the Creator flow GPU-task coordinator as:
+#   run-voice-design-swap.sh --direction to-design|to-runtime [--status-file PATH]
+#
+# On an 8 GB card the VoiceDesign model cannot co-reside with the
+# CustomVoice runtime service, so entering the Design subflow swaps the
+# runtime out and VoiceDesign in, and leaving swaps back. Idempotent in
+# both directions: if the target service is already healthy the script
+# only enforces exclusivity (stops the other service if running) and
+# exits 0. When --status-file is given, stages are appended as JSON
+# lines ({"stage": "...", "at": <epoch>}) for the browser to render.
+set -euo pipefail
+
+QWEN_TTS_DIR="${QWEN_TTS_DIR:-$HOME/companion-workspace/qwen-tts}"
+TTS_HEALTH_URL="${QWEN_TTS_HEALTH_URL:-http://127.0.0.1:9000/health}"
+DESIGN_HEALTH_URL="${QWEN_VOICE_DESIGN_HEALTH_URL:-http://127.0.0.1:9001/health}"
+TTS_LOG="${QWEN_TTS_LOG:-/tmp/tts_service.out}"
+DESIGN_LOG="${QWEN_VOICE_DESIGN_LOG:-/tmp/voice_design_service.out}"
+
+DIRECTION=""
+STATUS_FILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --direction) DIRECTION="$2"; shift 2 ;;
+    --status-file) STATUS_FILE="$2"; shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+case "$DIRECTION" in
+  to-design|to-runtime) ;;
+  *) echo "--direction must be to-design or to-runtime" >&2; exit 2 ;;
+esac
+
+stage() {
+  [ -n "$STATUS_FILE" ] || return 0
+  printf '{"stage": "%s", "at": %s}\n' "$1" "$(date +%s)" >> "$STATUS_FILE"
+}
+
+healthy() { curl -fsS "$1" >/dev/null 2>&1; }
+
+wait_healthy() {
+  for _ in $(seq 1 60); do
+    sleep 5
+    healthy "$1" && return 0
+  done
+  return 1
+}
+
+if [ "$DIRECTION" = "to-design" ]; then
+  if healthy "$DESIGN_HEALTH_URL"; then
+    pkill -f 'qwen_tts_servic[e]' 2>/dev/null || true
+    stage done
+    echo "voice design already resident"
+    exit 0
+  fi
+  stage stopping_speech
+  pkill -f 'qwen_tts_servic[e]' 2>/dev/null || true
+  sleep 3
+  stage starting_design
+  nohup "$QWEN_TTS_DIR/run-voice-design.sh" > "$DESIGN_LOG" 2>&1 &
+  stage waiting_ready
+  if ! wait_healthy "$DESIGN_HEALTH_URL"; then
+    echo "voice design service did not become healthy; check $DESIGN_LOG" >&2
+    exit 1
+  fi
+  stage done
+  echo "voice design resident"
+  exit 0
+fi
+
+if healthy "$TTS_HEALTH_URL"; then
+  pkill -f 'qwen_voice_design_servic[e]' 2>/dev/null || true
+  stage done
+  echo "runtime speech already resident"
+  exit 0
+fi
+stage stopping_design
+pkill -f 'qwen_voice_design_servic[e]' 2>/dev/null || true
+sleep 3
+stage starting_runtime
+nohup "$QWEN_TTS_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
+stage waiting_ready
+if ! wait_healthy "$TTS_HEALTH_URL"; then
+  echo "runtime speech service did not become healthy; check $TTS_LOG" >&2
+  exit 1
+fi
+stage done
+echo "runtime speech resident"

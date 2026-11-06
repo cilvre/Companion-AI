@@ -53,6 +53,10 @@ from app.qwen_voice_design import (
 from app.qwen_voice_provisioning import (
     QwenCreatorVoiceDeliveryProvisioner,
 )
+from app.creator_voice_gpu import (
+    CreatorVoiceGpuSwapCoordinator,
+    swap_config,
+)
 from app.resource_fitment import (
     LocalHardwareSnapshot,
 )
@@ -450,6 +454,61 @@ def _create_creator_voice_design_generator(
     )
 
 
+def _create_creator_voice_gpu_swap():
+    """
+    Build the Creator VoiceDesign exclusive-GPU swap coordinator.
+
+    Configured from the same durable Qwen speech selection as the
+    delivery provisioner: config.voice_design.swap_command must be
+    present, otherwise the swap feature stays off and the VoiceDesign
+    service is assumed operator-managed (pre-existing behavior).
+    """
+
+    settings = (
+        APPLICATION_SETTINGS.state()
+    )
+
+    selection = getattr(
+        settings,
+        "speech_provider",
+        None,
+    )
+
+    if (
+        selection is None
+        or selection.provider_id
+        != "qwen"
+    ):
+        return None
+
+    config = selection.config
+
+    if not isinstance(
+        config,
+        dict,
+    ):
+        return None
+
+    if not isinstance(
+        config.get(
+            "voice_design"
+        ),
+        dict,
+    ):
+        return None
+
+    swap = swap_config(
+        config["voice_design"]
+    )
+
+    if swap is None:
+        return None
+
+    return CreatorVoiceGpuSwapCoordinator(
+        config=config["voice_design"],
+    )
+
+
 def _create_creator_voice_delivery_provisioner():
     """
     Build hidden runtime-delivery provisioning from durable speech config.
@@ -840,6 +899,8 @@ def _choose_companion(
         _create_creator_voice_delivery_provisioner()
     )
 
+    voice_gpu_swap = _create_creator_voice_gpu_swap()
+
     server = create_companion_chooser_server(
         companions,
         model_catalog_factory=(
@@ -887,6 +948,9 @@ def _choose_companion(
         creator_voice_delivery_provisioner=(
             voice_delivery_provisioner
         ),
+        creator_voice_gpu_swap=(
+            voice_gpu_swap
+        ),
         host=host,
         port=port,
     )
@@ -894,6 +958,15 @@ def _choose_companion(
     server_holder[
         "server"
     ] = server
+
+    # Crash recovery: if a previous process died while VoiceDesign was
+    # resident for the Design subflow, block startup until the runtime
+    # speech service is swapped back in (no-op when the marker is
+    # absent, which is the normal case).
+    try:
+        server.chooser_state.reconcile_creator_gpu_swap()
+    except Exception:
+        pass
 
     thread = Thread(
         target=server.serve_forever,

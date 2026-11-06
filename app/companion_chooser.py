@@ -29,6 +29,12 @@ from http.server import (
 )
 from pathlib import Path
 from threading import Event, RLock, Thread
+
+from app.creator_voice_gpu import (
+    DIRECTION_TO_DESIGN,
+    DIRECTION_TO_RUNTIME,
+    CreatorVoiceGpuSwapError,
+)
 from urllib.parse import parse_qs, urlparse
 
 from datetime import (
@@ -453,6 +459,11 @@ class CompanionCreatorWebState:
         # Deliberately not durable: restart converts PROVISIONING to
         # INTERRUPTED, so a stale stage can never outlive its attempt.
         self._voice_delivery_stage = None
+        # Process-local VoiceDesign GPU swap state for the Design
+        # subflow (None when no swap is in flight or failed). Same
+        # deliberately-not-durable rule as the delivery stage; the
+        # durable swap marker lives in the GPU swap coordinator.
+        self._voice_design_swap = None
         self._ready_greeting_state = (
             CreatorReadyGreetingState()
         )
@@ -2636,6 +2647,57 @@ class CompanionCreatorWebState:
 
             self._voice_delivery_stage = stage
 
+    def begin_voice_design_swap(
+        self,
+        direction,
+    ):
+        """Mark a VoiceDesign GPU swap as in flight for the browser."""
+
+        with self._lock:
+            self._voice_design_swap = {
+                "direction": direction,
+                "stage": None,
+                "failed": False,
+            }
+
+    def record_voice_design_stage(
+        self,
+        stage,
+    ):
+        """Record the current VoiceDesign GPU swap stage (process-local)."""
+
+        with self._lock:
+            if self._voice_design_swap is None:
+                return
+
+            if not isinstance(stage, str) or not stage:
+                return
+
+            self._voice_design_swap = {
+                **self._voice_design_swap,
+                "stage": stage,
+            }
+
+    def end_voice_design_swap(
+        self,
+        *,
+        failed=False,
+    ):
+        """Clear the in-flight swap marker; failures linger for the UI."""
+
+        with self._lock:
+            if self._voice_design_swap is None:
+                return
+
+            if failed:
+                self._voice_design_swap = {
+                    **self._voice_design_swap,
+                    "failed": True,
+                    "stage": None,
+                }
+            else:
+                self._voice_design_swap = None
+
     def complete_voice_delivery(
         self,
         attempt,
@@ -2716,6 +2778,11 @@ class CompanionCreatorWebState:
                     else None
                 ),
             },
+            "gpu_swap": (
+                dict(self._voice_design_swap)
+                if self._voice_design_swap is not None
+                else None
+            ),
             "delivery": (
                 {
                     **self
@@ -2845,6 +2912,7 @@ class CompanionChooserState:
         creator_voice_canonical_asset_stager=None,
         creator_voice_canonical_asset_source=None,
         creator_voice_delivery_provisioner=None,
+        creator_voice_gpu_swap=None,
     ):
         if (
             creator_ready_greeting_generator
@@ -3031,6 +3099,23 @@ class CompanionChooserState:
 
         self._creator_voice_delivery_provisioner = (
             creator_voice_delivery_provisioner
+        )
+
+        if creator_voice_gpu_swap is not None and (
+            not hasattr(creator_voice_gpu_swap, "swap")
+            or not hasattr(
+                creator_voice_gpu_swap,
+                "is_design_resident",
+            )
+        ):
+            raise TypeError(
+                "creator_voice_gpu_swap must implement "
+                "the GPU swap coordinator interface "
+                "or be None"
+            )
+
+        self._creator_voice_gpu_swap = (
+            creator_voice_gpu_swap
         )
 
         self._creator_state = (
@@ -3975,6 +4060,31 @@ class CompanionChooserState:
         into a newer Creator state.
         """
 
+        # T1: accepting a voice leaves the Design subflow, so the GPU
+        # swap back to the runtime speech service happens here, before
+        # provisioning needs the service. Swap stages surface as
+        # delivery stages (delivery is already PROVISIONING here).
+        if (
+            self._creator_voice_gpu_swap is not None
+            and self._creator_voice_gpu_swap.is_design_resident()
+        ):
+            try:
+                self._creator_voice_gpu_swap.swap(
+                    DIRECTION_TO_RUNTIME,
+                    progress_callback=(
+                        lambda stage: (
+                            self._creator_state
+                            .record_voice_delivery_stage(
+                                stage
+                            )
+                        )
+                    ),
+                )
+            except (CreatorVoiceGpuSwapError, OSError):
+                # Provisioning will fail with its own recoverable
+                # error; the marker stays for reconciliation.
+                pass
+
         set_progress = getattr(
             provisioner,
             "set_progress_callback",
@@ -4512,12 +4622,126 @@ class CompanionChooserState:
         self,
         flow,
     ):
-        return (
+        result = (
             self._creator_state
             .set_voice_setup_flow(
                 flow
             )
         )
+
+        self._trigger_voice_setup_gpu_swap(flow)
+
+        return result
+
+    def _trigger_voice_setup_gpu_swap(
+        self,
+        flow,
+    ):
+        """
+        Enter/exit GPU swap triggers for the Design subflow (T0/T2).
+
+        Entering Design swaps the runtime speech service out and the
+        VoiceDesign model in; leaving (hub, clone, or any other flow)
+        swaps back. Swaps run on a daemon worker so the flow-set
+        request returns immediately; stages surface process-locally.
+        """
+
+        if self._creator_voice_gpu_swap is None:
+            return
+
+        active = getattr(flow, "value", flow)
+
+        if active == "design":
+            self._spawn_gpu_swap(
+                DIRECTION_TO_DESIGN,
+                record_stages=True,
+            )
+            return
+
+        self.creator_gpu_swap_back_if_needed()
+
+    def creator_gpu_swap_back_if_needed(
+        self,
+    ):
+        """Fire-and-forget swap-back when the marker says design resident."""
+
+        if self._creator_voice_gpu_swap is None:
+            return
+
+        if not self._creator_voice_gpu_swap.is_design_resident():
+            return
+
+        self._spawn_gpu_swap(
+            DIRECTION_TO_RUNTIME,
+            record_stages=False,
+        )
+
+    def reconcile_creator_gpu_swap(
+        self,
+    ):
+        """
+        Startup reconciliation for a crash between swap and swap-back.
+
+        Synchronous on purpose: it only does work when the durable
+        marker is present, which means a previous process died with
+        VoiceDesign resident. Blocks startup until the runtime speech
+        service is back.
+        """
+
+        if self._creator_voice_gpu_swap is None:
+            return False
+
+        try:
+            return self._creator_voice_gpu_swap.reconcile()
+        except CreatorVoiceGpuSwapError:
+            return False
+
+    def _spawn_gpu_swap(
+        self,
+        direction,
+        *,
+        record_stages,
+    ):
+        coordinator = self._creator_voice_gpu_swap
+
+        if record_stages:
+            # Mark the swap in flight synchronously so the response
+            # that triggered it already carries the banner state and
+            # the browser keeps polling from the first render.
+            self._creator_state.begin_voice_design_swap(
+                direction
+            )
+
+        def run():
+            failed = False
+
+            try:
+                coordinator.swap(
+                    direction,
+                    progress_callback=(
+                        (
+                            self._creator_state
+                            .record_voice_design_stage
+                        )
+                        if record_stages
+                        else None
+                    ),
+                )
+            except (CreatorVoiceGpuSwapError, OSError):
+                failed = True
+
+            if record_stages:
+                self._creator_state.end_voice_design_swap(
+                    failed=failed
+                )
+
+        worker = Thread(
+            target=run,
+            name=f"creator-gpu-swap-{direction}",
+            daemon=True,
+        )
+
+        worker.start()
 
     def _register_created_companion_locked(
         self,
@@ -7971,6 +8195,8 @@ class CompanionChooserRequestHandler(
                 )
                 return
 
+            self.chooser_state.creator_gpu_swap_back_if_needed()
+
             self._send_json(
                 {
                     "deleted": {
@@ -8103,6 +8329,7 @@ class CompanionChooserRequestHandler(
             == "/api/creator/back"
         ):
             self._handle_creator_back()
+            self.chooser_state.creator_gpu_swap_back_if_needed()
             return
 
         if (
@@ -8131,6 +8358,7 @@ class CompanionChooserRequestHandler(
             == "/api/creator/create"
         ):
             self._handle_creator_create()
+            self.chooser_state.creator_gpu_swap_back_if_needed()
             return
 
 
@@ -8187,12 +8415,14 @@ class CompanionChooserRequestHandler(
             == "/api/creator/voice/defer"
         ):
             self._handle_creator_voice_defer()
+            self.chooser_state.creator_gpu_swap_back_if_needed()
             return
         if (
             parsed.path
             == "/api/creator/voice/no-voice"
         ):
             self._handle_creator_voice_no_voice()
+            self.chooser_state.creator_gpu_swap_back_if_needed()
             return
 
         if (
@@ -8305,6 +8535,7 @@ def create_companion_chooser_server(
     creator_voice_canonical_asset_stager=None,
     creator_voice_canonical_asset_source=None,
     creator_voice_delivery_provisioner=None,
+    creator_voice_gpu_swap=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -8346,6 +8577,9 @@ def create_companion_chooser_server(
         ),
         creator_voice_delivery_provisioner=(
             creator_voice_delivery_provisioner
+        ),
+        creator_voice_gpu_swap=(
+            creator_voice_gpu_swap
         ),
     )
 
