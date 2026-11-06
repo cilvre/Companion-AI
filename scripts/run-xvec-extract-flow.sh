@@ -14,7 +14,7 @@
 # lines ({"stage": "...", "at": <epoch>}) for the Creator flow to surface.
 set -euo pipefail
 
-QWEN_TTS_DIR="${QWEN_TTS_DIR:-$HOME/companion-workspace/qwen-tts}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VOICE_ROOT="${QWEN_VOICE_ROOT:-$HOME/.local/share/companion-ai/speech/qwen/voices}"
 HEALTH_URL="${QWEN_TTS_HEALTH_URL:-http://127.0.0.1:9000/health}"
 TTS_LOG="${QWEN_TTS_LOG:-/tmp/tts_service.out}"
@@ -44,7 +44,7 @@ fi
 
 restart_service() {
   stage restarting_speech
-  nohup "$QWEN_TTS_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
+  nohup "$SCRIPT_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
   stage waiting_ready
   for _ in $(seq 1 60); do
     sleep 5
@@ -61,7 +61,7 @@ sleep 3
 
 stage extracting
 set +e
-"$QWEN_TTS_DIR/run-xvec-extract.sh" --voice-id "$VOICE_ID" --voice-root "$VOICE_ROOT"
+"$SCRIPT_DIR/run-xvec-extract.sh" --voice-id "$VOICE_ID" --voice-root "$VOICE_ROOT"
 EXTRACT_RC=$?
 set -e
 

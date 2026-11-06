@@ -13,7 +13,7 @@
 # lines ({"stage": "...", "at": <epoch>}) for the browser to render.
 set -euo pipefail
 
-QWEN_TTS_DIR="${QWEN_TTS_DIR:-$HOME/companion-workspace/qwen-tts}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TTS_HEALTH_URL="${QWEN_TTS_HEALTH_URL:-http://127.0.0.1:9000/health}"
 DESIGN_HEALTH_URL="${QWEN_VOICE_DESIGN_HEALTH_URL:-http://127.0.0.1:9001/health}"
 TTS_LOG="${QWEN_TTS_LOG:-/tmp/tts_service.out}"
@@ -59,7 +59,7 @@ if [ "$DIRECTION" = "to-design" ]; then
   pkill -f 'qwen_tts_servic[e]' 2>/dev/null || true
   sleep 3
   stage starting_design
-  nohup "$QWEN_TTS_DIR/run-voice-design.sh" > "$DESIGN_LOG" 2>&1 &
+  nohup "$SCRIPT_DIR/run-voice-design.sh" > "$DESIGN_LOG" 2>&1 &
   stage waiting_ready
   if ! wait_healthy "$DESIGN_HEALTH_URL"; then
     echo "voice design service did not become healthy; check $DESIGN_LOG" >&2
@@ -80,7 +80,7 @@ stage stopping_design
 pkill -f 'qwen_voice_design_servic[e]' 2>/dev/null || true
 sleep 3
 stage starting_runtime
-nohup "$QWEN_TTS_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
+nohup "$SCRIPT_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
 stage waiting_ready
 if ! wait_healthy "$TTS_HEALTH_URL"; then
   echo "runtime speech service did not become healthy; check $TTS_LOG" >&2
