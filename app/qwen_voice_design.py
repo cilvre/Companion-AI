@@ -56,8 +56,14 @@ _VOICE_DESIGN_CONFIG_FIELDS = frozenset(
         "attention",
         "generation",
         "timeout_seconds",
+        "variants_per_generation",
     }
 )
+
+# Variants generated per Creator "generate" click. Each variant is one
+# service POST (the service samples naturally, so variants differ).
+DEFAULT_VARIANTS_PER_GENERATION = 4
+MAX_VARIANTS_PER_GENERATION = 8
 
 
 def _required_text(
@@ -305,6 +311,23 @@ def _voice_design_config(
         generation
     )
 
+    variants = voice_design.get(
+        "variants_per_generation",
+        DEFAULT_VARIANTS_PER_GENERATION,
+    )
+
+    if (
+        not isinstance(variants, int)
+        or isinstance(variants, bool)
+        or variants < 1
+        or variants > MAX_VARIANTS_PER_GENERATION
+    ):
+        raise ValueError(
+            "config.voice_design.variants_per_generation "
+            "must be an integer between 1 and "
+            f"{MAX_VARIANTS_PER_GENERATION}"
+        )
+
     timeout_seconds = (
         voice_design.get(
             "timeout_seconds",
@@ -349,6 +372,7 @@ def _voice_design_config(
         "attention": attention,
         "generation": generation,
         "timeout_seconds": timeout_seconds,
+        "variants_per_generation": variants,
     }
 
 
@@ -577,6 +601,18 @@ class QwenCreatorVoiceDesignGenerator:
     ):
         return self._candidate_store
 
+    @property
+    def variants_per_generation(
+        self,
+    ):
+        """Variants produced per generate request (config knob)."""
+
+        return int(
+            self._config[
+                "variants_per_generation"
+            ]
+        )
+
     def _active_draft_id(
         self,
     ):
@@ -607,7 +643,24 @@ class QwenCreatorVoiceDesignGenerator:
     def generate_candidates(
         self,
         request: CreatorVoiceDesignRequest,
+        *,
+        progress_callback=None,
     ) -> CreatorVoiceDesignResult:
+        """
+        Generate the configured number of designed variants for one request.
+
+        Each variant is one independent service POST; the service samples
+        naturally, so variants differ without an explicit seed. A variant
+        that fails is skipped and counted; generation succeeds if at least
+        one variant is stored, so a hiccup on a late variant does not
+        discard already-good candidates. If every variant fails, the first
+        failure is raised unchanged so callers see the original error.
+
+        progress_callback, when provided, is called as
+        ``progress_callback(variant_number, variant_total)`` before each
+        variant attempt (1-based). Callback errors are isolated and never
+        abort generation.
+        """
         if not isinstance(
             request,
             CreatorVoiceDesignRequest,
@@ -615,6 +668,14 @@ class QwenCreatorVoiceDesignGenerator:
             raise TypeError(
                 "request must be a "
                 "CreatorVoiceDesignRequest"
+            )
+
+        if (
+            progress_callback is not None
+            and not callable(progress_callback)
+        ):
+            raise TypeError(
+                "progress_callback must be callable"
             )
 
         draft_id = (
@@ -656,73 +717,127 @@ class QwenCreatorVoiceDesignGenerator:
             },
         }
 
-        try:
-            response = self._post(
-                config[
-                    "endpoint_url"
-                ],
-                json=payload,
-                timeout=(
+        variants = int(
+            config[
+                "variants_per_generation"
+            ]
+        )
+
+        listings = []
+        failed_variants = 0
+        first_error = None
+
+        for index in range(variants):
+            if progress_callback is not None:
+                try:
+                    progress_callback(
+                        index + 1,
+                        variants,
+                    )
+                except Exception:
+                    pass
+
+            if variants == 1:
+                label = "Designed voice preview"
+            else:
+                label = (
+                    "Designed voice preview "
+                    f"{index + 1} of {variants}"
+                )
+
+            try:
+                response = self._post(
                     config[
-                        "timeout_seconds"
-                    ]
-                ),
-            )
-        except requests.RequestException as exc:
-            raise CreatorVoiceDesignUnavailable(
-                "Qwen VoiceDesign service "
-                "could not be reached"
-            ) from exc
-
-        _raise_for_response_error(
-            response
-        )
-
-        audio = _response_audio(
-            response
-        )
-
-        try:
-            stored = (
-                self
-                ._candidate_store
-                .save_wav(
-                    draft_id,
-                    provider_id=(
-                        self.provider_id
-                    ),
-                    kind=(
-                        CreatorVoiceCandidateKind
-                        .DESIGNED
-                    ),
-                    label=(
-                        "Designed voice preview"
-                    ),
-                    content=audio,
-                    reference_text=(
-                        request.preview_text
-                    ),
-                    language=(
-                        request.language
-                    ),
-                    media_type=(
-                        "audio/wav"
+                        "endpoint_url"
+                    ],
+                    json=payload,
+                    timeout=(
+                        config[
+                            "timeout_seconds"
+                        ]
                     ),
                 )
+
+                _raise_for_response_error(
+                    response
+                )
+
+                audio = _response_audio(
+                    response
+                )
+
+                stored = (
+                    self
+                    ._candidate_store
+                    .save_wav(
+                        draft_id,
+                        provider_id=(
+                            self.provider_id
+                        ),
+                        kind=(
+                            CreatorVoiceCandidateKind
+                            .DESIGNED
+                        ),
+                        label=label,
+                        content=audio,
+                        reference_text=(
+                            request.preview_text
+                        ),
+                        language=(
+                            request.language
+                        ),
+                        media_type=(
+                            "audio/wav"
+                        ),
+                    )
+                )
+
+            except CreatorVoiceDesignUnavailable as exc:
+                failed_variants += 1
+                if first_error is None:
+                    first_error = exc
+                continue
+            except requests.RequestException as exc:
+                failed_variants += 1
+                if first_error is None:
+                    first_error = (
+                        CreatorVoiceDesignUnavailable(
+                            "Qwen VoiceDesign service "
+                            "could not be reached"
+                        )
+                    )
+                    first_error.__cause__ = exc
+                continue
+            except (
+                OSError,
+                ValueError,
+                CreatorVoiceCandidateStorageError,
+            ) as exc:
+                failed_variants += 1
+                if first_error is None:
+                    first_error = (
+                        CreatorVoiceDesignUnavailable(
+                            "Generated Voice Design "
+                            "candidate could not be stored"
+                        )
+                    )
+                    first_error.__cause__ = exc
+                continue
+
+            listings.append(
+                stored.listing
             )
 
-        except (
-            OSError,
-            ValueError,
-            CreatorVoiceCandidateStorageError,
-        ) as exc:
+        if not listings:
+            if first_error is not None:
+                raise first_error
+
             raise CreatorVoiceDesignUnavailable(
-                "Generated Voice Design "
-                "candidate could not be stored"
-            ) from exc
+                "Qwen VoiceDesign produced "
+                "no candidates"
+            )
 
         return CreatorVoiceDesignResult(
-            candidates=(
-                stored.listing,
-            )
+            candidates=tuple(listings),
+            failed_variants=failed_variants,
         )

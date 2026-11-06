@@ -121,10 +121,27 @@ class CreatorVoiceDesignResult:
         CreatorVoiceCandidateListing,
         ...,
     ]
+    failed_variants: int = 0
 
     def __post_init__(
         self,
     ):
+        if (
+            isinstance(self.failed_variants, bool)
+            or not isinstance(self.failed_variants, int)
+            or self.failed_variants < 0
+        ):
+            raise ValueError(
+                "failed_variants must be a "
+                "non-negative integer"
+            )
+
+        object.__setattr__(
+            self,
+            "failed_variants",
+            int(self.failed_variants),
+        )
+
         try:
             candidates = tuple(
                 self.candidates
@@ -211,6 +228,11 @@ class CreatorVoiceDesignGenerator(
 
     This capability does not accept a candidate as canon, provision runtime
     delivery assets, or mutate companion state.
+
+    Implementations may additionally accept an optional ``progress_callback``
+    keyword on ``generate_candidates`` (called as
+    ``progress_callback(variant_number, variant_total)`` before each variant
+    attempt). Callers must treat that keyword as an optional capability.
     """
 
     def generate_candidates(

@@ -109,6 +109,7 @@ def config():
                 "temperature": 0.75,
             },
             "timeout_seconds": 240,
+            "variants_per_generation": 1,
         },
         "provisioning": {
             "model": (
@@ -1335,3 +1336,129 @@ def test_qwen_design_ignores_other_provider_config_sections(
         ]
         == MODEL_ID
     )
+
+
+# ---------- multi-variant generation ----------
+
+
+def variant_config(count):
+    value = config()
+    value["voice_design"]["variants_per_generation"] = count
+    return value
+
+
+def test_qwen_design_generates_four_variants_by_default(tmp_path):
+    calls = []
+
+    def fake_post(url, *, json, timeout):
+        calls.append(url)
+        return FakeResponse()
+
+    supplied = config()
+    supplied["voice_design"].pop("variants_per_generation")
+
+    generator, _creator, _store = environment(
+        tmp_path,
+        post=fake_post,
+        supplied_config=supplied,
+    )
+
+    result = generator.generate_candidates(request())
+
+    assert len(calls) == 4
+    assert len(result.candidates) == 4
+    assert result.failed_variants == 0
+    assert [listing.label for listing in result.candidates] == [
+        "Designed voice preview 1 of 4",
+        "Designed voice preview 2 of 4",
+        "Designed voice preview 3 of 4",
+        "Designed voice preview 4 of 4",
+    ]
+
+
+def test_qwen_design_reports_variant_progress(tmp_path):
+    seen = []
+
+    generator, _creator, _store = environment(
+        tmp_path,
+        post=(lambda *args, **kwargs: FakeResponse()),
+        supplied_config=variant_config(3),
+    )
+
+    generator.generate_candidates(
+        request(),
+        progress_callback=lambda index, total: seen.append(
+            (index, total)
+        ),
+    )
+
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_qwen_design_survives_progress_callback_errors(tmp_path):
+    def broken_callback(index, total):
+        raise RuntimeError("observer exploded")
+
+    generator, _creator, _store = environment(
+        tmp_path,
+        post=(lambda *args, **kwargs: FakeResponse()),
+        supplied_config=variant_config(2),
+    )
+
+    result = generator.generate_candidates(
+        request(),
+        progress_callback=broken_callback,
+    )
+
+    assert len(result.candidates) == 2
+
+
+def test_qwen_design_keeps_succeeded_variants_on_partial_failure(tmp_path):
+    attempts = []
+
+    def flaky_post(url, *, json, timeout):
+        attempts.append(url)
+        if len(attempts) == 3:
+            raise requests.ConnectionError("service hiccup")
+        return FakeResponse()
+
+    generator, _creator, _store = environment(
+        tmp_path,
+        post=flaky_post,
+        supplied_config=variant_config(4),
+    )
+
+    result = generator.generate_candidates(request())
+
+    assert len(result.candidates) == 3
+    assert result.failed_variants == 1
+    assert len(attempts) == 4
+
+
+def test_qwen_design_raises_when_every_variant_fails(tmp_path):
+    def broken_post(url, *, json, timeout):
+        raise requests.ConnectionError("service down")
+
+    generator, _creator, _store = environment(
+        tmp_path,
+        post=broken_post,
+        supplied_config=variant_config(3),
+    )
+
+    with pytest.raises(CreatorVoiceDesignUnavailable):
+        generator.generate_candidates(request())
+
+
+@pytest.mark.parametrize(
+    "supplied_count",
+    [0, -1, 9, True, "4", 1.5],
+)
+def test_qwen_design_variant_count_validation_param(supplied_count):
+    with pytest.raises(ValueError):
+        QwenCreatorVoiceDesignGenerator(
+            config=variant_config(supplied_count),
+            candidate_store=CreatorVoiceCandidateStore(
+                CreatorDraftStore("/tmp/unused-variant-tests")
+            ),
+            draft_id_provider=lambda: "draft",
+        )
