@@ -28,6 +28,7 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
+import inspect
 from threading import Event, RLock, Thread
 
 from app.creator_voice_gpu import (
@@ -464,6 +465,11 @@ class CompanionCreatorWebState:
         # deliberately-not-durable rule as the delivery stage; the
         # durable swap marker lives in the GPU swap coordinator.
         self._voice_design_swap = None
+        # Process-local VoiceDesign candidate generation state for the
+        # Design subflow (None when idle or completed). Failures linger
+        # for the UI like the swap failure marker. Same deliberately-not-
+        # durable rule as the swap state.
+        self._voice_design_generation = None
         self._ready_greeting_state = (
             CreatorReadyGreetingState()
         )
@@ -2289,6 +2295,13 @@ class CompanionCreatorWebState:
                         "clone, or null"
                     ) from exc
 
+            if flow is not CreatorVoiceSetupFlow.DESIGN:
+                # Leaving the Design subflow abandons any in-flight
+                # generation from the browser's point of view; the worker
+                # settles into the candidate store but the UI state is
+                # cleared so a later visit starts clean.
+                self._voice_design_generation = None
+
             self._voice_setup_workspace = (
                 CreatorVoiceSetupWorkspace(
                     active_flow=flow,
@@ -2698,6 +2711,82 @@ class CompanionCreatorWebState:
             else:
                 self._voice_design_swap = None
 
+    def begin_voice_design_generation(
+        self,
+        variant_total,
+    ):
+        """Mark VoiceDesign candidate generation as in flight."""
+
+        with self._lock:
+            snapshot = {
+                "status": "generating",
+                "variant_index": 0,
+                "variant_total": int(variant_total),
+                "failed_variants": 0,
+                "error": None,
+            }
+            self._voice_design_generation = dict(snapshot)
+
+        return dict(snapshot)
+
+    def record_voice_design_variant(
+        self,
+        variant_index,
+        variant_total,
+    ):
+        """Record which variant of the batch is being generated."""
+
+        with self._lock:
+            if self._voice_design_generation is None:
+                return
+
+            self._voice_design_generation = {
+                **self._voice_design_generation,
+                "variant_index": int(variant_index),
+                "variant_total": int(variant_total),
+            }
+
+    def end_voice_design_generation(
+        self,
+        *,
+        failed=False,
+        error=None,
+        failed_variants=0,
+    ):
+        """
+        Settle a VoiceDesign generation batch.
+
+        Success clears the state (the candidates themselves are the
+        success signal). Failure lingers so the browser can render a
+        retryable error instead of silently showing a stale list.
+        """
+
+        with self._lock:
+            if self._voice_design_generation is None:
+                return
+
+            if failed:
+                self._voice_design_generation = {
+                    **self._voice_design_generation,
+                    "status": "failed",
+                    "error": (
+                        str(error)
+                        if error is not None
+                        else None
+                    ),
+                    "failed_variants": int(failed_variants),
+                }
+            else:
+                self._voice_design_generation = None
+
+    def clear_voice_design_generation(
+        self,
+    ):
+        """Drop any generation state (subflow left mid-generation)."""
+
+        with self._lock:
+            self._voice_design_generation = None
+
     def complete_voice_delivery(
         self,
         attempt,
@@ -2781,6 +2870,11 @@ class CompanionCreatorWebState:
             "gpu_swap": (
                 dict(self._voice_design_swap)
                 if self._voice_design_swap is not None
+                else None
+            ),
+            "generation": (
+                dict(self._voice_design_generation)
+                if self._voice_design_generation is not None
                 else None
             ),
             "delivery": (
@@ -3245,24 +3339,80 @@ class CompanionChooserState:
             choices
         )
 
-    def generate_creator_voice_candidates(
+    def start_creator_voice_design_generation(
         self,
         description,
     ):
         """
-        Generate temporary DESIGNED candidates for the active Voice Setup.
+        Start an async VoiceDesign candidate generation batch.
 
-        The browser supplies only a vocal description. Companion AI owns the
-        preview text and language. Provider/model/transport/draft identity
-        remain behind the injected CreatorVoiceDesignGenerator.
+        All validation happens synchronously so the POST response carries
+        the same error semantics as the previous synchronous contract
+        (409/503/400). The generation itself runs on a daemon worker;
+        progress surfaces process-locally through voice_setup.generation
+        and the browser polls, mirroring the GPU swap precedent.
+        """
 
-        Generation is legal only while the Design subflow is active and Voice
-        Setup remains unresolved. It does not resolve Voice Setup, accept a
-        candidate as canon, or persist runtime delivery configuration.
+        variant_total = getattr(
+            self._creator_voice_design_generator,
+            "variants_per_generation",
+            1,
+        )
 
-        Before returning success, generated candidate identities must be
-        visible through the configured candidate source. This keeps generation
-        and later listing/audition on one authoritative temporary inventory.
+        # Validate synchronously (raises like the sync path did) and
+        # mark generation in flight before returning so the triggering
+        # response already carries the generating state and the browser
+        # polls from the first render.
+        request = (
+            self._validate_creator_voice_design_request(
+                description
+            )
+        )
+
+        snapshot = (
+            self._creator_state
+            .begin_voice_design_generation(
+                variant_total
+            )
+        )
+
+        def run():
+            try:
+                self._run_creator_voice_design_generation(
+                    request
+                )
+            except CreatorVoiceDesignUnavailable as exc:
+                self._creator_state.end_voice_design_generation(
+                    failed=True,
+                    error=exc,
+                )
+            except Exception as exc:
+                self._creator_state.end_voice_design_generation(
+                    failed=True,
+                    error=exc,
+                )
+
+        worker = Thread(
+            target=run,
+            name="creator-voice-design-generation",
+            daemon=True,
+        )
+
+        worker.start()
+
+        return snapshot
+
+    def _validate_creator_voice_design_request(
+        self,
+        description,
+    ):
+        """
+        Run every synchronous precondition of candidate generation.
+
+        Mirrors generate_creator_voice_candidates' validation block so a
+        bad request fails the POST, not the background worker. Returns
+        the constructed request (construction enforces the description
+        length limit as a synchronous 400).
         """
 
         session = (
@@ -3310,17 +3460,24 @@ class CompanionChooserState:
                 "resolved"
             )
 
-        generator = (
+        if (
             self._creator_voice_design_generator
-        )
-
-        if generator is None:
+            is None
+        ):
             raise CreatorVoiceDesignUnavailable(
                 "Creator Voice Design is "
                 "not configured"
             )
 
-        request = CreatorVoiceDesignRequest(
+        if (
+            not isinstance(description, str)
+            or not description.strip()
+        ):
+            raise ValueError(
+                "description is required"
+            )
+
+        return CreatorVoiceDesignRequest(
             description=description,
             preview_text=(
                 DEFAULT_CREATOR_VOICE_DESIGN_TEXT
@@ -3328,12 +3485,34 @@ class CompanionChooserState:
             language="English",
         )
 
+    def _run_creator_voice_design_generation(
+        self,
+        request,
+    ):
+        """Run the generation batch on the worker and settle its state."""
+
+        generator = (
+            self._creator_voice_design_generator
+        )
+
+        def on_variant(index, total):
+            self._creator_state.record_voice_design_variant(
+                index,
+                total,
+            )
+
         try:
-            result = (
-                generator.generate_candidates(
+            if self._generator_supports_progress(
+                generator
+            ):
+                result = generator.generate_candidates(
+                    request,
+                    progress_callback=on_variant,
+                )
+            else:
+                result = generator.generate_candidates(
                     request
                 )
-            )
         except CreatorVoiceDesignUnavailable:
             raise
         except Exception as exc:
@@ -3350,21 +3529,19 @@ class CompanionChooserState:
                 "returned an invalid result"
             )
 
-        serialized = (
-            self
-            .serialized_creator_voice_candidates()
-        )
-
+        # Keep generation and later listing/audition on one
+        # authoritative temporary inventory, like the sync path did.
         published_ids = {
-            candidate[
-                "id"
-            ]
-            for candidate in serialized
+            candidate["id"]
+            for candidate
+            in (
+                self
+                .serialized_creator_voice_candidates()
+            )
         }
 
         generated_ids = {
-            self
-            ._creator_voice_candidate_choice_id(
+            self._creator_voice_candidate_choice_id(
                 listing
             )
             for listing
@@ -3372,15 +3549,95 @@ class CompanionChooserState:
         }
 
         if not (
-            generated_ids
-            <= published_ids
+            generated_ids <= published_ids
         ):
             raise CreatorVoiceDesignUnavailable(
                 "Generated voice candidates are "
                 "not available for audition"
             )
 
-        return serialized
+        self._creator_state.end_voice_design_generation(
+            failed_variants=getattr(
+                result,
+                "failed_variants",
+                0,
+            ),
+        )
+
+    @staticmethod
+    def _generator_supports_progress(
+        generator,
+    ):
+        """Detect the optional progress_callback capability."""
+
+        try:
+            signature = inspect.signature(
+                generator.generate_candidates
+            )
+        except (TypeError, ValueError):
+            return False
+
+        return (
+            "progress_callback"
+            in signature.parameters
+        )
+
+    def set_creator_voice_candidate_keep(
+        self,
+        choice_id,
+        keep,
+    ):
+        """
+        Pin or unpin one temporary candidate from automatic culling.
+
+        Browser-facing choice ids stay opaque; the store call uses the
+        provider candidate identity behind the choice.
+        """
+
+        if (
+            not isinstance(choice_id, str)
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "candidate_id is required"
+            )
+
+        choice_id = choice_id.strip()
+
+        matches = [
+            listing.candidate
+            for (
+                candidate_id,
+                listing,
+            )
+            in (
+                self
+                ._creator_voice_candidate_choices()
+            )
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(choice_id)
+
+        source = (
+            self._creator_voice_candidate_source
+        )
+
+        set_keep = getattr(source, "set_keep", None)
+
+        if set_keep is None:
+            raise RuntimeError(
+                "Creator voice candidate keep is "
+                "not available"
+            )
+
+        set_keep(
+            matches[0].candidate_id,
+            bool(keep),
+        )
+
+        return self.serialized_creator_voice_candidates()
 
     def available_creator_voice_candidates(
         self,
@@ -3462,15 +3719,10 @@ class CompanionChooserState:
                 key
             )
 
-        return tuple(
-            sorted(
-                candidates,
-                key=lambda listing: (
-                    listing.label.casefold(),
-                    listing.candidate.candidate_id,
-                ),
-            )
-        )
+        # Preserve the source's ordering (newest-first from the
+        # candidate store). An alphabetical re-sort here would undo the
+        # chronology and mis-order numbered variant labels.
+        return candidates
 
     @staticmethod
     def _creator_voice_candidate_choice_id(
@@ -3562,6 +3814,12 @@ class CompanionChooserState:
                     .candidate
                     .kind
                     .value
+                ),
+                "keep": bool(
+                    getattr(listing, "keep", False)
+                ),
+                "saved_at": float(
+                    getattr(listing, "saved_at", 0.0)
                 ),
             }
             for (
@@ -6130,9 +6388,9 @@ class CompanionChooserRequestHandler(
             return
 
         try:
-            candidates = (
+            generation = (
                 self.chooser_state
-                .generate_creator_voice_candidates(
+                .start_creator_voice_design_generation(
                     description
                 )
             )
@@ -6145,6 +6403,105 @@ class CompanionChooserRequestHandler(
         except (
             CreatorVoiceCandidateSourceUnavailable
         ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=503,
+            )
+            return
+        except RuntimeError as exc:
+            self._send_json_error(
+                str(exc),
+                status=409,
+            )
+            return
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        self._send_json(
+            {
+                "generation": generation,
+            }
+        )
+
+
+    def _handle_creator_voice_candidate_keep(
+        self,
+    ):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(
+                str(exc),
+                status=400,
+            )
+            return
+
+        unknown = (
+            set(payload)
+            - {
+                "candidate_id",
+                "keep",
+            }
+        )
+
+        if unknown:
+            self._send_json_error(
+                "Unknown Creator Voice Candidate field: "
+                + sorted(
+                    unknown
+                )[0],
+                status=400,
+            )
+            return
+
+        candidate_id = payload.get(
+            "candidate_id"
+        )
+
+        keep = payload.get("keep")
+
+        if (
+            not isinstance(
+                candidate_id,
+                str,
+            )
+            or not candidate_id.strip()
+        ):
+            self._send_json_error(
+                "candidate_id is required",
+                status=400,
+            )
+            return
+
+        if not isinstance(keep, bool):
+            self._send_json_error(
+                "keep must be a boolean",
+                status=400,
+            )
+            return
+
+        try:
+            candidates = (
+                self.chooser_state
+                .set_creator_voice_candidate_keep(
+                    candidate_id,
+                    keep,
+                )
+            )
+        except KeyError:
+            self._send_json_error(
+                "Unknown voice candidate.",
+                status=404,
+            )
+            return
+        except CreatorVoiceCandidateSourceUnavailable as exc:
             self._send_json_error(
                 str(exc),
                 status=503,
@@ -8368,6 +8725,16 @@ class CompanionChooserRequestHandler(
             == "/api/creator/voice-design"
         ):
             self._handle_creator_voice_design()
+            return
+
+        if (
+            parsed.path
+            == "/api/creator/voice-candidates/keep"
+        ):
+            (
+                self
+                ._handle_creator_voice_candidate_keep()
+            )
             return
 
         if (

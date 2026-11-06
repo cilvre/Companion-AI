@@ -1,6 +1,8 @@
 import ast
 from io import BytesIO
+import dataclasses
 import json
+import time
 from pathlib import Path
 from threading import Event, Thread
 import wave
@@ -319,6 +321,46 @@ def read_json(
         return json.loads(
             response.read()
         )
+
+
+def wait_for_voice_design_generation(
+    server,
+    timeout=10.0,
+):
+    """
+    Poll creator state until the VoiceDesign generation batch settles.
+
+    Returns the terminal generation mapping (status 'failed') or None
+    when the batch completed successfully (state cleared).
+    """
+
+    deadline = time.monotonic() + timeout
+
+    while True:
+        payload = read_json(
+            server,
+            "/api/creator/state",
+        )
+
+        generation = (
+            payload["creator"]
+            .get("voice_setup", {})
+            .get("generation")
+        )
+
+        if generation is None:
+            return None
+
+        if generation.get("status") == "failed":
+            return generation
+
+        if time.monotonic() > deadline:
+            raise AssertionError(
+                "VoiceDesign generation did not settle: "
+                f"{generation}"
+            )
+
+        time.sleep(0.05)
 
 
 def post_json(
@@ -7058,13 +7100,15 @@ def test_browser_creator_generated_voice_candidates_are_read_only_and_opaque(
 
         assert source.calls == 1
 
+        # The chooser preserves the source's ordering; it no longer
+        # re-sorts alphabetically (newest-first comes from the store).
         assert [
             candidate["label"]
             for candidate
             in payload["candidates"]
         ] == [
-            "Bright clone",
             "Warm designed voice",
+            "Bright clone",
         ]
 
         assert [
@@ -7072,8 +7116,8 @@ def test_browser_creator_generated_voice_candidates_are_read_only_and_opaque(
             for candidate
             in payload["candidates"]
         ] == [
-            "cloned",
             "designed",
+            "cloned",
         ]
 
         for candidate in (
@@ -7782,6 +7826,8 @@ def test_creator_javascript_wires_real_voice_design_candidate_flow(
         "/api/creator/voice-candidates",
         "/api/creator/voice-candidates/audition",
         "/api/creator/voice-candidates/accept",
+        "/api/creator/voice-candidates/keep",
+        "Shaping their voice",
         "response.blob()",
         "new Audio(",
     ):
@@ -12252,6 +12298,8 @@ def test_model_recommendation_dependency_failure_degrades_to_profile_unavailable
 
 
 class FakeBrowserVoiceDesignCapability:
+    variants_per_generation = 1
+
     def __init__(
         self,
         *,
@@ -12262,6 +12310,7 @@ class FakeBrowserVoiceDesignCapability:
         self.publish = publish
         self.calls = []
         self.candidates = ()
+        self.keep_calls = []
 
     def generate_candidates(
         self,
@@ -12304,6 +12353,26 @@ class FakeBrowserVoiceDesignCapability:
         self,
     ):
         return self.candidates
+
+    def set_keep(
+        self,
+        candidate_id,
+        keep,
+    ):
+        self.keep_calls.append(
+            (candidate_id, keep)
+        )
+        self.candidates = tuple(
+            dataclasses.replace(
+                listing,
+                keep=keep,
+            )
+            if listing.candidate.candidate_id
+            == candidate_id
+            else listing
+            for listing
+            in self.candidates
+        )
 
 
 def create_voice_design_route_server(
@@ -12420,6 +12489,16 @@ def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
             },
         )
 
+        # The POST starts an async batch and returns its initial state.
+        assert response["generation"]["status"] == "generating"
+
+        assert (
+            wait_for_voice_design_generation(
+                server
+            )
+            is None
+        )
+
         assert len(
             capability.calls
         ) == 1
@@ -12443,36 +12522,32 @@ def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
 
         assert request.language == "English"
 
-        assert response == {
-            "candidates": [
-                {
-                    "id": response[
-                        "candidates"
-                    ][0][
-                        "id"
-                    ],
-                    "label": (
-                        "Designed voice preview"
-                    ),
-                    "kind": "designed",
-                },
-            ],
-        }
-
-        browser_id = (
-            response[
-                "candidates"
-            ][0][
-                "id"
-            ]
+        listing_payload = read_json(
+            server,
+            "/api/creator/voice-candidates",
         )
+
+        assert len(
+            listing_payload["candidates"]
+        ) == 1
+
+        candidate = (
+            listing_payload["candidates"][0]
+        )
+
+        assert candidate["label"] == (
+            "Designed voice preview"
+        )
+        assert candidate["kind"] == "designed"
+
+        browser_id = candidate["id"]
 
         assert browser_id.startswith(
             "candidate-"
         )
 
         encoded = json.dumps(
-            response
+            listing_payload
         )
 
         assert "qwen" not in encoded
@@ -14448,37 +14523,27 @@ def test_browser_creator_voice_design_maps_generator_unavailable_to_503(
             },
         )
 
-        with pytest.raises(
-            HTTPError,
-        ) as exc_info:
-            post_json(
-                server,
-                "/api/creator/voice-design",
-                {
-                    "description": (
-                        "Warm conversational voice."
-                    ),
-                },
+        started = post_json(
+            server,
+            "/api/creator/voice-design",
+            {
+                "description": (
+                    "Warm conversational voice."
+                ),
+            },
+        )
+
+        assert started["generation"]["status"] == "generating"
+
+        generation = (
+            wait_for_voice_design_generation(
+                server
             )
+        )
 
-        error = exc_info.value
-
-        try:
-            assert error.code == 503
-
-            payload = json.loads(
-                error.read()
-            )
-
-            assert (
-                "offline"
-                in payload[
-                    "error"
-                ]
-            )
-
-        finally:
-            error.close()
+        assert generation is not None
+        assert generation["status"] == "failed"
+        assert "offline" in (generation["error"] or "")
 
     finally:
         server.shutdown()
@@ -14522,41 +14587,297 @@ def test_browser_creator_voice_design_requires_published_candidate_inventory(
             },
         )
 
+        started = post_json(
+            server,
+            "/api/creator/voice-design",
+            {
+                "description": (
+                    "Warm conversational voice."
+                ),
+            },
+        )
+
+        assert started["generation"]["status"] == "generating"
+
+        generation = (
+            wait_for_voice_design_generation(
+                server
+            )
+        )
+
+        assert generation is not None
+        assert generation["status"] == "failed"
+        assert (
+            "not available for audition"
+            in (generation["error"] or "")
+        )
+
+        assert len(
+            capability.calls
+        ) == 1
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_leaving_design_subflow_clears_generation_state(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        creator_state = (
+            server
+            .chooser_state
+            .creator_state()
+        )
+
+        # Simulate an in-flight batch, then leave the subflow.
+        creator_state.begin_voice_design_generation(4)
+
+        payload = read_json(
+            server,
+            "/api/creator/state",
+        )
+
+        assert (
+            payload["creator"]["voice_setup"]["generation"]
+            ["status"]
+            == "generating"
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": None,
+            },
+        )
+
+        payload = read_json(
+            server,
+            "/api/creator/state",
+        )
+
+        assert (
+            payload["creator"]["voice_setup"]["generation"]
+            is None
+        )
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_candidate_keep_route(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-design",
+            {
+                "description": (
+                    "Warm conversational voice."
+                ),
+            },
+        )
+
+        assert (
+            wait_for_voice_design_generation(
+                server
+            )
+            is None
+        )
+
+        listing = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        browser_id = (
+            listing["candidates"][0]["id"]
+        )
+
+        response = post_json(
+            server,
+            "/api/creator/voice-candidates/keep",
+            {
+                "candidate_id": browser_id,
+                "keep": True,
+            },
+        )
+
+        assert len(capability.keep_calls) == 1
+        assert capability.keep_calls[0][1] is True
+
+        kept = {
+            candidate["id"]: candidate["keep"]
+            for candidate
+            in response["candidates"]
+        }
+
+        assert kept[browser_id] is True
+
+        unkept = post_json(
+            server,
+            "/api/creator/voice-candidates/keep",
+            {
+                "candidate_id": browser_id,
+                "keep": False,
+            },
+        )
+
+        unkept_map = {
+            candidate["id"]: candidate["keep"]
+            for candidate
+            in unkept["candidates"]
+        }
+
+        assert unkept_map[browser_id] is False
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_creator_voice_candidate_keep_rejects_bad_payloads(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        for payload in (
+            {},
+            {"candidate_id": "candidate-x"},
+            {"candidate_id": "", "keep": True},
+            {"candidate_id": "candidate-x", "keep": "yes"},
+            {"candidate_id": "candidate-x", "keep": True, "extra": 1},
+        ):
+            with pytest.raises(
+                HTTPError,
+            ) as exc_info:
+                post_json(
+                    server,
+                    "/api/creator/voice-candidates/keep",
+                    payload,
+                )
+
+            error = exc_info.value
+
+            try:
+                assert error.code == 400
+            finally:
+                error.close()
+
         with pytest.raises(
             HTTPError,
         ) as exc_info:
             post_json(
                 server,
-                "/api/creator/voice-design",
+                "/api/creator/voice-candidates/keep",
                 {
-                    "description": (
-                        "Warm conversational voice."
-                    ),
+                    "candidate_id": "candidate-missing",
+                    "keep": True,
                 },
             )
 
         error = exc_info.value
 
         try:
-            assert error.code == 503
-
-            payload = json.loads(
-                error.read()
-            )
-
-            assert (
-                "not available for audition"
-                in payload[
-                    "error"
-                ]
-            )
-
+            assert error.code == 404
         finally:
             error.close()
-
-        assert len(
-            capability.calls
-        ) == 1
 
     finally:
         server.shutdown()

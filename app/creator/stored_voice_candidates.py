@@ -145,6 +145,45 @@ class StoredCreatorVoiceCandidateAccess:
             for item in stored
         )
 
+    def set_keep(
+        self,
+        candidate_id,
+        keep,
+    ):
+        """
+        Pin or unpin one temporary candidate from automatic culling.
+
+        Delegates to the draft-backed candidate store for whichever
+        Creator draft is currently active.
+        """
+
+        draft_id = (
+            self._active_draft_id(
+                unavailable_type=(
+                    CreatorVoiceCandidateSourceUnavailable
+                ),
+                operation="keep update",
+            )
+        )
+
+        try:
+            self._candidate_store.set_keep(
+                draft_id,
+                candidate_id,
+                bool(keep),
+            )
+
+        except (
+            FileNotFoundError,
+            OSError,
+            ValueError,
+            CreatorVoiceCandidateStorageError,
+        ) as exc:
+            raise CreatorVoiceCandidateSourceUnavailable(
+                "Stored creator voice candidate "
+                "keep state could not be updated"
+            ) from exc
+
     def audition(
         self,
         request,
