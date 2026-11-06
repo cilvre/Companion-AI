@@ -9,8 +9,9 @@ const VOICE_PREPARATION_EXPECTED_NOTE = "a minute.";
 // longer cold, so the same rounded-up note as voice preparation.
 const VOICE_SWAP_EXPECTED_NOTE = "a minute.";
 
-// Measured on the Dell: ~3.3s per variant x 4 variants = ~13s warm.
-// The note rounds up generously for cold starts and slower hardware.
+// Measured on the Dell (live VoiceDesign service): 1.9-2.7s per variant,
+// ~9s for a 4-variant batch. The note rounds up generously for cold
+// starts and slower hardware.
 const VOICE_GENERATION_EXPECTED_NOTE = "under a minute.";
 
 // Preserved across the 700ms re-renders while a generation batch runs,
