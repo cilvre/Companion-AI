@@ -1,0 +1,141 @@
+# Companion AI - New User Onboarding
+
+Target machine: an exact copy of the development laptop - Ubuntu 24.04,
+NVIDIA RTX 2000 Ada (8 GB VRAM), 32 GB RAM.
+Status: DRAFT for review, 2026-11-05. Steps marked **GAP** are currently
+manual or undocumented; they are the punch list for making this flow
+self-serve.
+
+## 1. What you are building
+
+Three moving parts:
+
+1. **Chat model** - served by LM Studio as a local OpenAI-compatible
+   server (port 1234).
+2. **Speech runtime** - a standalone Qwen-TTS service (port 9000) that
+   produces voice replies, including the emotion channel (per-turn
+   instruct delivery).
+3. **Companion AI web app** - this repo: companion profiles, memory,
+   the Creator flow, and the chat UI (`run_web.py`).
+
+## 2. Validated hardware tiers (measured on this laptop)
+
+| Tier | Chat model | Config | VRAM w/ voice | System RAM |
+|---|---|---|---|---|
+| High | qwen3.6-35b-a3b Q4_K_M | offload 6, vision OFF | 7698/8188 MiB | 32 GB (MoE experts in RAM) |
+| Low | qwen3.5-4b Q4_K_M | full offload, vision OFF | 7384/8188 MiB | modest (dense) |
+
+The voice runtime is Qwen3-TTS 1.7B-CustomVoice (~4206 MiB) in both
+tiers; 8 GB VRAM is the floor for the full experience (voice + emotion
+channel). The low row trades some expressiveness (occasional meta-hedging
+on emotional turns) for lower RAM and ~1.0 s latency.
+
+## 3. Prerequisites
+
+- Ubuntu 24.04 with an NVIDIA driver that LM Studio can use
+- python3-venv, git
+- LM Studio installed
+- **FIXED:** `scripts/bootstrap.sh` now creates both venvs and fetches
+  the speech weights; steps 4-5 collapse to that one command
+
+## 4. Install the app
+
+```bash
+git clone <repo-url> && cd companion-ai
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+CPU-only torch wheels are deliberate: app-side speech recognition
+(Whisper) and VAD run on CPU by design.
+
+## 5. Speech sidecar workspace
+
+**FIXED:** `scripts/bootstrap.sh` (or `scripts/setup-qwen-tts-models.sh`
+for weights only) creates the workspace at
+`~/companion-workspace/qwen-tts/` with its own CUDA venv
+(`services/requirements-qwen-tts.txt`) and downloads the model weights:
+
+- `Qwen3-TTS-12Hz-1.7B-CustomVoice` - runtime voice (required)
+- `Qwen3-TTS-12Hz-1.7B-Base` - Creator x-vector extraction (required)
+- `Qwen3-TTS-12Hz-1.7B-VoiceDesign` - Creator voice design (use
+  `--runtime-only` to skip)
+
+The launcher scripts `run-tts.sh`, `run-xvec-extract.sh`, and
+`run-voice-design.sh` are git-tracked in `scripts/` and resolve the
+workspace via `$QWEN_TTS_DIR` (default above).
+
+## 6. Chat model in LM Studio
+
+1. Install the tier GGUF.
+2. **Critical:** disable the vision/mmproj adapter for Qwen3.5/3.6
+   GGUFs. Left enabled, the projector's ~861 MiB GPU allocation crashes
+   the load on 8 GB cards (clip_model_loader abort).
+3. Offload per tier (high: 6; low: full). 8k context is sufficient.
+4. Start the local server (port 1234).
+
+## 7. Speech service
+
+```bash
+PYTHONPATH=$HOME/companion-workspace/companion-ai \
+  ~/companion-workspace/qwen-tts/run-tts.sh
+curl -s http://127.0.0.1:9000/health
+# expect: ready:true ... custom_voice_runtime:true
+```
+
+## 8. App configuration
+
+Settings live in the app settings JSON (not environment variables):
+chat model, speech provider (default http://127.0.0.1:9000), microphone
+mode, startup companion. First run:
+
+```bash
+.venv/bin/python run_web.py
+```
+
+The web UI binds http://127.0.0.1:8765 by default (printed at startup).
+Open the web UI and select the LM Studio chat model and the qwen speech
+provider.
+
+A companion profile is `companions/<id>/` containing `companion.toml`
+(id, prompt file, voice provider + voice id, avatar) and `prompt.md`.
+
+## 9. Create your first companion (Creator flow)
+
+The web app Creator flow walks: persona questions, prompt sections,
+then voice. For voice: record or upload a **6-12 s expressive clip**
+(this window is what gives the emotion instruct headroom), audition,
+canonicalize, provision.
+
+**GAP - x-vector extraction is manual today.** A freshly provisioned
+voice has no `xvec.npy`, and the CustomVoice runtime will reject it.
+The Creator flow itself has no x-vector awareness at all (zero `xvec`
+references in `app/`): provisioning silently succeeds, and the failure
+surfaces later at synthesis time. Current sequence:
+
+```bash
+# stop the speech service (Base + CustomVoice cannot co-reside on 8 GB)
+pkill -f qwen_tts_service
+~/companion-workspace/qwen-tts/run-xvec-extract.sh --voice-id <id>
+# restart the speech service
+```
+
+**GAP:** no first-run wizard links provisioning to extraction to
+restart.
+
+## 10. First conversation
+
+Select the companion in the web UI. Text chat works immediately. Voice
+replies require the provisioned voice with its x-vector (step 9). The
+emotion tag on each chat turn automatically drives voice delivery.
+
+## GAP summary
+
+| # | Gap | Status |
+|---|---|---|
+| 1 | No installer/bootstrap | **FIXED** - `scripts/bootstrap.sh` (app venv + sidecar venv + weights; LM Studio stays manual by design) |
+| 2 | qwen-tts workspace + launchers not git-tracked | **FIXED** - launchers + `services/requirements-qwen-tts.txt` in repo; `scripts/setup-qwen-tts-models.sh` fetches weights |
+| 3 | xvec extraction is a manual CLI | **FIXED** - Creator flow provisioner runs `scripts/run-xvec-extract-flow.sh` automatically with stage progress |
+| 4 | mmproj-disable gotcha is folklore | **FIXED** - System Setup now flags an active vision projector on the selected model (GAP 4 note); llama.cpp tier profiles launch with `--no-mmproj-auto` |
+| 5 | (not a gap) Creator flow generates the prompt from guided questions and shows an editable preview before voice selection | none - by design |
+
