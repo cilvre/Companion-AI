@@ -9,6 +9,14 @@ const VOICE_PREPARATION_EXPECTED_NOTE = "a minute.";
 // longer cold, so the same rounded-up note as voice preparation.
 const VOICE_SWAP_EXPECTED_NOTE = "a minute.";
 
+// Measured on the Dell: ~3.3s per variant x 4 variants = ~13s warm.
+// The note rounds up generously for cold starts and slower hardware.
+const VOICE_GENERATION_EXPECTED_NOTE = "under a minute.";
+
+// Preserved across the 700ms re-renders while a generation batch runs,
+// so polling never wipes what the creator typed.
+let voiceDesignDraftText = "";
+
 const stageTitle = document.querySelector(
   "#creator-stage-title"
 );
@@ -1678,6 +1686,12 @@ function scheduleSynthesisPoll(
     && !creator.voice_setup.gpu_swap.failed
   );
 
+  const generationActive = Boolean(
+    creator.voice_setup
+    && creator.voice_setup.generation
+    && creator.voice_setup.generation.status === "generating"
+  );
+
   const readyGreeting = (
     creator.ready_greeting_generation
     || {
@@ -1697,6 +1711,7 @@ function scheduleSynthesisPoll(
     && !deliveryProvisioning
     && !greetingGenerating
     && !gpuSwapActive
+    && !generationActive
   ) {
     return;
   }
@@ -2624,7 +2639,7 @@ async function loadCreatorVoiceCandidates() {
 }
 
 
-async function generateCreatorVoiceCandidates(
+async function startCreatorVoiceDesignGeneration(
   description
 ) {
   const payload = await creatorVoiceJson(
@@ -2638,9 +2653,9 @@ async function generateCreatorVoiceCandidates(
   );
 
   if (
-    !Array.isArray(
-      payload.candidates
-    )
+    !payload.generation
+    || typeof payload.generation.status
+      !== "string"
   ) {
     throw new Error(
       "The creator server returned an invalid "
@@ -2648,7 +2663,24 @@ async function generateCreatorVoiceCandidates(
     );
   }
 
-  return payload.candidates;
+  return payload.generation;
+}
+
+
+async function setCreatorVoiceCandidateKeep(
+  candidateId,
+  keep
+) {
+  return creatorVoiceJson(
+    "/api/creator/voice-candidates/keep",
+    {
+      method: "POST",
+      payload: {
+        candidate_id: candidateId,
+        keep,
+      },
+    }
+  );
 }
 
 
@@ -2883,12 +2915,64 @@ function renderCreatorVoiceDesignCandidates(
       || "Designed voice"
     );
 
+    if (candidate.keep) {
+      const badge = document.createElement("span");
+
+      badge.textContent = " \u2605 kept";
+
+      name.appendChild(badge);
+    }
+
     const actions = document.createElement(
       "div"
     );
 
     actions.className = (
       "creator-review-actions"
+    );
+
+    const keepButton = document.createElement(
+      "button"
+    );
+
+    keepButton.type = "button";
+    keepButton.textContent = (
+      candidate.keep
+        ? "Unkeep"
+        : "Keep"
+    );
+
+    keepButton.title = (
+      "Kept previews are never removed automatically when "
+      + "the list fills up."
+    );
+
+    keepButton.addEventListener(
+      "click",
+      async () => {
+        clearCreatorError();
+
+        keepButton.disabled = true;
+
+        try {
+          await setCreatorVoiceCandidateKeep(
+            candidate.id,
+            !candidate.keep
+          );
+
+          await refreshCreatorVoiceDesignCandidates(
+            root,
+            status
+          );
+        } catch (error) {
+          status.textContent = (
+            error.message
+            || "Could not update this preview."
+          );
+
+          keepButton.disabled = false;
+        }
+      }
     );
 
     const auditionButton = (
@@ -2965,6 +3049,7 @@ function renderCreatorVoiceDesignCandidates(
 
     actions.append(
       auditionButton,
+      keepButton,
       acceptButton
     );
 
@@ -3010,7 +3095,9 @@ async function refreshCreatorVoiceDesignCandidates(
 }
 
 
-function buildVoiceDesignSubflow() {
+function buildVoiceDesignSubflow(
+  generation
+) {
   const section = document.createElement(
     "section"
   );
@@ -3052,6 +3139,17 @@ function buildVoiceDesignSubflow() {
   description.rows = 5;
   description.maxLength = 500;
 
+  // The 700ms poll re-renders this subflow while a batch runs;
+  // restore the draft so polling never wipes what was typed.
+  description.value = voiceDesignDraftText;
+
+  description.addEventListener(
+    "input",
+    () => {
+      voiceDesignDraftText = description.value;
+    }
+  );
+
   description.placeholder = (
     "For example: warm, natural adult voice "
     + "with calm conversational delivery."
@@ -3086,6 +3184,43 @@ function buildVoiceDesignSubflow() {
     "creator-review-saved"
   );
 
+  const generating = Boolean(
+    generation
+    && generation.status === "generating"
+  );
+
+  if (generating) {
+    const index = Number(
+      generation.variant_index || 0
+    );
+    const total = Number(
+      generation.variant_total || 0
+    );
+
+    generateButton.disabled = true;
+
+    status.textContent = (
+      total > 1
+        ? `Shaping their voice… (${index || 1} of ${total}) `
+        : "Shaping their voice… "
+    )
+      + "This usually takes "
+      + VOICE_GENERATION_EXPECTED_NOTE;
+  } else if (
+    generation
+    && generation.status === "failed"
+  ) {
+    status.textContent = (
+      generation.error
+      || "Their voice could not be shaped right now."
+    );
+
+    showCreatorError(
+      generation.error
+      || "Could not create a voice preview."
+    );
+  }
+
   generateButton.addEventListener(
     "click",
     async () => {
@@ -3110,28 +3245,19 @@ function buildVoiceDesignSubflow() {
       generateButton.disabled = true;
 
       status.textContent = (
-        "Creating voice preview…"
+        "Starting voice generation…"
       );
 
       try {
-        await generateCreatorVoiceCandidates(
+        await startCreatorVoiceDesignGeneration(
           value
         );
 
-        const candidates = (
-          await loadCreatorVoiceCandidates()
-        );
-
-        renderCreatorVoiceDesignCandidates(
-          candidatesRoot,
-          candidates,
-          status
-        );
-
-        status.textContent = (
-          "Voice preview ready. Audition it before "
-          + "deciding whether to use it."
-        );
+        // The poll takes over: state carries the generating status,
+        // and the final re-render refreshes the candidate list.
+        loadCreatorState({
+          preserveError: true,
+        });
       } catch (error) {
         status.textContent = (
           error.message
@@ -3142,7 +3268,7 @@ function buildVoiceDesignSubflow() {
           error.message
           || "Could not create a voice preview."
         );
-      } finally {
+
         generateButton.disabled = false;
       }
     }
@@ -3237,10 +3363,13 @@ function buildVoiceGpuSwapBanner(gpuSwap) {
 
 function buildVoiceSetupSubflow(
   flow,
-  gpuSwap
+  gpuSwap,
+  generation
 ) {
   if (flow === "design") {
-    const designSection = buildVoiceDesignSubflow();
+    const designSection = buildVoiceDesignSubflow(
+      generation
+    );
 
     const banner = buildVoiceGpuSwapBanner(gpuSwap);
 
@@ -4049,7 +4178,8 @@ function renderVoiceSetup(
       questionsRoot.appendChild(
         buildVoiceSetupSubflow(
           activeFlow,
-          voiceSetup.gpu_swap
+          voiceSetup.gpu_swap,
+          voiceSetup.generation
         )
       );
     } else {
