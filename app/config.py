@@ -25,6 +25,18 @@ LM_MODEL = os.environ.get(
     "hermes-3-llama-3.1-8b",
 )
 
+# Which chat provider the URL/model above belong to: "lmstudio"
+# (default) or "llamacpp". Selects the loaded-model guard catalog and the
+# provider-specific way to disable reasoning/thinking on a chat turn.
+CHAT_PROVIDER_ID = (
+    os.environ.get(
+        "COMPANION_CHAT_PROVIDER",
+        "lmstudio",
+    )
+    .strip()
+    .lower()
+)
+
 
 # ============================================================
 # AllTalk TTS

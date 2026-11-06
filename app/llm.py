@@ -3,10 +3,14 @@ import requests
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
 )
+from app.llamacpp_model_catalog import (
+    LlamaCppModelCatalog,
+)
 from app.model_catalog import (
     ModelCatalogUnavailable,
 )
 from app.config import (
+    CHAT_PROVIDER_ID,
     LM_MODEL,
     LM_STUDIO_URL,
     LLM_MAX_RESPONSE_TOKENS,
@@ -57,6 +61,50 @@ def _log_generation_result(
         )
 
 
+def _chat_provider_id():
+    if CHAT_PROVIDER_ID not in ("lmstudio", "llamacpp"):
+        raise RuntimeError(
+            "Unsupported COMPANION_CHAT_PROVIDER: "
+            f"{CHAT_PROVIDER_ID!r} "
+            "(expected 'lmstudio' or 'llamacpp')."
+        )
+
+    return CHAT_PROVIDER_ID
+
+
+def _chat_catalog_factory(
+    provider_id,
+):
+    if provider_id == "llamacpp":
+        return LlamaCppModelCatalog
+
+    return LMStudioModelCatalog
+
+
+def _thinking_disable_payload_fields(
+    provider_id,
+):
+    """
+    Provider-specific fields that force a non-reasoning chat turn.
+
+    LM Studio honors chat_template_kwargs.enable_thinking=false. llama.cpp
+    does not read that key: Qwen3.5/3.6 GGUFs default to thinking mode and
+    return empty content with reasoning_content populated unless
+    reasoning_effort='none' is sent (verified live on b12110).
+    """
+
+    if provider_id == "llamacpp":
+        return {
+            "reasoning_effort": "none",
+        }
+
+    return {
+        "chat_template_kwargs": {
+            "enable_thinking": False
+        },
+    }
+
+
 def _require_loaded_chat_model(
     *,
     catalog_factory=None,
@@ -69,9 +117,13 @@ def _require_loaded_chat_model(
     LM Studio's implicit get-or-load behavior.
     """
 
+    provider_id = _chat_provider_id()
+
     if catalog_factory is None:
         catalog_factory = (
-            LMStudioModelCatalog
+            _chat_catalog_factory(
+                provider_id
+            )
         )
 
     try:
@@ -94,7 +146,7 @@ def _require_loaded_chat_model(
         for model in models
         if (
             model.provider_id
-            == "lmstudio"
+            == provider_id
             and model.model_key
             == LM_MODEL
         )
@@ -164,10 +216,12 @@ def generate_response(messages):
             LLM_MAX_RESPONSE_TOKENS
         ),
         "stream": False,
-        "chat_template_kwargs": {
-            "enable_thinking": False
-        },
     }
+    request_payload.update(
+        _thinking_disable_payload_fields(
+            _chat_provider_id()
+        )
+    )
     request_payload.update(_sampling_payload())
 
     response = requests.post(

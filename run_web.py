@@ -38,8 +38,14 @@ from app.lmstudio_context import (
 from app.lmstudio_model_catalog import (
     LMStudioModelCatalog,
 )
+from app.llamacpp_model_catalog import (
+    LlamaCppModelCatalog,
+)
 from app.lmstudio_model_workload_estimator import (
     LMStudioModelWorkloadEstimator,
+)
+from app.llamacpp_model_workload_estimator import (
+    LlamaCppModelWorkloadEstimator,
 )
 from app.model_catalog import (
     ModelCatalogUnavailable,
@@ -601,9 +607,9 @@ def _create_runtime_model_catalog():
         )
 
     else:
-        if (
-            selection.provider_id
-            != "lmstudio"
+        if selection.provider_id not in (
+            "lmstudio",
+            "llamacpp",
         ):
             raise ValueError(
                 "Unsupported Model Provider: "
@@ -622,6 +628,11 @@ def _create_runtime_model_catalog():
         endpoint_url = (
             selection.endpoint_url
         )
+
+        if selection.provider_id == "llamacpp":
+            return LlamaCppModelCatalog(
+                endpoint_url
+            )
 
     return LMStudioModelCatalog(
         endpoint_url
@@ -656,6 +667,11 @@ def _resolve_model_workload_estimator(
     if provider_id == "lmstudio":
         return (
             LMStudioModelWorkloadEstimator()
+        )
+
+    if provider_id == "llamacpp":
+        return (
+            LlamaCppModelWorkloadEstimator()
         )
 
     raise ValueError(

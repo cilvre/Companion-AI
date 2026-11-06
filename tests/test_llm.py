@@ -404,3 +404,185 @@ def test_generate_response_reports_catalog_failure_without_posting(
         llm.generate_response([])
 
     assert post_calls == []
+
+
+def test_llamacpp_provider_uses_llamacpp_catalog_and_reasoning_effort(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "CHAT_PROVIDER_ID",
+        "llamacpp",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LM_STUDIO_URL",
+        "http://chat.test:9931/v1/chat/completions",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "qwen3.5-4b",
+    )
+
+    used = {}
+
+    class Catalog:
+        def __init__(self, endpoint_url):
+            used["endpoint"] = endpoint_url
+
+        def list_models(self):
+            return (
+                SimpleNamespace(
+                    provider_id="llamacpp",
+                    model_key="qwen3.5-4b",
+                    loaded=True,
+                    loaded_instance_count=1,
+                ),
+            )
+
+    monkeypatch.setattr(
+        llm,
+        "LlamaCppModelCatalog",
+        Catalog,
+    )
+
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(
+            {
+                "url": url,
+                "json": json,
+                "timeout": timeout,
+            }
+        )
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        fake_post,
+    )
+
+    answer, reasoning = (
+        llm.generate_response(
+            [
+                {
+                    "role": "user",
+                    "content": "Hi",
+                },
+            ]
+        )
+    )
+
+    assert answer == "Hello."
+    assert reasoning is None
+    assert used["endpoint"] == (
+        "http://chat.test:9931/v1/chat/completions"
+    )
+    payload = captured[0]["json"]
+    assert (
+        payload["reasoning_effort"]
+        == "none"
+    )
+    assert (
+        "chat_template_kwargs"
+        not in payload
+    )
+
+
+def test_lmstudio_provider_keeps_chat_template_kwargs(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "CHAT_PROVIDER_ID",
+        "lmstudio",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LM_STUDIO_URL",
+        "http://models.test:1234/v1/chat/completions",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(json)
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        fake_post,
+    )
+
+    llm.generate_response(
+        [
+            {
+                "role": "user",
+                "content": "Hi",
+            },
+        ]
+    )
+
+    payload = captured[0]
+    assert payload["chat_template_kwargs"] == {
+        "enable_thinking": False
+    }
+    assert (
+        "reasoning_effort"
+        not in payload
+    )
+
+
+def test_unknown_chat_provider_rejected(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "CHAT_PROVIDER_ID",
+        "misty",
+    )
+
+    import pytest
+
+    with pytest.raises(
+        RuntimeError,
+        match="COMPANION_CHAT_PROVIDER",
+    ):
+        llm.generate_response(
+            [
+                {
+                    "role": "user",
+                    "content": "Hi",
+                },
+            ]
+        )

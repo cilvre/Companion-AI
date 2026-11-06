@@ -2339,3 +2339,64 @@ def test_runtime_chat_model_environment_preserves_legacy_fallback_without_select
     assert os.environ[
         run_web.RUNTIME_CHAT_MODEL_ENV
     ] == "legacy-chat-model"
+
+
+def test_saved_llamacpp_model_provider_builds_llamacpp_catalog(
+    monkeypatch,
+):
+    import run_web
+    from app.llamacpp_model_catalog import (
+        LlamaCppModelCatalog,
+    )
+    from app.model_provider_selection import (
+        ModelProviderSelection,
+    )
+
+    selection = ModelProviderSelection(
+        provider_id="llamacpp",
+        endpoint_url=(
+            "http://chat.test:9931"
+        ),
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "APPLICATION_SETTINGS",
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                model_provider=selection,
+            ),
+        ),
+    )
+
+    catalog = (
+        run_web
+        ._create_runtime_model_catalog()
+    )
+
+    assert isinstance(
+        catalog,
+        LlamaCppModelCatalog,
+    )
+    assert catalog.endpoint_url == (
+        "http://chat.test:9931"
+    )
+
+
+def test_model_workload_estimator_resolver_accepts_llamacpp():
+    import run_web
+    from app.llamacpp_model_workload_estimator import (
+        LlamaCppModelWorkloadEstimator,
+    )
+
+    estimator = (
+        run_web
+        ._resolve_model_workload_estimator(
+            "llamacpp"
+        )
+    )
+
+    assert isinstance(
+        estimator,
+        LlamaCppModelWorkloadEstimator,
+    )
