@@ -8245,9 +8245,15 @@ class CompanionChooserRequestHandler(
             )
             return
 
-        if parsed.path == "/creator.js":
+        if parsed.path in (
+            "/creator-core.js",
+            "/creator-synthesis.js",
+            "/creator-review.js",
+            "/creator-voice.js",
+            "/creator-state.js",
+        ):
             self._send_static(
-                "creator.js"
+                parsed.path[1:]
             )
             return
 

@@ -3,6 +3,8 @@ Split from test_companion_chooser.py on 2026-11-07 (pure motion).
 Shared fakes/helpers live in tests/chooser_support.py."""
 import pytest
 from tests.chooser_support import (
+    creator_script,
+    creator_javascript,
     Event, FakeCreatorResourceLifecycle, FakeCreatorSynthesisBackend,
     HTTPError, Request, Thread, chooser, chooser_server,
     complete_browser_creator_to_review, complete_browser_creator_with_voice,
@@ -446,18 +448,7 @@ def test_creator_review_endpoint_requires_ready_review(
 def test_creator_javascript_renders_and_edits_final_review(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "/api/creator/review" in javascript
     assert "renderFinalReview" in javascript
@@ -582,64 +573,26 @@ def test_creator_state_restores_edited_review(
 def test_creator_javascript_separates_review_and_voice_setup(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
-
-    review_start = javascript.index(
-        "function renderFinalReview"
+    # Originally sliced one concatenated creator.js by character offsets;
+    # after the 2026-11-07 five-script split the separation is enforced by
+    # file boundaries, so assert per file (stronger than the offset slice).
+    review_script = creator_script(
+        chooser_server,
+        "/creator-review.js",
+    )
+    voice_script = creator_script(
+        chooser_server,
+        "/creator-voice.js",
     )
 
-    voice_start = javascript.index(
-        "function renderVoiceSetup"
-    )
+    assert "function renderFinalReview" in review_script
+    assert "buildVoiceSetupHub" not in review_script
+    assert "Continue to Voice Setup" in review_script
+    assert "/api/creator/review/accept" in review_script
 
-    continue_start = javascript.index(
-        "async function continueSection",
-        voice_start,
-    )
-
-    review_block = javascript[
-        review_start:voice_start
-    ]
-
-    voice_block = javascript[
-        voice_start:continue_start
-    ]
-
-    assert (
-        "buildVoiceSetupHub"
-        not in review_block
-    )
-
-    assert (
-        "buildVoiceSetupHub"
-        in voice_block
-    )
-
-    assert (
-        "buildVoiceSetupSubflow"
-        in voice_block
-    )
-
-    assert (
-        "Continue to Voice Setup"
-        in review_block
-    )
-
-    assert (
-        "/api/creator/review/accept"
-        in javascript
-    )
+    assert "function renderVoiceSetup" in voice_script
+    assert "buildVoiceSetupHub" in voice_script
+    assert "buildVoiceSetupSubflow" in voice_script
 
 
 def test_browser_creator_create_requires_final_review(
@@ -1596,18 +1549,7 @@ def test_browser_creator_concurrent_create_requests_persist_once(
 def test_creator_javascript_finishes_on_ready_screen_before_chooser(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     start = javascript.index(
         "async function "

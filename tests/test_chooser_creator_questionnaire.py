@@ -3,6 +3,8 @@ Split from test_companion_chooser.py on 2026-11-07 (pure motion).
 Shared fakes/helpers live in tests/chooser_support.py."""
 import pytest
 from tests.chooser_support import (
+    creator_javascript,
+    CREATOR_SCRIPTS,
     CanonicalVoiceIdentity, CreationSession, CreatorVoiceDeliveryStatus,
     DEFAULT_CREATOR_QUESTIONNAIRE, Event, FakeCreatorResourceLifecycle,
     FakeCreatorSynthesisBackend, HTTPError, Request, SectionSynthesisState,
@@ -168,7 +170,8 @@ def test_creator_page_is_served_after_start(
 
     assert "Create a companion" in html
     assert "creator-stage-title" in html
-    assert "/creator.js" in html
+    for script in CREATOR_SCRIPTS:
+        assert script in html
 
 
 
@@ -305,18 +308,7 @@ def test_creator_state_exposes_current_questionnaire_section(
 def test_creator_javascript_loads_read_only_state(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "/api/creator/state" in javascript
     assert "renderCreatorState" in javascript
@@ -583,18 +575,7 @@ def test_creator_cannot_skip_required_question(
 def test_creator_javascript_posts_answers_and_skips(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "/api/creator/answer" in javascript
     assert "/api/creator/skip" in javascript
@@ -859,18 +840,7 @@ def test_creator_changed_section_creates_next_revision(
 def test_creator_javascript_exposes_automatic_section_continue(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "/api/creator/continue" in javascript
 
@@ -884,18 +854,7 @@ def test_creator_javascript_exposes_automatic_section_continue(
 def test_creator_stage_identity_drives_visual_theme(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     with urlopen(
         server_url(
@@ -1711,18 +1670,7 @@ def test_creator_page_exposes_synthesis_status_and_alert(
 def test_creator_javascript_supports_synthesis_retry_and_polling(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "/api/creator/retry" in javascript
     assert "/api/model/check" in javascript
@@ -1987,18 +1935,7 @@ def test_browser_creator_surfaces_later_autosave_failure(
 def test_creator_javascript_warns_when_autosave_failed(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         "could not be autosaved"
@@ -2623,18 +2560,7 @@ def test_chooser_javascript_exposes_resumable_drafts(
 def test_creator_javascript_can_regenerate_stale_synthesis(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         'generation.status === "stale"'
@@ -2685,18 +2611,7 @@ def test_creator_page_has_stop_for_now_action(
 def test_creator_stop_for_now_requires_durable_save(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         "creator.draft.saved === true"
@@ -3319,18 +3234,7 @@ def test_creator_revisited_answer_advances_to_next_visible_question(
 def test_creator_javascript_uses_single_question_navigation(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     with urlopen(
         server_url(
@@ -3384,18 +3288,7 @@ def test_creator_javascript_uses_single_question_navigation(
 def test_creator_javascript_handles_skipped_blank_and_motion_override(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     with open(
         "web/creator.html",
@@ -3445,18 +3338,7 @@ def test_creator_javascript_handles_skipped_blank_and_motion_override(
 def test_creator_frontend_keeps_revisited_sections_sequential(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         "async function advanceAfterQuestion("
@@ -3491,18 +3373,7 @@ def test_creator_frontend_keeps_revisited_sections_sequential(
 def test_creator_frontend_preserves_active_form_during_synthesis_poll(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         "const preserveQuestionForm = ("
@@ -3549,18 +3420,7 @@ def test_creator_frontend_preserves_active_form_during_synthesis_poll(
 def test_creator_frontend_uses_five_stop_scale_slider(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     with urlopen(
         server_url(
@@ -3797,18 +3657,7 @@ def test_explicit_creator_resource_release_failure_is_non_destructive(
 def test_creator_javascript_surfaces_resource_release_failure(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode("utf-8")
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert "creator.resources" in javascript
     assert "resources.release_error" in javascript

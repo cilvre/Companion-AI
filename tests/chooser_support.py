@@ -862,3 +862,63 @@ def create_voice_design_route_server(
         thread,
         store,
     )
+
+
+CREATOR_SCRIPTS = (
+    "/creator-core.js",
+    "/creator-synthesis.js",
+    "/creator-review.js",
+    "/creator-voice.js",
+    "/creator-state.js",
+)
+
+
+def creator_script(
+    chooser_server,
+    name,
+):
+    """Fetch one creator page script by path (e.g. '/creator-review.js')."""
+    with urlopen(
+        server_url(chooser_server, name),
+        timeout=2,
+    ) as response:
+        return response.read().decode("utf-8")
+
+
+def creator_javascript(
+    chooser_server,
+):
+    """Concatenated creator page scripts in load order.
+
+    creator.js was split into five classic scripts on 2026-11-07; tests
+    that string-assert on the page's JavaScript read the concatenation.
+    """
+    parts = []
+    for script in CREATOR_SCRIPTS:
+        with urlopen(
+            server_url(chooser_server, script),
+            timeout=2,
+        ) as response:
+            parts.append(response.read().decode("utf-8"))
+    return "".join(parts)
+
+
+CREATOR_SCRIPT_FILES = (
+    "creator-core.js",
+    "creator-synthesis.js",
+    "creator-review.js",
+    "creator-voice.js",
+    "creator-state.js",
+)
+
+
+def creator_javascript_from_disk():
+    """Concatenated creator page scripts from disk in load order.
+
+    For tests that string-inspect the page JavaScript without a server.
+    """
+    web_root = Path(__file__).resolve().parents[1] / "web"
+    return "".join(
+        (web_root / name).read_text(encoding="utf-8")
+        for name in CREATOR_SCRIPT_FILES
+    )

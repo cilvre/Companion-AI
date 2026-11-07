@@ -3,6 +3,7 @@ Split from test_companion_chooser.py on 2026-11-07 (pure motion).
 Shared fakes/helpers live in tests/chooser_support.py."""
 import pytest
 from tests.chooser_support import (
+    creator_javascript,
     BytesIO, CanonicalVoiceAssetStore, CreatorVoiceAuditionResult,
     CreatorVoiceCandidate, CreatorVoiceCandidateListing,
     CreatorVoiceCandidateStore, CreatorVoiceDeliveryProvisioningResult,
@@ -1000,20 +1001,7 @@ def test_browser_creator_installed_voice_audition_route_is_not_exposed(
 def test_creator_javascript_offers_voice_setup_hub(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode(
-                "utf-8"
-            )
-        )
+    javascript = creator_javascript(chooser_server)
 
     assert (
         "Create a voice"
@@ -1068,20 +1056,7 @@ def test_creator_javascript_offers_voice_setup_hub(
 def test_creator_javascript_wires_real_voice_design_candidate_flow(
     chooser_server,
 ):
-    with urlopen(
-        server_url(
-            chooser_server,
-            "/creator.js",
-        ),
-        timeout=2,
-    ) as response:
-        javascript = (
-            response
-            .read()
-            .decode(
-                "utf-8"
-            )
-        )
+    javascript = creator_javascript(chooser_server)
 
     for expected in (
         "Describe the voice",

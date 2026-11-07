@@ -1,5 +1,9 @@
 import pytest
 
+from tests.chooser_support import (
+    creator_javascript_from_disk,
+)
+
 from app.creator.creator_draft import (
     _voice_selection_from_mapping,
     _voice_selection_to_mapping,
@@ -123,13 +127,7 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         encoding="utf-8"
     )
 
-    javascript = (
-        project_root
-        / "web"
-        / "creator.js"
-    ).read_text(
-        encoding="utf-8"
-    )
+    javascript = creator_javascript_from_disk()
 
     assert (
         "/api/creator/voice/defer"
@@ -165,13 +163,7 @@ def test_creator_ready_greeting_ui_surfaces_progress_retry_and_polling():
         .parents[1]
     )
 
-    javascript = (
-        project_root
-        / "web"
-        / "creator.js"
-    ).read_text(
-        encoding="utf-8"
-    )
+    javascript = creator_javascript_from_disk()
 
     assert (
         "/api/creator/ready-greeting/retry"
@@ -223,13 +215,7 @@ def test_creator_voice_delivery_ui_surfaces_progress_retry_and_polling():
         .parents[1]
     )
 
-    javascript = (
-        project_root
-        / "web"
-        / "creator.js"
-    ).read_text(
-        encoding="utf-8"
-    )
+    javascript = creator_javascript_from_disk()
 
     assert (
         "/api/creator/voice-delivery/retry"
@@ -291,13 +277,7 @@ def test_creator_create_button_requires_ready_greeting():
         .parents[1]
     )
 
-    javascript = (
-        project_root
-        / "web"
-        / "creator.js"
-    ).read_text(
-        encoding="utf-8"
-    )
+    javascript = creator_javascript_from_disk()
 
     assert (
         "readyGreetingAvailable"
