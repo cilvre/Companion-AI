@@ -2270,18 +2270,20 @@ select {
     );
 }
 
-.creator-scale-input[data-selected="false"]
-::-webkit-slider-thumb {
-  border-color: var(--text-muted);
+/* NOTE: no whitespace between the compound selector and the pseudo-
+   element — a space/newline makes it a descendant combinator and the
+   rule silently never matches (this exact bug made the unselected
+   thumb state never render until 2026-11-07). */
+.creator-scale-input[data-selected="false"]::-webkit-slider-thumb {
+  border-color: var(--border-strong);
+  background: var(--panel-deep);
   box-shadow: none;
-  opacity: 0.45;
 }
 
-.creator-scale-input[data-selected="false"]
-::-moz-range-thumb {
-  border-color: var(--text-muted);
+.creator-scale-input[data-selected="false"]::-moz-range-thumb {
+  border-color: var(--border-strong);
+  background: var(--panel-deep);
   box-shadow: none;
-  opacity: 0.45;
 }
 
 .creator-scale-hint {
