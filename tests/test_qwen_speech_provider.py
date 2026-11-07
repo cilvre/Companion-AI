@@ -319,3 +319,104 @@ def test_qwen_non_runtime_configuration_is_not_validated_by_runtime_adapter(
     assert provider.runtime_config == {
         "model": "runtime-model",
     }
+
+
+def _pcm_wav(seconds=0.1, rate=24000):
+    import io
+    import wave
+
+    buffer = io.BytesIO()
+    writer = wave.open(buffer, "wb")
+    writer.setnchannels(1)
+    writer.setsampwidth(2)
+    writer.setframerate(rate)
+    writer.writeframes(b"\x00\x00" * int(rate * seconds))
+    writer.close()
+    return buffer.getvalue()
+
+
+def test_split_speech_chunks_clusters_whole_sentences():
+    from app.qwen_speech_provider import _split_speech_chunks
+
+    text = (
+        "One small sentence here. "
+        "Another short one follows this. "
+        "A third sentence keeps going with several more words in it. "
+        "And a fourth to push past the cluster bound easily."
+    )
+
+    chunks = _split_speech_chunks(text, max_words=20)
+
+    assert len(chunks) > 1
+    assert chunks[0].startswith("One small sentence")
+    assert all(len(chunk.split()) <= 20 for chunk in chunks)
+    assert " ".join(chunks) == text
+
+
+def test_split_speech_chunks_keeps_long_sentence_whole():
+    from app.qwen_speech_provider import _split_speech_chunks
+
+    long_sentence = "word " * 40
+
+    chunks = _split_speech_chunks(long_sentence.strip(), max_words=20)
+
+    assert chunks == [long_sentence.strip()]
+
+
+def test_concat_wav_chunks_stitches_pcm():
+    from app.qwen_speech_provider import _concat_wav_chunks
+
+    first = _pcm_wav(seconds=0.2)
+    second = _pcm_wav(seconds=0.3)
+
+    merged = _concat_wav_chunks([first, second])
+
+    import io
+    import wave
+
+    buffer = wave.open(io.BytesIO(merged), "rb")
+    assert buffer.getnframes() == 24000 * 0.5
+
+
+def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
+    tmp_path,
+):
+    captured = []
+
+    def fake_post(url, *, json, timeout):
+        captured.append(json)
+        return FakeResponse(content=_pcm_wav())
+
+    provider = QwenSpeechProvider(
+        endpoint_url="http://qwen.test/api/synthesize",
+        config=qwen_config(),
+        post=fake_post,
+        output_dir=tmp_path,
+    )
+
+    path = provider.synthesize(
+        SpeechSynthesisRequest(
+            text=(
+                "One small sentence here. "
+                "Another short one follows this. "
+                "A third sentence keeps going with several more words. "
+                "And a fourth to push past the bound."
+            ),
+            companion_id="companion",
+            voice_id="voice",
+        )
+    )
+
+    assert len(captured) > 1
+    assert all(
+        len(payload["text"].split()) <= 20
+        for payload in captured
+    )
+
+    import io
+    import wave
+
+    with open(path, "rb") as handle:
+        merged = handle.read()
+    buffer = wave.open(io.BytesIO(merged), "rb")
+    assert buffer.getnframes() == 24000 * 0.1 * len(captured)

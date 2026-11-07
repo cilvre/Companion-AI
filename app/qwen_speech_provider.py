@@ -1,7 +1,9 @@
 from copy import deepcopy
+import io
 from pathlib import Path
 import re
 import tempfile
+import wave
 
 import requests
 
@@ -158,6 +160,85 @@ def _wav_bytes(
     return content
 
 
+_MAX_CHUNK_WORDS = 20
+
+_SENTENCE_SPLIT = re.compile(
+    r"(?<=[.!?])\s+(?=[\"'\(\[]?[A-Z0-9])"
+)
+
+
+def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
+    """
+    Split reply text into synthesis clusters of at most max_words words.
+
+    Long single-request synthesis does not fit the 8 GB reference card
+    beside the chat model (measured 2026-11-07: a ~200-word request
+    CUDA-OOMs from a clean allocator baseline and poisons the service).
+    Clusters are whole sentences so prosody never breaks mid-sentence;
+    a single sentence longer than the bound stays one chunk.
+    """
+
+    sentences = [
+        part.strip()
+        for part in _SENTENCE_SPLIT.split(text.strip())
+        if part.strip()
+    ]
+
+    if not sentences:
+        return [text]
+
+    chunks = []
+    current = ""
+    for sentence in sentences:
+        candidate = (
+            f"{current} {sentence}" if current else sentence
+        )
+        if current and len(candidate.split()) > max_words:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _concat_wav_chunks(chunks):
+    """
+    Stitch same-parameter PCM WAV payloads into one WAV.
+
+    All chunks come from one service and model, so identical frame
+    rate/width/channels is an invariant; a mismatch means the service
+    changed mid-reply and the audio is deliberately not stitched.
+    """
+
+    buffers = [
+        wave.open(io.BytesIO(chunk), "rb") for chunk in chunks
+    ]
+    params = buffers[0].getparams()
+    for buffer in buffers[1:]:
+        other = buffer.getparams()
+        if other[:3] + other[4:] != params[:3] + params[4:]:
+            raise RuntimeError(
+                "Qwen TTS chunk audio parameters changed mid-reply."
+            )
+
+    merged = io.BytesIO()
+    writer = wave.open(merged, "wb")
+    try:
+        writer.setnchannels(params.nchannels)
+        writer.setsampwidth(params.sampwidth)
+        writer.setframerate(params.framerate)
+        for buffer in buffers:
+            buffer.rewind()
+            writer.writeframes(
+                buffer.readframes(buffer.getnframes())
+            )
+    finally:
+        writer.close()
+    return merged.getvalue()
+
+
 class QwenSpeechProvider:
     """
     Runtime HTTP adapter for an external Qwen speech service.
@@ -233,37 +314,46 @@ class QwenSpeechProvider:
                 "SpeechSynthesisRequest"
             )
 
-        payload = {
-            "text": request.text,
-            "companion_id": (
-                request.companion_id
-            ),
-            "voice_id": (
-                request.voice_id
-            ),
-            "runtime": deepcopy(
-                self.runtime_config
-            ),
-        }
+        chunks = _split_speech_chunks(request.text)
 
-        if request.emotion is not None:
-            payload["emotion"] = request.emotion
+        audio_parts = []
+        for chunk_text in chunks:
+            payload = {
+                "text": chunk_text,
+                "companion_id": (
+                    request.companion_id
+                ),
+                "voice_id": (
+                    request.voice_id
+                ),
+                "runtime": deepcopy(
+                    self.runtime_config
+                ),
+            }
 
-        response = self._post(
-            self.endpoint_url,
-            json=payload,
-            timeout=(
-                _DEFAULT_TIMEOUT_SECONDS
-            ),
-        )
+            if request.emotion is not None:
+                payload["emotion"] = request.emotion
 
-        _raise_for_qwen_error(
-            response
-        )
+            response = self._post(
+                self.endpoint_url,
+                json=payload,
+                timeout=(
+                    _DEFAULT_TIMEOUT_SECONDS
+                ),
+            )
 
-        audio = _wav_bytes(
-            response
-        )
+            _raise_for_qwen_error(
+                response
+            )
+
+            audio_parts.append(
+                _wav_bytes(response)
+            )
+
+        if len(audio_parts) == 1:
+            audio = audio_parts[0]
+        else:
+            audio = _concat_wav_chunks(audio_parts)
 
         try:
             self.output_dir.mkdir(
