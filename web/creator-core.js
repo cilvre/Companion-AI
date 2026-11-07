@@ -483,8 +483,22 @@ function buildScaleInput(
     hasSavedAnswer
   );
 
+  const hint = document.createElement(
+    "p"
+  );
+
+  hint.className = "creator-scale-hint";
+
+  hint.textContent = (
+    "Tap or move the slider to choose."
+  );
+
+  hint.hidden = hasSavedAnswer;
+
   function markScaleSelected() {
     input.dataset.selected = "true";
+
+    hint.hidden = true;
 
     updateScaleDots(
       input,
@@ -518,8 +532,9 @@ function buildScaleInput(
     track
   );
 
-  form.appendChild(
-    fieldset
+  form.append(
+    fieldset,
+    hint
   );
 }
 

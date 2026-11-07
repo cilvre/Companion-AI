@@ -2274,12 +2274,20 @@ select {
 ::-webkit-slider-thumb {
   border-color: var(--text-muted);
   box-shadow: none;
+  opacity: 0.45;
 }
 
 .creator-scale-input[data-selected="false"]
 ::-moz-range-thumb {
   border-color: var(--text-muted);
   box-shadow: none;
+  opacity: 0.45;
+}
+
+.creator-scale-hint {
+  margin: 10px 0 0;
+  color: var(--text-soft);
+  font-size: 0.82rem;
 }
 
 
