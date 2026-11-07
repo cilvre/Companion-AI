@@ -255,6 +255,7 @@ def test_creator_synthesis_backend_uses_bootstrap_defaults(
         "chat_template_kwargs": {
             "enable_thinking": False,
         },
+        "reasoning_effort": "none",
     }
 
 
@@ -340,6 +341,7 @@ def test_creator_ready_greeting_generator_uses_bootstrap_defaults(
         "chat_template_kwargs": {
             "enable_thinking": False,
         },
+        "reasoning_effort": "none",
     }
 
 

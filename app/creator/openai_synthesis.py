@@ -21,9 +21,15 @@ DEFAULT_SYNTHESIS_MAX_TOKENS = 1800
 DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 120.0
 
 DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS = {
+    # Two provider spellings of the same intent: synthesis is strict-JSON
+    # extraction work, not reasoning work, and thinking tokens count
+    # against max_tokens (a thinking Qwen truncated identity synthesis at
+    # 1800 tokens on LM Studio, 2026-11-07). chat_template_kwargs is the
+    # vLLM-style spelling; LM Studio and llama.cpp honor reasoning_effort.
     "chat_template_kwargs": {
         "enable_thinking": False,
     },
+    "reasoning_effort": "none",
 }
 
 _RESERVED_REQUEST_FIELDS = frozenset(

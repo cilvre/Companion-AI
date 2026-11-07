@@ -172,6 +172,7 @@ def test_cli_writes_reproducible_production_path_report(
         "chat_template_kwargs": {
             "enable_thinking": False,
         },
+        "reasoning_effort": "none",
     }
 
     assert report[
