@@ -304,6 +304,7 @@ function buildVoiceSetupHub() {
   );
 
   cloneButton.type = "button";
+  cloneButton.className = "secondary-button";
   cloneButton.textContent = (
     "Clone from a voice clip"
   );
@@ -324,6 +325,7 @@ function buildVoiceSetupHub() {
   );
 
   deferButton.type = "button";
+  deferButton.className = "secondary-button";
   deferButton.textContent = (
     "Not now — add a voice later"
   );
@@ -344,6 +346,7 @@ function buildVoiceSetupHub() {
   );
 
   noVoiceButton.type = "button";
+  noVoiceButton.className = "secondary-button";
   noVoiceButton.textContent = (
     "No voice"
   );
