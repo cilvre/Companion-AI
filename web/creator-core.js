@@ -483,16 +483,25 @@ function buildScaleInput(
     hasSavedAnswer
   );
 
+  function markScaleSelected() {
+    input.dataset.selected = "true";
+
+    updateScaleDots(
+      input,
+      track
+    );
+  }
+
   input.addEventListener(
     "input",
-    () => {
-      input.dataset.selected = "true";
+    markScaleSelected
+  );
 
-      updateScaleDots(
-        input,
-        track
-      );
-    }
+  // A click on the thumb's current position (commonly the center)
+  // fires no input event, so selection also listens for click.
+  input.addEventListener(
+    "click",
+    markScaleSelected
   );
 
   control.append(
