@@ -261,6 +261,8 @@ USER MESSAGE:
         "temperature": 0,
         "max_tokens": 700,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False,
         },

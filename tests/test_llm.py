@@ -497,7 +497,7 @@ def test_llamacpp_provider_uses_llamacpp_catalog_and_reasoning_effort(
     )
 
 
-def test_lmstudio_provider_keeps_chat_template_kwargs(
+def test_lmstudio_provider_sends_both_thinking_disable_fields(
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -554,13 +554,13 @@ def test_lmstudio_provider_keeps_chat_template_kwargs(
     )
 
     payload = captured[0]
+    # LM Studio ignores chat_template_kwargs (verified live 2026-11-07)
+    # but honors reasoning_effort; both spellings are sent so
+    # vLLM-style providers remain covered.
     assert payload["chat_template_kwargs"] == {
         "enable_thinking": False
     }
-    assert (
-        "reasoning_effort"
-        not in payload
-    )
+    assert payload["reasoning_effort"] == "none"
 
 
 def test_unknown_chat_provider_rejected(

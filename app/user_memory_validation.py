@@ -135,6 +135,8 @@ SAVE microphone_test_number = 42
         "temperature": 0,
         "max_tokens": 100,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False,
         },
@@ -320,6 +322,8 @@ proposition. If not, return NO.
         "temperature": 0,
         "max_tokens": 100,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False,
         },

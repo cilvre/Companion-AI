@@ -131,6 +131,8 @@ USER MESSAGE:
         "temperature": 0,
         "max_tokens": 500,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False
         },
@@ -258,6 +260,8 @@ COMPANION RESPONSE:
         "temperature": 0,
         "max_tokens": 500,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False
         },

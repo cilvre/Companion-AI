@@ -219,6 +219,8 @@ VALID:
         "temperature": 0,
         "max_tokens": 100,
         "stream": False,
+        "reasoning_effort": "none",
+
         "chat_template_kwargs": {
             "enable_thinking": False,
         },

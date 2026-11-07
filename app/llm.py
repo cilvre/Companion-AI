@@ -87,10 +87,12 @@ def _thinking_disable_payload_fields(
     """
     Provider-specific fields that force a non-reasoning chat turn.
 
-    LM Studio honors chat_template_kwargs.enable_thinking=false. llama.cpp
-    does not read that key: Qwen3.5/3.6 GGUFs default to thinking mode and
-    return empty content with reasoning_content populated unless
-    reasoning_effort='none' is sent (verified live on b12110).
+    LM Studio ignores chat_template_kwargs (verified live 2026-11-07:
+    enable_thinking=false still emitted reasoning tokens; reasoning_effort=
+    'none' suppressed them). llama.cpp likewise defaults Qwen3.5/3.6 GGUFs
+    to thinking mode and returns empty content with reasoning_content
+    populated unless reasoning_effort='none' is sent (verified live on
+    b12110). Both spellings are sent so vLLM-style providers stay covered.
     """
 
     if provider_id == "llamacpp":
@@ -99,6 +101,7 @@ def _thinking_disable_payload_fields(
         }
 
     return {
+        "reasoning_effort": "none",
         "chat_template_kwargs": {
             "enable_thinking": False
         },
