@@ -25,6 +25,31 @@ import tempfile
 from threading import RLock
 
 
+def _release_cuda_cache():
+    """
+    Return unused CUDA allocator blocks to the driver.
+
+    Called after every synthesis (success or failure). The PyTorch
+    caching allocator retains a high-water mark of the largest request;
+    on an 8 GB card sharing the GPU with the chat model, that retained
+    pool starves the next generation and every later request fails
+    with CUDA OOM. Measured 2026-11-07 (spike): empty_cache after each
+    synthesis costs no measurable latency and keeps the resident
+    footprint constant regardless of request history.
+    """
+
+    try:
+        import torch
+    except ImportError:
+        return
+
+    try:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 VOICE_ASSET_SCHEMA_VERSION = 1
 
 PROVISIONING_RECEIPT_SCHEMA_VERSION = 1
@@ -2171,6 +2196,8 @@ class QwenRuntimeService:
                         "Qwen CustomVoice runtime"
                         " synthesis failed"
                     ) from exc
+                finally:
+                    _release_cuda_cache()
 
                 return self._wav_encoder(
                     wavs[0],
@@ -2210,6 +2237,8 @@ class QwenRuntimeService:
                 raise QwenRuntimeSynthesisError(
                     "Qwen runtime synthesis failed"
                 ) from exc
+            finally:
+                _release_cuda_cache()
 
             if (
                 not isinstance(
