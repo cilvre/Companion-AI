@@ -57,6 +57,13 @@ _VOICE_DESIGN_CONFIG_FIELDS = frozenset(
         "generation",
         "timeout_seconds",
         "variants_per_generation",
+        # Owned by the GPU swap coordinator (app.creator_voice_gpu);
+        # the generator ignores them. Without these the swap feature
+        # could never be configured: the factory reads swap_command
+        # from this same dict, but validation rejected it at startup.
+        "swap_command",
+        "swap_timeout_seconds",
+        "swap_marker_path",
     }
 )
 
