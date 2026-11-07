@@ -261,9 +261,13 @@ function buildChoiceInput(
 
 
 function appendMultiChoiceCounter(form, fieldset, question) {
+  const minimum = question.min_selections;
   const maximum = question.max_selections;
 
-  if (typeof maximum !== "number") {
+  if (
+    typeof minimum !== "number"
+    && typeof maximum !== "number"
+  ) {
     return;
   }
 
@@ -284,16 +288,27 @@ function appendMultiChoiceCounter(form, fieldset, question) {
       (input) => input.checked
     ).length;
 
-    const atMaximum = selected >= maximum;
-
-    counter.textContent = (
-      `${selected} of ${maximum} selected`
-      + (
-        atMaximum
-          ? " \u00b7 deselect one to change"
-          : ""
-      )
+    const atMaximum = (
+      typeof maximum === "number"
+      && selected >= maximum
     );
+
+    let text = (
+      typeof maximum === "number"
+        ? `${selected} of ${maximum} selected`
+        : `${selected} selected`
+    );
+
+    if (
+      typeof minimum === "number"
+      && selected < minimum
+    ) {
+      text += ` \u00b7 select ${minimum - selected} more`;
+    } else if (atMaximum) {
+      text += " \u00b7 deselect one to change";
+    }
+
+    counter.textContent = text;
 
     for (const input of inputs) {
       input.disabled = atMaximum && !input.checked;
