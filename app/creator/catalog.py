@@ -74,10 +74,7 @@ BASICS_QUESTIONS = (
         ),
         help_text=(
             "Choose the name you naturally want to see "
-            "and use when talking with them. A technical "
-            "companion ID can be derived later, so there "
-            "is no need to think about filenames or "
-            "identifiers here."
+            "and use when talking with them."
         ),
         examples=(
             "Rowan",
