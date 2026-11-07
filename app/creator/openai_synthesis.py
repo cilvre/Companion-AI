@@ -39,8 +39,41 @@ _RESERVED_REQUEST_FIELDS = frozenset(
         "temperature",
         "max_tokens",
         "stream",
+        "response_format",
     }
 )
+
+
+def single_field_json_schema(field_name):
+    """
+    Strict OpenAI-compatible response_format for one nonblank string field.
+
+    Constrained decoding is the reliable contract: qwen3.6-35b-a3b on
+    LM Studio returned bare prose instead of the requested JSON object in
+    most attempts even with explicit instructions (measured 2026-11-07:
+    5 of 6 failures), while json_schema strict mode produced valid output
+    every time. LM Studio rejects response_format json_object but honors
+    json_schema; llama.cpp and vLLM also support json_schema.
+    """
+
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": f"synthesis_{field_name}",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    field_name: {
+                        "type": "string",
+                        "minLength": 1,
+                    },
+                },
+                "required": [field_name],
+                "additionalProperties": False,
+            },
+        },
+    }
 
 
 def _required_text(
@@ -669,6 +702,11 @@ class OpenAICompatibleSynthesisBackend:
                 self.max_tokens
             ),
             "stream": False,
+            "response_format": (
+                single_field_json_schema(
+                    request.output.value
+                )
+            ),
         }
 
         payload.update(

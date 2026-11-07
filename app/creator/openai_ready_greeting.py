@@ -10,6 +10,9 @@ from app.creator.ready_greeting import (
     ReadyGreetingResult,
     build_ready_greeting_prompt,
 )
+from app.creator.openai_synthesis import (
+    single_field_json_schema,
+)
 
 
 DEFAULT_READY_GREETING_TEMPERATURE = 0.4
@@ -23,6 +26,7 @@ _RESERVED_REQUEST_FIELDS = frozenset(
         "temperature",
         "max_tokens",
         "stream",
+        "response_format",
     }
 )
 
@@ -297,6 +301,9 @@ class OpenAICompatibleReadyGreetingGenerator:
                 self.max_tokens
             ),
             "stream": False,
+            "response_format": (
+                single_field_json_schema("greeting")
+            ),
         }
 
         payload.update(
