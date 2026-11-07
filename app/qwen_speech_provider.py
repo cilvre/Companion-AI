@@ -166,6 +166,37 @@ _SENTENCE_SPLIT = re.compile(
     r"(?<=[.!?])\s+(?=[\"'\(\[]?[A-Z0-9])"
 )
 
+_CLAUSE_SPLIT = re.compile(r"(?<=[,;:])\s+|\s+—\s+")
+
+
+def _pack_units(units, max_words):
+    chunks = []
+    current = ""
+    for unit in units:
+        words = unit.split()
+        if len(words) > max_words:
+            # Last resort: a clause with no internal boundary at all
+            # is split on spaces so the bound always holds.
+            if current:
+                chunks.append(current)
+                current = ""
+            for start in range(0, len(words), max_words):
+                piece = " ".join(words[start:start + max_words])
+                if start + max_words >= len(words):
+                    current = piece
+                else:
+                    chunks.append(piece)
+            continue
+        candidate = f"{current} {unit}" if current else unit
+        if current and len(candidate.split()) > max_words:
+            chunks.append(current)
+            current = unit
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
 
 def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
     """
@@ -174,8 +205,11 @@ def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
     Long single-request synthesis does not fit the 8 GB reference card
     beside the chat model (measured 2026-11-07: a ~200-word request
     CUDA-OOMs from a clean allocator baseline and poisons the service).
-    Clusters are whole sentences so prosody never breaks mid-sentence;
-    a single sentence longer than the bound stays one chunk.
+    Clusters prefer whole sentences so prosody never breaks mid-sentence;
+    a single sentence longer than the bound falls back to clause
+    boundaries (commas/semicolons/dashes), which measured 29-word
+    sentences require (2026-11-07: a 29-word single-sentence chunk
+    still OOMed). A clause with no boundary at all stays one chunk.
     """
 
     sentences = [
@@ -187,20 +221,19 @@ def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
     if not sentences:
         return [text]
 
-    chunks = []
-    current = ""
+    units = []
     for sentence in sentences:
-        candidate = (
-            f"{current} {sentence}" if current else sentence
-        )
-        if current and len(candidate.split()) > max_words:
-            chunks.append(current)
-            current = sentence
-        else:
-            current = candidate
-    if current:
-        chunks.append(current)
-    return chunks
+        if len(sentence.split()) <= max_words:
+            units.append(sentence)
+            continue
+        clauses = [
+            part.strip()
+            for part in _CLAUSE_SPLIT.split(sentence)
+            if part.strip()
+        ]
+        units.extend(clauses if clauses else [sentence])
+
+    return _pack_units(units, max_words)
 
 
 def _concat_wav_chunks(chunks):

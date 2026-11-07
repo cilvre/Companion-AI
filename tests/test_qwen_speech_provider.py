@@ -353,14 +353,15 @@ def test_split_speech_chunks_clusters_whole_sentences():
     assert " ".join(chunks) == text
 
 
-def test_split_speech_chunks_keeps_long_sentence_whole():
+def test_split_speech_chunks_splits_boundary_free_run_at_words():
     from app.qwen_speech_provider import _split_speech_chunks
 
-    long_sentence = "word " * 40
+    long_sentence = " ".join(["word"] * 40)
 
-    chunks = _split_speech_chunks(long_sentence.strip(), max_words=20)
+    chunks = _split_speech_chunks(long_sentence, max_words=20)
 
-    assert chunks == [long_sentence.strip()]
+    assert [len(chunk.split()) for chunk in chunks] == [20, 20]
+    assert " ".join(chunks) == long_sentence
 
 
 def test_concat_wav_chunks_stitches_pcm():
@@ -420,3 +421,19 @@ def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
         merged = handle.read()
     buffer = wave.open(io.BytesIO(merged), "rb")
     assert buffer.getnframes() == 24000 * 0.1 * len(captured)
+
+
+def test_split_speech_chunks_falls_back_to_clauses():
+    from app.qwen_speech_provider import _split_speech_chunks
+
+    long_sentence = (
+        "There is a specific weight to it that tells you it was "
+        "built by someone who actually cared about the joinery, "
+        "not just the finish, and the drawers still slide like they "
+        "were oiled last week."
+    )
+
+    chunks = _split_speech_chunks(long_sentence, max_words=20)
+
+    assert len(chunks) > 1
+    assert all(len(chunk.split()) <= 20 for chunk in chunks)
