@@ -912,7 +912,8 @@ async function refreshCreatorVoiceDesignCandidates(
 
 
 function buildVoiceDesignSubflow(
-  generation
+  generation,
+  voiceDescriptionPrefill
 ) {
   const section = document.createElement(
     "section"
@@ -957,6 +958,22 @@ function buildVoiceDesignSubflow(
 
   // The 700ms poll re-renders this subflow while a batch runs;
   // restore the draft so polling never wipes what was typed.
+  // Seed the draft from the generated voice presentation so the box
+  // starts from what the persona already says about their voice;
+  // the user edits freely from there. Never overwrites typed text.
+  if (
+    !voiceDesignDraftText
+    && voiceDescriptionPrefill
+  ) {
+    voiceDesignDraftText = (
+      voiceDescriptionPrefill.length > 500
+        ? voiceDescriptionPrefill
+            .slice(0, 500)
+            .replace(/\s\S*$/, "")
+        : voiceDescriptionPrefill
+    );
+  }
+
   description.value = voiceDesignDraftText;
 
   description.addEventListener(
@@ -1180,11 +1197,13 @@ function buildVoiceGpuSwapBanner(gpuSwap) {
 function buildVoiceSetupSubflow(
   flow,
   gpuSwap,
-  generation
+  generation,
+  voiceDescriptionPrefill
 ) {
   if (flow === "design") {
     const designSection = buildVoiceDesignSubflow(
-      generation
+      generation,
+      voiceDescriptionPrefill
     );
 
     const banner = buildVoiceGpuSwapBanner(gpuSwap);
@@ -1685,8 +1704,7 @@ function renderVoiceSetup(
   );
 
   guidance.textContent = (
-    "The persona is accepted. Create or clone a voice, "
-    + "choose Not now, or explicitly choose No voice."
+    "The persona is accepted \u2014 pick how they find their voice."
   );
 
   introduction.append(
@@ -1749,7 +1767,12 @@ function renderVoiceSetup(
         buildVoiceSetupSubflow(
           activeFlow,
           voiceSetup.gpu_swap,
-          voiceSetup.generation
+          voiceSetup.generation,
+          (
+            creator.review
+            && creator.review.synthesis
+            && creator.review.synthesis.presentation
+          ) || ""
         )
       );
     } else {
