@@ -2016,6 +2016,13 @@ select {
   font-weight: 650;
 }
 
+.creator-choice-count {
+  margin: 12px 0 0;
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
 .creator-question-help {
   margin: 18px 0 0;
   color: var(--text-soft);

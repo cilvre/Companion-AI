@@ -56,7 +56,36 @@ function clearCreatorError() {
 }
 
 
-function questionKindLabel(kind) {
+function multiChoiceBoundsLabel(question) {
+  const minimum = question.min_selections;
+  const maximum = question.max_selections;
+
+  if (
+    typeof minimum === "number"
+    && typeof maximum === "number"
+  ) {
+    return minimum === maximum
+      ? `Choose exactly ${maximum}`
+      : `Choose ${minimum}\u2013${maximum}`;
+  }
+
+  if (typeof maximum === "number") {
+    return `Choose up to ${maximum}`;
+  }
+
+  if (typeof minimum === "number") {
+    return `Choose at least ${minimum}`;
+  }
+
+  return "Choose one or more";
+}
+
+
+function questionKindLabel(kind, question) {
+  if (kind === "multi_choice") {
+    return multiChoiceBoundsLabel(question || {});
+  }
+
   const labels = {
     single_choice: "Choose one",
     multi_choice: "Choose one or more",
@@ -224,6 +253,61 @@ function buildChoiceInput(
   form.appendChild(
     fieldset
   );
+
+  if (multiple) {
+    appendMultiChoiceCounter(form, fieldset, question);
+  }
+}
+
+
+function appendMultiChoiceCounter(form, fieldset, question) {
+  const maximum = question.max_selections;
+
+  if (typeof maximum !== "number") {
+    return;
+  }
+
+  const counter = document.createElement(
+    "p"
+  );
+
+  counter.className = "creator-choice-count";
+
+  const inputs = Array.from(
+    fieldset.querySelectorAll(
+      '[name="creator-answer"]'
+    )
+  );
+
+  function updateBounds() {
+    const selected = inputs.filter(
+      (input) => input.checked
+    ).length;
+
+    const atMaximum = selected >= maximum;
+
+    counter.textContent = (
+      `${selected} of ${maximum} selected`
+      + (
+        atMaximum
+          ? " \u00b7 deselect one to change"
+          : ""
+      )
+    );
+
+    for (const input of inputs) {
+      input.disabled = atMaximum && !input.checked;
+    }
+  }
+
+  fieldset.addEventListener(
+    "change",
+    updateBounds
+  );
+
+  form.appendChild(counter);
+
+  updateBounds();
 }
 
 
@@ -1101,7 +1185,8 @@ function renderQuestion(
 
   kind.textContent = (
     questionKindLabel(
-      question.kind
+      question.kind,
+      question
     )
     + (
       question.required
