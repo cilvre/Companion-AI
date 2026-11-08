@@ -1,3 +1,5 @@
+import re
+
 import requests
 
 from app.lmstudio_model_catalog import (
@@ -59,6 +61,27 @@ def _log_generation_result(
             "WARNING: LM Studio reported that the "
             "companion response ended at a length limit."
         )
+
+
+_SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])\s+(?=[\"'\(\[]?[A-Z0-9])")
+
+
+def _trim_to_last_complete_sentence(answer):
+    """
+    Drop the trailing fragment of a reply cut off by the token cap.
+
+    max_tokens is a hard stop the model cannot see, so a length-capped
+    reply usually dies mid-sentence. Keep every sentence that ended
+    before the cut; if none did, keep the text as-is rather than
+    returning nothing.
+    """
+
+    sentences = _SENTENCE_END_PATTERN.split(answer)
+    if len(sentences) <= 1:
+        return answer
+
+    trimmed = " ".join(sentences[:-1]).strip()
+    return trimmed if trimmed else answer
 
 
 def _chat_provider_id():
@@ -268,6 +291,12 @@ def generate_response(messages):
         ).strip()
 
         return None, reasoning
+
+    if choice.get("finish_reason") == "length":
+        # The reply hit the token cap; drop the mid-sentence tail so
+        # the companion never ends on a fragment (and so speech does
+        # not synthesize a truncated clause).
+        answer = _trim_to_last_complete_sentence(answer)
 
     # Final safeguard against em dashes.
     answer = answer.replace(

@@ -160,7 +160,14 @@ def _wav_bytes(
     return content
 
 
-_MAX_CHUNK_WORDS = 20
+_MAX_CHUNK_WORDS = 60
+
+# Silence inserted between synthesized chunks. Each chunk is an
+# independent generation, so stitching them back-to-back makes the
+# seam audible as a loudness/pacing jump (the operator's live review
+# 2026-11-08). A short breath at each boundary reads as a natural
+# sentence pause instead.
+_CHUNK_GAP_SECONDS = 0.3
 
 _SENTENCE_SPLIT = re.compile(
     r"(?<=[.!?])\s+(?=[\"'\(\[]?[A-Z0-9])"
@@ -202,14 +209,19 @@ def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
     """
     Split reply text into synthesis clusters of at most max_words words.
 
-    Long single-request synthesis does not fit the 8 GB reference card
-    beside the chat model (measured 2026-11-07: a ~200-word request
-    CUDA-OOMs from a clean allocator baseline and poisons the service).
-    Clusters prefer whole sentences so prosody never breaks mid-sentence;
-    a single sentence longer than the bound falls back to clause
-    boundaries (commas/semicolons/dashes), which measured 29-word
-    sentences require (2026-11-07: a 29-word single-sentence chunk
-    still OOMed). A clause with no boundary at all stays one chunk.
+    Very long single-request synthesis does not fit the 8 GB reference
+    card beside the chat model (measured 2026-11-07: a ~200-word
+    request CUDA-OOMed from a clean allocator baseline at full chat
+    offload and poisoned the service). With the chat model at 2% GPU
+    offload, 200-300-word requests synthesize cleanly (measured
+    2026-11-08), so the bound is a prosody/latency trade-off rather
+    than a hard memory wall: 60 words keeps whole paragraphs together
+    — fewer chunk boundaries means fewer audible loudness/pacing
+    seams — while staying far under the measured ceiling. Clusters
+    prefer whole sentences so prosody never breaks mid-sentence; a
+    single sentence longer than the bound falls back to clause
+    boundaries (commas/semicolons/dashes). A clause with no boundary
+    at all stays one chunk.
     """
 
     sentences = [
@@ -236,13 +248,17 @@ def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
     return _pack_units(units, max_words)
 
 
-def _concat_wav_chunks(chunks):
+def _concat_wav_chunks(chunks, gap_seconds=_CHUNK_GAP_SECONDS):
     """
     Stitch same-parameter PCM WAV payloads into one WAV.
 
     All chunks come from one service and model, so identical frame
     rate/width/channels is an invariant; a mismatch means the service
     changed mid-reply and the audio is deliberately not stitched.
+
+    gap_seconds of silence is written between chunks (not before the
+    first or after the last) so each independent-generation boundary
+    sounds like a breath rather than a loudness jump.
     """
 
     buffers = [
@@ -256,13 +272,20 @@ def _concat_wav_chunks(chunks):
                 "Qwen TTS chunk audio parameters changed mid-reply."
             )
 
+    gap_frames = int(round(params.framerate * gap_seconds))
+    silence = b"\x00" * (
+        gap_frames * params.nchannels * params.sampwidth
+    )
+
     merged = io.BytesIO()
     writer = wave.open(merged, "wb")
     try:
         writer.setnchannels(params.nchannels)
         writer.setsampwidth(params.sampwidth)
         writer.setframerate(params.framerate)
-        for buffer in buffers:
+        for index, buffer in enumerate(buffers):
+            if index and gap_frames:
+                writer.writeframesraw(silence)
             buffer.rewind()
             writer.writeframes(
                 buffer.readframes(buffer.getnframes())

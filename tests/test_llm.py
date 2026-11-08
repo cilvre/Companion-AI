@@ -563,6 +563,173 @@ def test_lmstudio_provider_sends_both_thinking_disable_fields(
     assert payload["reasoning_effort"] == "none"
 
 
+def test_length_capped_reply_is_trimmed_to_last_sentence(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+
+    class LengthResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "content": (
+                                "First complete sentence. "
+                                "Second complete one. "
+                                "And a third that gets cut off"
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        lambda *args, **kwargs: LengthResponse(),
+    )
+
+    answer, reasoning = llm.generate_response([])
+
+    assert answer == (
+        "First complete sentence. Second complete one."
+    )
+    assert reasoning is None
+
+
+def test_length_capped_single_fragment_is_kept(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+
+    class LengthResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "content": (
+                                "one very long run of words "
+                                "that never ends"
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        lambda *args, **kwargs: LengthResponse(),
+    )
+
+    answer, _ = llm.generate_response([])
+
+    # Trimming would return nothing; the raw text is kept instead.
+    assert answer == (
+        "one very long run of words that never ends"
+    )
+
+
+def test_stop_finish_reason_is_not_trimmed(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=1,
+                ),
+            ]
+        ),
+    )
+
+    class TrailingFragmentResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": (
+                                "Complete sentence. "
+                                "Trailing fragment without end"
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        lambda *args, **kwargs: (
+            TrailingFragmentResponse()
+        ),
+    )
+
+    answer, _ = llm.generate_response([])
+
+    # Only length-capped replies get trimmed; a model that chose to
+    # stop keeps its own text.
+    assert answer == (
+        "Complete sentence. "
+        "Trailing fragment without end"
+    )
+
+
 def test_unknown_chat_provider_rejected(
     monkeypatch,
 ):

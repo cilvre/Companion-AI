@@ -364,7 +364,7 @@ def test_split_speech_chunks_splits_boundary_free_run_at_words():
     assert " ".join(chunks) == long_sentence
 
 
-def test_concat_wav_chunks_stitches_pcm():
+def test_concat_wav_chunks_stitches_pcm_with_gap():
     from app.qwen_speech_provider import _concat_wav_chunks
 
     first = _pcm_wav(seconds=0.2)
@@ -376,7 +376,35 @@ def test_concat_wav_chunks_stitches_pcm():
     import wave
 
     buffer = wave.open(io.BytesIO(merged), "rb")
+    # 0.2s + 0.3s of audio plus one 0.3s breath at the seam.
+    assert buffer.getnframes() == 24000 * 0.5 + 24000 * 0.3
+
+
+def test_concat_wav_chunks_gap_can_be_disabled():
+    from app.qwen_speech_provider import _concat_wav_chunks
+
+    first = _pcm_wav(seconds=0.2)
+    second = _pcm_wav(seconds=0.3)
+
+    merged = _concat_wav_chunks([first, second], gap_seconds=0)
+
+    import io
+    import wave
+
+    buffer = wave.open(io.BytesIO(merged), "rb")
     assert buffer.getnframes() == 24000 * 0.5
+
+
+def test_concat_wav_chunks_single_chunk_gets_no_gap():
+    from app.qwen_speech_provider import _concat_wav_chunks
+
+    merged = _concat_wav_chunks([_pcm_wav(seconds=0.2)])
+
+    import io
+    import wave
+
+    buffer = wave.open(io.BytesIO(merged), "rb")
+    assert buffer.getnframes() == 24000 * 0.2
 
 
 def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
@@ -395,14 +423,16 @@ def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
         output_dir=tmp_path,
     )
 
+    sentence = (
+        "One small sentence here that carries a fair number of "
+        "words so the cluster bound is reached after only a few "
+        "of them pile up together. "
+    )
+    text = sentence * 12
+
     path = provider.synthesize(
         SpeechSynthesisRequest(
-            text=(
-                "One small sentence here. "
-                "Another short one follows this. "
-                "A third sentence keeps going with several more words. "
-                "And a fourth to push past the bound."
-            ),
+            text=text,
             companion_id="companion",
             voice_id="voice",
         )
@@ -410,7 +440,7 @@ def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
 
     assert len(captured) > 1
     assert all(
-        len(payload["text"].split()) <= 20
+        len(payload["text"].split()) <= 60
         for payload in captured
     )
 
@@ -420,7 +450,11 @@ def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
     with open(path, "rb") as handle:
         merged = handle.read()
     buffer = wave.open(io.BytesIO(merged), "rb")
-    assert buffer.getnframes() == 24000 * 0.1 * len(captured)
+    gap_frames = 24000 * 0.3
+    assert buffer.getnframes() == (
+        24000 * 0.1 * len(captured)
+        + gap_frames * (len(captured) - 1)
+    )
 
 
 def test_split_speech_chunks_falls_back_to_clauses():

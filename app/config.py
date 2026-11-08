@@ -105,7 +105,12 @@ MEMORY_DB = ACTIVE_COMPANION.memory_db_path
 # ============================================================
 
 # Maximum tokens requested for a normal companion response.
-LLM_MAX_RESPONSE_TOKENS = 600
+# Lowered 600 -> 300 on 2026-11-08: verbose replies (4.5 paragraphs)
+# dominated turn latency on the reference chat model, and long text
+# forces many speech chunks. The cap is a hard stop, so llm.py trims a
+# length-capped reply to its last complete sentence; keep the value
+# generous enough that normal replies finish before it bites.
+LLM_MAX_RESPONSE_TOKENS = 300
 
 # Extra room kept unused so prompt growth cannot run directly
 # into the model's context boundary.
