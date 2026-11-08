@@ -124,6 +124,26 @@ def test_questionnaire_prompt_has_all_runtime_markers():
         assert marker in prompt
 
 
+def test_questionnaire_prompt_steers_response_length():
+    # The verbose reference chat model runs to any hard token cap and
+    # loses its last sentence (live 2026-11-08), so length is steered
+    # by prompt guidance rather than max_tokens alone.
+    prompt = build_questionnaire_prompt_template(
+        make_answers()
+    )
+
+    assert "RESPONSE LENGTH" in prompt
+    assert "one to three short paragraphs" in prompt
+    assert "Finish every sentence you start" in prompt
+
+    # The guidance must precede the memory sections so it frames
+    # every reply, and must not displace FACTUALITY.
+    assert prompt.index("RESPONSE LENGTH") < prompt.index(
+        "COMPANION CANON"
+    )
+    assert "FACTUALITY" in prompt
+
+
 def test_questionnaire_prompt_is_not_ava_specific():
     prompt = build_questionnaire_prompt_template(
         make_answers()

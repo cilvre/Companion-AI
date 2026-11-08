@@ -291,6 +291,18 @@ def build_questionnaire_prompt_template(
         [
             "",
             "------------------------------------------------------------",
+            "RESPONSE LENGTH",
+            "------------------------------------------------------------",
+            "",
+            (
+                "Keep replies conversational: usually one to three "
+                "short paragraphs, and brief for brief messages. "
+                "Persona style changes how you speak, not how much "
+                "you must say. Finish every sentence you start, and "
+                "stop when the point is made."
+            ),
+            "",
+            "------------------------------------------------------------",
             "COMPANION CANON",
             "------------------------------------------------------------",
             "",
