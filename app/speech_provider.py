@@ -89,6 +89,22 @@ class RuntimeSpeechProvider(
     ) -> str | None:
         ...
 
+    # Providers MAY also implement streaming synthesis:
+    #
+    #     def synthesize_streaming(
+    #         self,
+    #         request: SpeechSynthesisRequest,
+    #         on_chunk,
+    #     ) -> str | None: ...
+    #
+    # on_chunk(path) is called with each finished chunk WAV as soon as
+    # it is ready; returning True means the callback took playback
+    # ownership. The call returns None when everything was streamed,
+    # or a full-reply WAV path as the blocking fallback when the
+    # callback never takes ownership. Callers must duck-type via
+    # hasattr(provider, "synthesize_streaming") — it is optional and
+    # deliberately not part of the required protocol surface.
+
 
 def _companion_provider_id(
     value,

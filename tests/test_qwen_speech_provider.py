@@ -478,3 +478,171 @@ def test_split_speech_chunks_falls_back_to_clauses():
 
     assert len(chunks) > 1
     assert all(len(chunk.split()) <= 20 for chunk in chunks)
+
+
+def _streaming_provider(tmp_path, captured, monkeypatch, bound=20):
+    """Provider with a small chunk bound so streaming uses >1 chunk."""
+    from app import qwen_speech_provider
+
+    monkeypatch.setattr(
+        qwen_speech_provider, "_MAX_CHUNK_WORDS", bound
+    )
+
+    def fake_post(url, *, json, timeout):
+        captured.append(json)
+        return FakeResponse(content=_pcm_wav())
+
+    return QwenSpeechProvider(
+        endpoint_url="http://qwen.test/api/synthesize",
+        config=qwen_config(),
+        post=fake_post,
+        output_dir=tmp_path,
+    )
+
+
+_STREAM_TEXT = (
+    "One small sentence here that carries a fair number of "
+    "words so the cluster bound is reached after only a few "
+    "of them pile up together. "
+) * 4
+
+
+def test_synthesize_streaming_hands_each_chunk_to_callback_early(
+    tmp_path,
+    monkeypatch,
+):
+    captured = []
+    provider = _streaming_provider(tmp_path, captured, monkeypatch)
+
+    seen = []
+
+    def on_chunk(path):
+        # Each chunk file must exist on disk when offered.
+        import os
+
+        assert os.path.exists(path)
+        seen.append(path)
+        return True
+
+    result = provider.synthesize_streaming(
+        SpeechSynthesisRequest(
+            text=_STREAM_TEXT,
+            companion_id="companion",
+            voice_id="voice",
+        ),
+        on_chunk,
+    )
+
+    # Everything streamed: nothing left for the caller to play.
+    assert result is None
+    assert len(captured) > 1
+    assert len(seen) == len(captured)
+    assert len(set(seen)) == len(seen)
+
+
+def test_synthesize_streaming_falls_back_when_callback_declines(
+    tmp_path,
+    monkeypatch,
+):
+    captured = []
+    provider = _streaming_provider(tmp_path, captured, monkeypatch)
+
+    result = provider.synthesize_streaming(
+        SpeechSynthesisRequest(
+            text=_STREAM_TEXT,
+            companion_id="companion",
+            voice_id="voice",
+        ),
+        lambda path: False,
+    )
+
+    # Callback never took ownership: blocking contract returns one
+    # stitched WAV covering the whole reply.
+    assert result is not None
+
+    import io
+    import wave
+
+    with open(result, "rb") as handle:
+        merged = handle.read()
+    buffer = wave.open(io.BytesIO(merged), "rb")
+    gap_frames = 24000 * 0.3
+    assert buffer.getnframes() == (
+        24000 * 0.1 * len(captured)
+        + gap_frames * (len(captured) - 1)
+    )
+
+
+def test_synthesize_streaming_partial_failure_keeps_played_audio(
+    tmp_path,
+    monkeypatch,
+):
+    captured = []
+    provider = _streaming_provider(tmp_path, captured, monkeypatch)
+
+    calls = {"n": 0}
+
+    def failing_post(url, *, json, timeout):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            return FakeResponse(status_code=500, text="boom")
+        return FakeResponse(content=_pcm_wav())
+
+    provider._post = failing_post
+
+    seen = []
+
+    result = provider.synthesize_streaming(
+        SpeechSynthesisRequest(
+            text=_STREAM_TEXT,
+            companion_id="companion",
+            voice_id="voice",
+        ),
+        lambda path: seen.append(path) or True,
+    )
+
+    # Chunk 3 failed after chunks 1-2 were accepted: partial
+    # delivery is kept, no exception, nothing further to play.
+    assert result is None
+    assert len(seen) == 2
+
+
+def test_synthesize_streaming_error_before_any_chunk_propagates(
+    tmp_path,
+    monkeypatch,
+):
+    captured = []
+    provider = _streaming_provider(tmp_path, captured, monkeypatch)
+
+    def failing_post(url, *, json, timeout):
+        return FakeResponse(status_code=500, text="boom")
+
+    provider._post = failing_post
+
+    with pytest.raises(RuntimeError):
+        provider.synthesize_streaming(
+            SpeechSynthesisRequest(
+                text=_STREAM_TEXT,
+                companion_id="companion",
+                voice_id="voice",
+            ),
+            lambda path: True,
+        )
+
+
+def test_synthesize_streaming_rejects_non_callable(
+    tmp_path,
+    monkeypatch,
+):
+    captured = []
+    provider = _streaming_provider(tmp_path, captured, monkeypatch)
+
+    with pytest.raises(TypeError):
+        provider.synthesize_streaming(
+            SpeechSynthesisRequest(
+                text=_STREAM_TEXT,
+                companion_id="companion",
+                voice_id="voice",
+            ),
+            "not-callable",
+        )

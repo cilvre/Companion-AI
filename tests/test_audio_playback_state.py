@@ -13,7 +13,7 @@ def test_fallback_playback_state_is_recorded(
     monkeypatch.setattr(
         output,
         "speak_companion",
-        lambda text, volume, emotion=None: (
+        lambda text, volume, emotion=None, on_chunk=None: (
             AudioPlaybackResult(
                 requested_output_device_id=(
                     "sink.missing"
@@ -56,7 +56,7 @@ def test_playback_state_can_be_cleared(
     monkeypatch.setattr(
         output,
         "speak_companion",
-        lambda text, volume, emotion=None: (
+        lambda text, volume, emotion=None, on_chunk=None: (
             AudioPlaybackResult(
                 requested_output_device_id=(
                     "sink.missing"

@@ -373,19 +373,54 @@ class QwenSpeechProvider:
             output_dir
         ).expanduser()
 
-    def synthesize(
+    def _write_output(
         self,
-        request: SpeechSynthesisRequest,
-    ) -> str | None:
-        if not isinstance(
-            request,
-            SpeechSynthesisRequest,
-        ):
-            raise TypeError(
-                "request must be a "
-                "SpeechSynthesisRequest"
+        audio: bytes,
+        companion_id,
+    ) -> str:
+        """Persist one WAV payload to the runtime speech directory."""
+        try:
+            self.output_dir.mkdir(
+                parents=True,
+                exist_ok=True,
             )
 
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                prefix=(
+                    _qwen_output_prefix(
+                        companion_id
+                    )
+                ),
+                suffix=".wav",
+                dir=self.output_dir,
+                delete=False,
+            ) as output:
+                output.write(
+                    audio
+                )
+
+                path = output.name
+
+        except OSError as exc:
+            raise RuntimeError(
+                "Qwen TTS audio could not "
+                "be saved locally."
+            ) from exc
+
+        return path
+
+    def _synthesize_parts(
+        self,
+        request: SpeechSynthesisRequest,
+    ) -> list[bytes]:
+        """
+        Run one synthesis request per text chunk and return WAV bytes.
+
+        Shared by the blocking and streaming paths so both keep the
+        exact same request contract (only config.runtime crosses the
+        boundary, one POST per chunk, fail-closed on HTTP errors).
+        """
         chunks = _split_speech_chunks(request.text)
 
         audio_parts = []
@@ -422,38 +457,159 @@ class QwenSpeechProvider:
                 _wav_bytes(response)
             )
 
+        return audio_parts
+
+    def synthesize(
+        self,
+        request: SpeechSynthesisRequest,
+    ) -> str | None:
+        if not isinstance(
+            request,
+            SpeechSynthesisRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "SpeechSynthesisRequest"
+            )
+
+        audio_parts = self._synthesize_parts(
+            request
+        )
+
         if len(audio_parts) == 1:
             audio = audio_parts[0]
         else:
             audio = _concat_wav_chunks(audio_parts)
 
-        try:
-            self.output_dir.mkdir(
-                parents=True,
-                exist_ok=True,
+        return self._write_output(
+            audio,
+            request.companion_id,
+        )
+
+    def synthesize_streaming(
+        self,
+        request: SpeechSynthesisRequest,
+        on_chunk,
+    ) -> str | None:
+        """
+        Synthesize chunk-by-chunk, handing each WAV to on_chunk early.
+
+        Each chunk is written to its own WAV file and passed to
+        on_chunk(path) as soon as it is synthesized, so playback of
+        chunk 1 can begin while chunk 2 is still being generated.
+        on_chunk returns True when the callback takes playback
+        ownership of the file.
+
+        Returns None when every chunk was accepted by on_chunk (the
+        caller owns nothing further to play). If on_chunk never takes
+        ownership (returns falsy for the first chunk), this falls
+        back to the blocking contract: the full reply is stitched and
+        written as one file and its path is returned. A callback that
+        accepts the first chunk but fails mid-reply is treated as
+        partial delivery: remaining chunks are still synthesized and
+        offered, and None is returned (what played, played).
+
+        A synthesis error after playback already started is swallowed
+        (the loop breaks): once at least one chunk was accepted, later
+        chunk failures do not revoke the partial audio already played.
+        """
+        if not isinstance(
+            request,
+            SpeechSynthesisRequest,
+        ):
+            raise TypeError(
+                "request must be a "
+                "SpeechSynthesisRequest"
             )
 
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                prefix=(
-                    _qwen_output_prefix(
-                        request.companion_id
-                    )
+        if not callable(on_chunk):
+            raise TypeError(
+                "on_chunk must be callable"
+            )
+
+        chunks = _split_speech_chunks(request.text)
+
+        accepted_any = False
+        callback_owns = None
+        pending_parts: list[bytes] = []
+
+        for chunk_text in chunks:
+            payload = {
+                "text": chunk_text,
+                "companion_id": (
+                    request.companion_id
                 ),
-                suffix=".wav",
-                dir=self.output_dir,
-                delete=False,
-            ) as output:
-                output.write(
-                    audio
+                "voice_id": (
+                    request.voice_id
+                ),
+                "runtime": deepcopy(
+                    self.runtime_config
+                ),
+            }
+
+            if request.emotion is not None:
+                payload["emotion"] = request.emotion
+
+            try:
+                response = self._post(
+                    self.endpoint_url,
+                    json=payload,
+                    timeout=(
+                        _DEFAULT_TIMEOUT_SECONDS
+                    ),
                 )
 
-                path = output.name
+                _raise_for_qwen_error(
+                    response
+                )
 
-        except OSError as exc:
-            raise RuntimeError(
-                "Qwen TTS audio could not "
-                "be saved locally."
-            ) from exc
+                wav = _wav_bytes(response)
+            except RuntimeError:
+                if accepted_any:
+                    # Partial delivery: earlier chunks already played
+                    # or are queued. Do not fail the whole turn.
+                    break
+                raise
 
-        return path
+            if callback_owns is False:
+                # Callback declined chunk 1; collect for concat.
+                pending_parts.append(wav)
+                continue
+
+            path = self._write_output(
+                wav,
+                request.companion_id,
+            )
+
+            accepted = bool(on_chunk(path))
+
+            if accepted:
+                accepted_any = True
+                callback_owns = True
+            else:
+                if not accepted_any:
+                    callback_owns = False
+                    pending_parts.append(wav)
+                # Callback stopped accepting mid-reply: remaining
+                # chunks keep being offered but are not re-offered
+                # for concat (partial audio already played).
+                else:
+                    break
+
+        if callback_owns is True or (
+            accepted_any and not pending_parts
+        ):
+            return None
+
+        if not pending_parts:
+            return None
+
+        if len(pending_parts) == 1:
+            audio = pending_parts[0]
+        else:
+            audio = _concat_wav_chunks(pending_parts)
+
+        return self._write_output(
+            audio,
+            request.companion_id,
+        )

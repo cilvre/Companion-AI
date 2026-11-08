@@ -127,6 +127,7 @@ class CompanionAudioOutput:
         text: str | None,
         *,
         emotion: str | None = None,
+        on_chunk=None,
     ) -> bool:
         if not text or not text.strip():
             return False
@@ -143,6 +144,7 @@ class CompanionAudioOutput:
                 text,
                 volume=volume,
                 emotion=emotion,
+                on_chunk=on_chunk,
             )
 
         if result is not None:

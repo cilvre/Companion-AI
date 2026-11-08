@@ -11,6 +11,7 @@ from app.speech_provider import (
     resolve_runtime_speech_provider,
 )
 from app.speech_text import prepare_text_for_speech
+from app.streaming_playback import ChunkedAudioPlayer
 
 
 def speak_companion(
@@ -18,7 +19,19 @@ def speak_companion(
     *,
     volume: float = 1.0,
     emotion: str | None = None,
+    on_chunk=None,
 ):
+    """
+    Synthesize and play one companion reply.
+
+    When the resolved provider supports streaming synthesis, the
+    reply is played chunk-by-chunk as audio becomes ready
+    (ChunkedAudioPlayer), so time-to-first-audio is one chunk rather
+    than the whole reply. A caller-supplied on_chunk replaces the
+    default player (the callback takes playback ownership of each
+    chunk path and returns True to confirm). Providers without
+    streaming keep the blocking synthesize-then-play contract.
+    """
     if not text or not text.strip():
         print("TTS skipped: empty response.")
         return None
@@ -63,6 +76,66 @@ def speak_companion(
         f"\nGenerating "
         f"{COMPANION_DISPLAY_NAME}'s voice..."
     )
+
+    supports_streaming = hasattr(
+        provider,
+        "synthesize_streaming",
+    )
+
+    player = None
+    chunk_callback = on_chunk
+
+    if chunk_callback is None and supports_streaming:
+        player = ChunkedAudioPlayer(
+            volume=volume,
+            output_device_id=(
+                settings.output_device_id
+            ),
+            play=lambda audio_file, **kwargs: play_audio(
+                audio_file, **kwargs
+            ),
+        )
+        player.start()
+        chunk_callback = player.enqueue
+
+    if supports_streaming and chunk_callback is not None:
+        try:
+            host_output = (
+                provider.synthesize_streaming(
+                    request,
+                    chunk_callback,
+                )
+            )
+        finally:
+            if player is not None:
+                player.finish()
+                player.join()
+
+        streamed_result = (
+            player.result if player is not None else None
+        )
+
+        if (
+            player is not None
+            and player.error is not None
+        ):
+            print(
+                "TTS playback stopped: "
+                f"{player.error}"
+            )
+
+        if host_output:
+            # The callback never took ownership; play the stitched
+            # fallback like the blocking contract does.
+            return play_audio(
+                host_output,
+                volume=volume,
+                output_device_id=(
+                    settings.output_device_id
+                ),
+            )
+
+        return streamed_result
 
     host_output = provider.synthesize(
         request
