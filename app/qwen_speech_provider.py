@@ -13,7 +13,7 @@ from app.speech_provider import (
 )
 
 
-_DEFAULT_TIMEOUT_SECONDS = 180.0
+_DEFAULT_TIMEOUT_SECONDS = 300.0
 
 
 def _required_text(
@@ -160,7 +160,16 @@ def _wav_bytes(
     return content
 
 
-_MAX_CHUNK_WORDS = 60
+# Chunk bound set so a full response-capped reply (600 tokens ~ 450
+# words) synthesizes in ONE request at the reference fitment (chat
+# model at 2% GPU offload): measured 2026-11-08, 450- and 500-word
+# requests return 200 (132-137 s) beside the resident TTS model. One
+# generation means zero chunk seams — the audible loudness/pacing
+# jumps between independently generated chunks (punch #20). Chunking
+# stays as the guard for pathological replies and for cards with less
+# headroom; at full chat offload even 200-word requests OOM, so this
+# bound assumes the documented low-offload chat config.
+_MAX_CHUNK_WORDS = 450
 
 # Silence inserted between synthesized chunks. Each chunk is an
 # independent generation, so stitching them back-to-back makes the
@@ -205,9 +214,13 @@ def _pack_units(units, max_words):
     return chunks
 
 
-def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
+def _split_speech_chunks(text, max_words=None):
     """
     Split reply text into synthesis clusters of at most max_words words.
+
+    max_words defaults to _MAX_CHUNK_WORDS at call time so tests (and
+    any future per-provider override) can adjust the bound without
+    rebinding the function default.
 
     Very long single-request synthesis does not fit the 8 GB reference
     card beside the chat model (measured 2026-11-07: a ~200-word
@@ -229,6 +242,9 @@ def _split_speech_chunks(text, max_words=_MAX_CHUNK_WORDS):
         for part in _SENTENCE_SPLIT.split(text.strip())
         if part.strip()
     ]
+
+    if max_words is None:
+        max_words = _MAX_CHUNK_WORDS
 
     if not sentences:
         return [text]

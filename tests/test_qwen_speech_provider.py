@@ -121,7 +121,7 @@ def test_qwen_runtime_provider_posts_only_runtime_synthesis_state(
         not in captured["json"]
     )
 
-    assert captured["timeout"] == 180.0
+    assert captured["timeout"] == 300.0
 
     assert result.startswith(
         str(
@@ -409,12 +409,19 @@ def test_concat_wav_chunks_single_chunk_gets_no_gap():
 
 def test_qwen_runtime_provider_synthesizes_long_text_in_chunks(
     tmp_path,
+    monkeypatch,
 ):
     captured = []
 
     def fake_post(url, *, json, timeout):
         captured.append(json)
         return FakeResponse(content=_pcm_wav())
+
+    # The production bound lets a full reply fit one request; force a
+    # small bound so this test exercises the multi-chunk stitch path.
+    from app import qwen_speech_provider
+
+    monkeypatch.setattr(qwen_speech_provider, "_MAX_CHUNK_WORDS", 20)
 
     provider = QwenSpeechProvider(
         endpoint_url="http://qwen.test/api/synthesize",
