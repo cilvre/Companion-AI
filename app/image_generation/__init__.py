@@ -16,6 +16,7 @@ from app.image_generation.comfyui import (
     DEFAULT_NEGATIVE_PROMPT,
     ComfyUIConfig,
     ComfyUIProvider,
+    QWEN_WORKFLOW_VERSION,
 )
 from app.image_generation.contract import (
     IMAGE_ERROR_CODES,
@@ -33,6 +34,7 @@ __all__ = [
     "CompanionGallery",
     "ComfyUIConfig",
     "ComfyUIProvider",
+    "QWEN_WORKFLOW_VERSION",
     "DEFAULT_NEGATIVE_PROMPT",
     "IMAGE_ERROR_CODES",
     "JOB_STATES",

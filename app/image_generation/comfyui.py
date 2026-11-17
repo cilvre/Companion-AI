@@ -48,8 +48,9 @@ from app.image_generation.uploads import upload_reference_images
 PROVIDER_ID = "comfyui"
 WORKFLOW_VERSION = "text2image-v1"
 IDENTITY_WORKFLOW_VERSION = "identity-sdxl-v1"
+QWEN_WORKFLOW_VERSION = "qwen-image-v1"
 
-WORKFLOW_MODES = (WORKFLOW_VERSION, IDENTITY_WORKFLOW_VERSION)
+WORKFLOW_MODES = (WORKFLOW_VERSION, IDENTITY_WORKFLOW_VERSION, QWEN_WORKFLOW_VERSION)
 
 # The operator's validated aesthetic baseline for companion imagery
 # (skin-quality and anatomy guards). App-wide default now; a request
@@ -100,6 +101,12 @@ class ComfyUIConfig:
         instantid_control_weight=0.5,
         ipadapter_faceid_weight=0.8,
         facedetailer_denoise=0.35,
+        unet=None,
+        clip=None,
+        vae=None,
+        lora_name=None,
+        lora_strength=0.9,
+        qwen_shift=3.1,
     ):
         if not isinstance(endpoint, str) or not endpoint.strip():
             raise ImageContractError(
@@ -188,6 +195,36 @@ class ComfyUIConfig:
                 "identity_workflow template"
             )
 
+        if workflow_mode == QWEN_WORKFLOW_VERSION:
+            for name in ("unet", "clip", "vae"):
+                value = locals()[name]
+                if not isinstance(value, str) or not value.strip():
+                    raise ImageContractError(
+                        f"{name} is required for qwen-image-v1 mode"
+                    )
+            if lora_name is not None and (
+                not isinstance(lora_name, str) or not lora_name.strip()
+            ):
+                raise ImageContractError(
+                    "lora_name must be a non-empty string or None"
+                )
+            if (
+                isinstance(lora_strength, bool)
+                or not isinstance(lora_strength, (int, float))
+                or not 0.0 <= float(lora_strength) <= 2.0
+            ):
+                raise ImageContractError(
+                    "lora_strength must be a number between 0.0 and 2.0"
+                )
+            if (
+                isinstance(qwen_shift, bool)
+                or not isinstance(qwen_shift, (int, float))
+                or qwen_shift <= 0
+            ):
+                raise ImageContractError(
+                    "qwen_shift must be a positive number"
+                )
+
         for name in (
             "instantid_weight",
             "instantid_control_weight",
@@ -223,6 +260,12 @@ class ComfyUIConfig:
         self.output_prefix = output_prefix
         self.request_timeout = float(request_timeout)
         self.supported_sizes = supported_sizes
+        self.unet = unet.strip() if isinstance(unet, str) else None
+        self.clip = clip.strip() if isinstance(clip, str) else None
+        self.vae = vae.strip() if isinstance(vae, str) else None
+        self.lora_name = lora_name.strip() if isinstance(lora_name, str) else None
+        self.lora_strength = float(lora_strength)
+        self.qwen_shift = float(qwen_shift)
 
 
 class UrllibTransport:
@@ -382,6 +425,8 @@ class ComfyUIProvider:
 
     @property
     def model_name(self):
+        if self._config.workflow_mode == QWEN_WORKFLOW_VERSION:
+            return self._config.unet
         return self._config.checkpoint
 
     def seed_used(self, job_id):
@@ -461,6 +506,120 @@ class ComfyUIProvider:
                 },
             },
         }
+
+    def build_qwen_workflow(self, request, seed):
+        """API-format workflow for the qwen-image-v1 graph.
+
+        Mirrors the operator's validated Qwen-Image eval graph:
+        quantized UNET with AuraFlow sampling and CFG norm, the
+        Qwen 2.5-VL text encoder loaded via CLIPLoader, an optional
+        character LoRA at fixed strength, and the euler/simple
+        low-CFG sampler settings the LoRA was trained and
+        eye-tested against.
+        """
+
+        negative = (
+            request.negative_prompt
+            if request.negative_prompt is not None
+            else self._config.default_negative_prompt
+        )
+
+        graph = {
+            "1": {
+                "class_type": "UNETLoader",
+                "inputs": {
+                    "unet_name": self._config.unet,
+                    "weight_dtype": "default",
+                },
+            },
+            "67": {
+                "class_type": "ModelSamplingAuraFlow",
+                "inputs": {
+                    "model": ["1", 0],
+                    "shift": self._config.qwen_shift,
+                },
+            },
+            "64": {
+                "class_type": "CFGNorm",
+                "inputs": {"model": ["67", 0], "strength": 1.0},
+            },
+            "10": {
+                "class_type": "VAELoader",
+                "inputs": {"vae_name": self._config.vae},
+            },
+            "61": {
+                "class_type": "CLIPLoader",
+                "inputs": {
+                    "clip_name": self._config.clip,
+                    "type": "qwen_image",
+                },
+            },
+            "60": {
+                "class_type": "EmptyLatentImage",
+                "inputs": {
+                    "width": request.size.width,
+                    "height": request.size.height,
+                    "batch_size": 1,
+                },
+            },
+        }
+
+        model_src = ["64", 0]
+        clip_src = ["61", 0]
+
+        if self._config.lora_name is not None:
+            graph["90"] = {
+                "class_type": "LoraLoader",
+                "inputs": {
+                    "model": ["64", 0],
+                    "clip": ["61", 0],
+                    "lora_name": self._config.lora_name,
+                    "strength_model": self._config.lora_strength,
+                    "strength_clip": self._config.lora_strength,
+                },
+            }
+            model_src = ["90", 0]
+            clip_src = ["90", 1]
+
+        graph["62"] = {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"clip": clip_src, "text": request.prompt},
+        }
+        graph["63"] = {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"clip": clip_src, "text": negative},
+        }
+        graph["65"] = {
+            "class_type": "KSampler",
+            "inputs": {
+                "model": model_src,
+                "positive": ["62", 0],
+                "negative": ["63", 0],
+                "latent_image": ["60", 0],
+                "seed": seed,
+                "steps": self._config.steps,
+                "cfg": self._config.cfg,
+                "sampler_name": self._config.sampler_name,
+                "scheduler": self._config.scheduler,
+                "denoise": 1.0,
+            },
+        }
+        graph["8"] = {
+            "class_type": "VAEDecode",
+            "inputs": {"samples": ["65", 0], "vae": ["10", 0]},
+        }
+        graph["9"] = {
+            "class_type": "SaveImage",
+            "inputs": {
+                "images": ["8", 0],
+                "filename_prefix": (
+                    f"{self._config.output_prefix}/"
+                    f"{request.companion_id}"
+                ),
+            },
+        }
+
+        return graph
 
     # -- job lifecycle ----------------------------------------------------
 
@@ -584,6 +743,9 @@ class ComfyUIProvider:
         Raises ImageContractError on resolver gaps or upload
         rejection: a local, truthful rejection before any queueing.
         """
+
+        if self._config.workflow_mode == QWEN_WORKFLOW_VERSION:
+            return self.build_qwen_workflow(request, seed)
 
         if self._config.workflow_mode != IDENTITY_WORKFLOW_VERSION:
             return self.build_workflow(request, seed)
