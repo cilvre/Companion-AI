@@ -23,7 +23,13 @@ from app.audio_devices import (
 from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.image_generation.artifacts import ImageArtifactError
+from app.image_generation.comfyui import (
+    ComfyUIConfig,
+    ComfyUIProvider,
+    QWEN_WORKFLOW_VERSION,
+)
 from app.image_generation.gallery import CompanionGallery
+from app.image_generation.service import PhotoService
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
 from app.runtime_conversation import (
@@ -95,6 +101,98 @@ def _active_gallery():
     """
 
     return CompanionGallery(ACTIVE_COMPANION.id)
+
+
+# Qwen-Image model file names as installed on the image box. These
+# are fixed deployment facts of the 3090box ComfyUI install, not
+# user-facing settings; the user-facing settings are endpoint, lora,
+# and strength.
+QWEN_UNET = "split_files/diffusion_models/qwen_image_fp8_e4m3fn.safetensors"
+QWEN_CLIP = "qwen_2.5_vl_7b_fp8_scaled.safetensors"
+QWEN_VAE = "qwen_image_vae.safetensors"
+
+
+def _photo_service():
+    """Build a PhotoService from current application settings.
+
+    Returns None when image generation is disabled.
+    """
+
+    settings = APPLICATION_SETTINGS.state()
+
+    if not settings.image_enabled:
+        return None
+
+    config = ComfyUIConfig(
+        endpoint=settings.image_endpoint,
+        workflow_mode=QWEN_WORKFLOW_VERSION,
+        unet=QWEN_UNET,
+        clip=QWEN_CLIP,
+        vae=QWEN_VAE,
+        lora_name=settings.image_lora,
+        lora_strength=settings.image_strength,
+        steps=25,
+        cfg=3.1,
+        sampler_name="euler",
+        scheduler="simple",
+        request_timeout=15.0,
+    )
+
+    return PhotoService(ComfyUIProvider(config))
+
+
+def _generate_photo(description):
+    """One shared photo call for both triggers.
+
+    Returns the PhotoService result dict, or a truthful failure dict
+    when image generation is disabled.
+    """
+
+    service = _photo_service()
+
+    if service is None:
+        return {
+            "ok": False,
+            "error_code": "invalid_request",
+            "detail": "image generation is disabled",
+        }
+
+    return service.request_photo(
+        ACTIVE_COMPANION.id,
+        description=description,
+    )
+
+
+def _fulfill_turn_photos(turn):
+    """Generate and attach companion-authored photos for a turn.
+
+    Runs on a background thread after the turn response has been
+    sent: a slow render never delays the reply. Each artifact is
+    attached to the newest durable companion message, which is the
+    turn's own reply, so the browser's transcript poll picks the
+    image up as soon as it lands.
+    """
+
+    for description in getattr(turn, "photo_requests", ()):
+        result = _generate_photo(description)
+
+        if result.get("ok"):
+            try:
+                ACTIVE_SESSION.attach_last_image_to_message(
+                    result["artifact"]["artifact_id"]
+                )
+            except Exception:
+                pass
+
+
+def _start_photos_background(turn):
+    thread = Thread(
+        target=_fulfill_turn_photos,
+        args=(turn,),
+        daemon=True,
+        name="companion-photo",
+    )
+    thread.start()
 
 
 def _serialize_application_settings():
@@ -245,11 +343,15 @@ class CompanionRequestHandler(
         message,
         *,
         status=400,
+        error_code=None,
     ):
+        payload = {"error": message}
+
+        if error_code:
+            payload["error_code"] = error_code
+
         self._send_json(
-            {
-                "error": message,
-            },
+            payload,
             status=status,
         )
 
@@ -1055,6 +1157,9 @@ class CompanionRequestHandler(
                 turn.emotion,
             )
 
+        if getattr(turn, "photo_requests", ()):
+            _start_photos_background(turn)
+
         try:
             self._send_json(
                 {
@@ -1067,6 +1172,48 @@ class CompanionRequestHandler(
             # independently in its background thread.
             RUNTIME_STATE.end_turn()
 
+
+    def _handle_gallery_generate(self):
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        description = payload.get("description")
+
+        if description is not None and not isinstance(
+            description,
+            str,
+        ):
+            self._send_json_error(
+                "description must be a string or null"
+            )
+            return
+
+        result = _generate_photo(description)
+
+        if not result.get("ok"):
+            self._send_json_error(
+                result.get("detail", "photo generation failed"),
+                error_code=result.get("error_code"),
+                status=502,
+            )
+            return
+
+        self._send_json(
+            {
+                "photo": result["artifact"],
+                "prompt": result["prompt"],
+                "seed": result["seed"],
+            }
+        )
 
     def _handle_settings(self):
         try:
@@ -1325,6 +1472,10 @@ class CompanionRequestHandler(
 
         if parsed.path == "/api/settings":
             self._handle_settings()
+            return
+
+        if parsed.path == "/api/gallery/generate":
+            self._handle_gallery_generate()
             return
 
         if parsed.path == "/api/gallery/delete":

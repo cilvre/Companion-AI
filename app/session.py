@@ -489,6 +489,45 @@ class CompanionSession:
 
             return turn
 
+    def attach_last_image_to_message(self, artifact_id):
+        """Link a gallery artifact to the newest durable companion message.
+
+        Used by the photo path right after a turn completes: the
+        artifact is attached to the companion message that just
+        landed, so the transcript's image enrichment picks it up on
+        the browser's next poll. Fails soft (returns False) when no
+        durable store or no durable companion message exists.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return False
+
+            message_id = None
+
+            for entry in reversed(self._transcript):
+                if (
+                    entry.role == "companion"
+                    and entry.message_id is not None
+                ):
+                    message_id = entry.message_id
+                    break
+
+            if message_id is None:
+                return False
+
+            try:
+                self._runtime_store.attach_message_image(
+                    message_id,
+                    artifact_id,
+                )
+            except Exception:
+                return False
+
+            return True
+
     def message_images_map(self, message_ids):
         """
         Map message id to linked gallery artifact ids.

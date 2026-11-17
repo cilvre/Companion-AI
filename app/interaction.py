@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from app.conversation import ask_companion
 from app.emotion import TAG_LENIENT, parse_emotion_tag
+from app.photo_markers import extract_photo_markers
 from app.memory import (
     analyze_user_memories,
     extract_memories,
@@ -23,6 +24,7 @@ class CompanionTurn:
     source: str
     kind: str
     emotion: str | None = None
+    photo_requests: tuple = ()
 
 
 def _clarification_turn_guidance(
@@ -220,12 +222,20 @@ def process_companion_turn(
     # for delivery-voice and expression consumers.
     emotion, answer = parse_emotion_tag(answer, mode=TAG_LENIENT)
 
+    # Photo markers are machine-readable intent, not prose: stripped
+    # here so display, persistence, memory extraction, and speech all
+    # see clean text. The descriptions travel on the turn for the
+    # photo consumer (the web layer), same lifecycle as the emotion
+    # label.
+    answer, photo_requests = extract_photo_markers(answer)
+
     if not answer:
         return CompanionTurn(
             user_text=text,
             response_text=None,
             source=source,
             kind="no_response",
+            photo_requests=photo_requests,
         )
 
     # Do not make a proposition pending unless the companion actually
@@ -251,4 +261,5 @@ def process_companion_turn(
         source=source,
         kind="conversation",
         emotion=emotion,
+        photo_requests=photo_requests,
     )

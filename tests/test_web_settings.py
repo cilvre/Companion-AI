@@ -133,6 +133,10 @@ def test_get_settings_returns_safe_defaults(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
+        "image_enabled": False,
+        "image_endpoint": "http://192.168.1.92:8189",
+        "image_lora": "vlnry_v5b_ship.safetensors",
+        "image_strength": 0.9,
     }
 
 
@@ -270,6 +274,10 @@ def test_state_includes_application_settings(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
+        "image_enabled": False,
+        "image_endpoint": "http://192.168.1.92:8189",
+        "image_lora": "vlnry_v5b_ship.safetensors",
+        "image_strength": 0.9,
     }
 
 
@@ -486,6 +494,10 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
         "output_device_id": None,
         "startup_companion_mode": "choose",
         "default_companion_id": None,
+        "image_enabled": False,
+        "image_endpoint": "http://192.168.1.92:8189",
+        "image_lora": "vlnry_v5b_ship.safetensors",
+        "image_strength": 0.9,
     }
 
     for field_name in (

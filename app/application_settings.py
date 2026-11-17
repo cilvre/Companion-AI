@@ -44,6 +44,10 @@ SETTING_FIELDS = frozenset(
         "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
+        "image_enabled",
+        "image_endpoint",
+        "image_lora",
+        "image_strength",
     }
 )
 
@@ -72,6 +76,10 @@ class ApplicationSettings:
         SpeechProviderSelection
         | None
     ) = None
+    image_enabled: bool = False
+    image_endpoint: str = "http://192.168.1.92:8189"
+    image_lora: str = "vlnry_v5b_ship.safetensors"
+    image_strength: float = 0.9
 
 
 def _validate_optional_string(
@@ -256,6 +264,39 @@ def _settings_from_mapping(
             "when startup_companion_mode is choose"
         )
 
+    image_enabled = values.get("image_enabled", False)
+    if not isinstance(image_enabled, bool):
+        raise TypeError("image_enabled must be a boolean")
+
+    image_endpoint = values.get(
+        "image_endpoint",
+        "http://192.168.1.92:8189",
+    )
+    if not isinstance(image_endpoint, str) or not image_endpoint.strip():
+        raise ValueError("image_endpoint must be a non-empty string")
+    image_endpoint = image_endpoint.strip()
+    if not image_endpoint.startswith(("http://", "https://")):
+        raise ValueError("image_endpoint must be an http(s) URL")
+
+    image_lora = values.get(
+        "image_lora",
+        "vlnry_v5b_ship.safetensors",
+    )
+    if not isinstance(image_lora, str) or not image_lora.strip():
+        raise ValueError("image_lora must be a non-empty string")
+    image_lora = image_lora.strip()
+
+    image_strength = values.get("image_strength", 0.9)
+    if (
+        isinstance(image_strength, bool)
+        or not isinstance(image_strength, (int, float))
+        or not 0.0 <= float(image_strength) <= 2.0
+    ):
+        raise ValueError(
+            "image_strength must be a number between 0.0 and 2.0"
+        )
+    image_strength = float(image_strength)
+
     return ApplicationSettings(
         microphone_mode=microphone_mode,
         microphone_device_id=(
@@ -273,6 +314,10 @@ def _settings_from_mapping(
         ),
         chat_model=chat_model,
         speech_provider=speech_provider,
+        image_enabled=image_enabled,
+        image_endpoint=image_endpoint,
+        image_lora=image_lora,
+        image_strength=image_strength,
     )
 
 
