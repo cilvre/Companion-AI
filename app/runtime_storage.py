@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 
-RUNTIME_SCHEMA_VERSION = 2
+RUNTIME_SCHEMA_VERSION = 3
 
 _REQUIRED_V1_TABLES = frozenset(
     {
@@ -58,6 +58,31 @@ _REQUIRED_V2_TABLES = _REQUIRED_V1_TABLES | frozenset(
 _REQUIRED_V2_COLUMNS = {
     **_REQUIRED_V1_COLUMNS,
     "conversation_message_images": frozenset(
+        {
+            "sequence",
+            "message_id",
+            "artifact_id",
+            "created_at",
+        }
+    ),
+}
+
+# Schema v3 adds one table: durable links from conversation
+# messages to retained speech artifacts. Speech is a parallel
+# table rather than a kind column on the image links because the
+# cardinality differs: a message may own many images but at most
+# one retained speech artifact (regeneration replaces it). Links
+# cascade with their message; artifact files live in the speech
+# store with an independent lifecycle.
+_REQUIRED_V3_TABLES = _REQUIRED_V2_TABLES | frozenset(
+    {
+        "conversation_message_speech",
+    }
+)
+
+_REQUIRED_V3_COLUMNS = {
+    **_REQUIRED_V2_COLUMNS,
+    "conversation_message_speech": frozenset(
         {
             "sequence",
             "message_id",
@@ -281,6 +306,54 @@ def _migrate_v1_to_v2(
     )
 
 
+def _create_message_speech_table(
+    cur,
+):
+    cur.execute(
+        """
+        CREATE TABLE conversation_message_speech (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL
+                UNIQUE
+                CHECK (
+                    length(trim(message_id)) > 0
+                ),
+            artifact_id TEXT NOT NULL
+                CHECK (
+                    length(trim(artifact_id)) > 0
+                ),
+            created_at TIMESTAMP NOT NULL
+                DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (
+                message_id
+            )
+            REFERENCES conversation_messages (
+                message_id
+            )
+            ON DELETE CASCADE
+        )
+        """
+    )
+
+
+def _migrate_v2_to_v3(
+    cur,
+):
+    """Additive v2 -> v3 migration: speech link table plus bump."""
+
+    _create_message_speech_table(
+        cur
+    )
+
+    cur.execute(
+        """
+        UPDATE runtime_schema
+        SET schema_version = 3
+        WHERE id = 1
+        """
+    )
+
+
 def _validate_schema_shape(
     cur,
     required_tables,
@@ -398,6 +471,16 @@ def _validate_v2_schema(
     )
 
 
+def _validate_v3_schema(
+    cur,
+):
+    _validate_schema_shape(
+        cur,
+        _REQUIRED_V3_TABLES,
+        _REQUIRED_V3_COLUMNS,
+    )
+
+
 def init_runtime_storage(
     runtime_db,
 ):
@@ -467,6 +550,10 @@ def init_runtime_storage(
                 cur
             )
 
+            _create_message_speech_table(
+                cur
+            )
+
         version = _read_schema_version(
             cur
         )
@@ -492,6 +579,20 @@ def init_runtime_storage(
 
             version = 2
 
+        if version == 2:
+            # Validate the declared v2 shape before migrating so a
+            # corrupted v2 database fails closed instead of being
+            # migrated into an invalid v3 shape.
+            _validate_v2_schema(
+                cur
+            )
+
+            _migrate_v2_to_v3(
+                cur
+            )
+
+            version = 3
+
         if version < RUNTIME_SCHEMA_VERSION:
             raise RuntimeStorageError(
                 "Runtime database schema migration "
@@ -499,7 +600,7 @@ def init_runtime_storage(
                 "implemented."
             )
 
-        _validate_v2_schema(
+        _validate_v3_schema(
             cur
         )
 
@@ -701,3 +802,166 @@ def list_exchange_message_images(
         )
 
     return images_by_message
+
+
+def link_message_speech(
+    runtime_db,
+    message_id,
+    artifact_id,
+):
+    """
+    Record durably that a conversation message owns a speech artifact.
+
+    One message owns at most one retained speech artifact: linking a
+    new artifact replaces the previous one (regeneration semantics).
+    The message must already exist, so links can never be created for
+    messages that were never stored.
+    """
+
+    message_id = _require_nonblank(
+        message_id,
+        "message_id",
+    )
+    artifact_id = _require_nonblank(
+        artifact_id,
+        "artifact_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        conn.execute(
+            "PRAGMA foreign_keys = ON"
+        )
+
+        known_message = conn.execute(
+            """
+            SELECT 1
+            FROM conversation_messages
+            WHERE message_id = ?
+            LIMIT 1
+            """,
+            (
+                message_id,
+            ),
+        ).fetchone()
+
+        if known_message is None:
+            raise RuntimeStorageError(
+                f"Cannot link speech to unknown "
+                f"conversation message "
+                f"{message_id!r}."
+            )
+
+        conn.execute(
+            """
+            INSERT INTO conversation_message_speech
+                (
+                    message_id,
+                    artifact_id
+                )
+            VALUES (?, ?)
+            ON CONFLICT (message_id) DO
+                UPDATE SET
+                    artifact_id = excluded.artifact_id,
+                    created_at =
+                        CURRENT_TIMESTAMP
+            """,
+            (
+                message_id,
+                artifact_id,
+            ),
+        )
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+
+def list_message_speech(
+    runtime_db,
+    message_id,
+):
+    """Artifact id of the speech linked to one message, or None."""
+
+    message_id = _require_nonblank(
+        message_id,
+        "message_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        row = conn.execute(
+            """
+            SELECT artifact_id
+            FROM conversation_message_speech
+            WHERE message_id = ?
+            """,
+            (
+                message_id,
+            ),
+        ).fetchone()
+
+    finally:
+        conn.close()
+
+    if row is None:
+        return None
+
+    return row[0]
+
+
+def list_exchange_message_speech(
+    runtime_db,
+    exchange_id,
+):
+    """
+    Map message id to its speech artifact id for one exchange.
+
+    Messages without speech are absent from the map.
+    """
+
+    exchange_id = _require_nonblank(
+        exchange_id,
+        "exchange_id",
+    )
+
+    conn = sqlite3.connect(
+        Path(runtime_db).expanduser()
+    )
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                links.message_id,
+                links.artifact_id
+            FROM conversation_message_speech
+                AS links
+            JOIN conversation_messages
+                AS messages
+                ON messages.message_id =
+                    links.message_id
+            WHERE messages.exchange_id = ?
+            ORDER BY
+                messages.ordinal,
+                links.sequence
+            """,
+            (
+                exchange_id,
+            ),
+        ).fetchall()
+
+    finally:
+        conn.close()
+
+    return {
+        message_id: artifact_id
+        for message_id, artifact_id in rows
+    }

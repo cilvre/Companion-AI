@@ -2545,3 +2545,37 @@ textarea.creator-text-answer {
     justify-content: center;
   }
 }
+
+.message-speech {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.speech-play {
+  border: 1px solid var(--border, #444);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.speech-regenerate {
+  border: 1px solid var(--border, #444);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+
+.speech-regenerate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

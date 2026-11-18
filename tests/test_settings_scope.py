@@ -87,6 +87,7 @@ def test_runtime_payload_hides_preflight_infrastructure():
         "image_endpoint": "http://192.168.1.92:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
+        "retained_speech_cap": 100,
     }
 
     assert (

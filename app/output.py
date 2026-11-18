@@ -133,6 +133,7 @@ class CompanionAudioOutput:
         presentation: PresentationState | None = None,
         emotion: str | None = None,
         on_chunk=None,
+        on_artifact=None,
     ) -> bool:
         """Speak one companion reply under its turn's presentation state.
 
@@ -161,6 +162,7 @@ class CompanionAudioOutput:
                 emotion=state.emotion or emotion,
                 speech_seed=state.speech_seed,
                 on_chunk=on_chunk,
+                on_artifact=on_artifact,
             )
 
         if result is not None:

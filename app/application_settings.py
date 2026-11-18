@@ -48,6 +48,7 @@ SETTING_FIELDS = frozenset(
         "image_endpoint",
         "image_lora",
         "image_strength",
+        "retained_speech_cap",
     }
 )
 
@@ -80,6 +81,7 @@ class ApplicationSettings:
     image_endpoint: str = "http://192.168.1.92:8189"
     image_lora: str = "vlnry_v5b_ship.safetensors"
     image_strength: float = 0.9
+    retained_speech_cap: int = 100
 
 
 def _validate_optional_string(
@@ -297,6 +299,16 @@ def _settings_from_mapping(
         )
     image_strength = float(image_strength)
 
+    retained_speech_cap = values.get("retained_speech_cap", 100)
+    if (
+        isinstance(retained_speech_cap, bool)
+        or not isinstance(retained_speech_cap, int)
+        or retained_speech_cap < 0
+    ):
+        raise ValueError(
+            "retained_speech_cap must be a non-negative integer"
+        )
+
     return ApplicationSettings(
         microphone_mode=microphone_mode,
         microphone_device_id=(
@@ -318,6 +330,7 @@ def _settings_from_mapping(
         image_endpoint=image_endpoint,
         image_lora=image_lora,
         image_strength=image_strength,
+        retained_speech_cap=retained_speech_cap,
     )
 
 

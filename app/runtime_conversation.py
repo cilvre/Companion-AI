@@ -1812,6 +1812,169 @@ class RuntimeConversationStore:
             in images_by_message.items()
         }
 
+    def attach_message_speech(
+        self,
+        message_id,
+        artifact_id,
+    ):
+        """
+        Link one retained speech artifact to one durable message.
+
+        One message owns at most one retained speech artifact:
+        attaching a new artifact replaces the previous link
+        (regeneration semantics). The link cascades with its
+        message; the artifact file lives in the speech store with an
+        independent lifecycle.
+
+        Fails closed when the message does not exist, so a link can
+        never point at a message this companion does not own.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        artifact_id = _clean_nonempty_text(
+            artifact_id,
+            label="artifact_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            message_row = conn.execute(
+                """
+                SELECT 1
+                FROM conversation_messages
+                WHERE message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+            if message_row is None:
+                raise RuntimeConversationError(
+                    "Message does not exist."
+                )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_message_speech
+                (
+                    message_id,
+                    artifact_id
+                )
+                VALUES (?, ?)
+                ON CONFLICT (message_id) DO UPDATE SET
+                    artifact_id = excluded.artifact_id,
+                    created_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    message_id,
+                    artifact_id,
+                ),
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+    def load_message_speech(
+        self,
+        message_id,
+    ):
+        """
+        Load the speech artifact id linked to one message, or None.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            row = conn.execute(
+                """
+                SELECT artifact_id
+                FROM conversation_message_speech
+                WHERE message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+        finally:
+            conn.close()
+
+        if row is None:
+            return None
+
+        return row[0]
+
+    def load_message_speech_map(
+        self,
+        message_ids,
+    ):
+        """
+        Load speech artifact ids for many messages in one query.
+
+        Returns a mapping of message id to artifact id. Only
+        messages with a speech link appear in the mapping.
+        """
+
+        message_ids = [
+            _clean_nonempty_text(
+                message_id,
+                label="message_id",
+            )
+            for message_id in message_ids
+        ]
+
+        if not message_ids:
+            return {}
+
+        conn = self._connect()
+
+        try:
+            placeholders = ", ".join(
+                "?"
+                for _ in message_ids
+            )
+
+            rows = conn.execute(
+                f"""
+                SELECT
+                    message_id,
+                    artifact_id
+                FROM conversation_message_speech
+                WHERE message_id IN ({placeholders})
+                ORDER BY sequence ASC
+                """,
+                message_ids,
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        return {
+            message_id: artifact_id
+            for message_id, artifact_id in rows
+        }
+
     def load_visible_messages(
         self,
     ):

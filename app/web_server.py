@@ -30,6 +30,10 @@ from app.image_generation.comfyui import (
 )
 from app.image_generation.gallery import CompanionGallery
 from app.image_generation.service import PhotoService
+from app.speech_artifacts import (
+    SpeechArtifactError,
+    SpeechArtifactStore,
+)
 from app.output import AUDIO_OUTPUT
 from app.paths import PROJECT_ROOT
 from app.runtime_conversation import (
@@ -278,6 +282,30 @@ def _turn_payload(turn):
     return payload
 
 
+def _retain_speech_artifact(artifact_id):
+    """Attach a freshly retained speech artifact to its message.
+
+    Runs on the speech thread after playback. Attaching fails soft;
+    the retention cap then prunes the oldest overflow so the store
+    stays bounded without a separate maintenance pass.
+    """
+
+    try:
+        ACTIVE_SESSION.attach_last_speech_to_message(
+            artifact_id
+        )
+    except Exception as exc:
+        print(f"Speech attach failed: {exc}")
+
+    try:
+        cap = APPLICATION_SETTINGS.state().retained_speech_cap
+        SpeechArtifactStore(
+            ACTIVE_COMPANION.id
+        ).enforce_cap(cap)
+    except Exception as exc:
+        print(f"Speech cap enforcement failed: {exc}")
+
+
 def _speak_background_worker(text, presentation=None, emotion=None):
     # Text success survives speech failure: the turn has already been
     # delivered, so a synthesis error is logged, never propagated.
@@ -286,6 +314,7 @@ def _speak_background_worker(text, presentation=None, emotion=None):
             text,
             presentation=presentation,
             emotion=emotion,
+            on_artifact=_retain_speech_artifact,
         )
     except Exception as exc:
         print(
@@ -788,9 +817,33 @@ class CompanionRequestHandler(
             )
             return
 
-        entries = ACTIVE_SESSION.entries_after(
-            after
-        )
+        # A small inclusive tail (since=last-2) lets the poll re-check
+        # the newest rows for media that attached after they first
+        # streamed; in-place media updates are idempotent.
+        raw_since = query.get("since", [None])[0]
+
+        if raw_since is not None:
+            try:
+                since = int(raw_since)
+            except ValueError:
+                self._send_json_error(
+                    "since must be an integer"
+                )
+                return
+
+            if since < 0:
+                self._send_json_error(
+                    "since must not be negative"
+                )
+                return
+
+            entries = ACTIVE_SESSION.entries_at_or_after(
+                since
+            )
+        else:
+            entries = ACTIVE_SESSION.entries_after(
+                after
+            )
 
         payload = [
             _serialize_transcript_entry(entry)
@@ -883,6 +936,21 @@ class CompanionRequestHandler(
                 except Exception:
                     images_by_message = {}
 
+        speech_by_message = {}
+
+        if message_ids:
+            lookup = getattr(
+                ACTIVE_SESSION,
+                "message_speech_map",
+                None,
+            )
+
+            if callable(lookup):
+                try:
+                    speech_by_message = lookup(message_ids)
+                except Exception:
+                    speech_by_message = {}
+
         for entry in entries:
             entry["images"] = list(
                 images_by_message.get(
@@ -890,6 +958,192 @@ class CompanionRequestHandler(
                     (),
                 )
             )
+            entry["speech"] = speech_by_message.get(
+                entry.get("message_id")
+            )
+
+    def _serve_speech(self, parsed):
+        artifact_ids = parse_qs(parsed.query).get(
+            "artifact_id",
+            [],
+        )
+
+        artifact_id = (
+            artifact_ids[0].strip()
+            if artifact_ids
+            else ""
+        )
+
+        if not artifact_id:
+            self._send_json_error(
+                "artifact_id is required"
+            )
+            return
+
+        try:
+            store = SpeechArtifactStore(
+                ACTIVE_COMPANION.id
+            )
+            content = store.read_bytes(artifact_id)
+        except SpeechArtifactError as exc:
+            self._send_json_error(
+                f"Speech could not be read: {exc}",
+                status=404,
+            )
+            return
+
+        self._send_bytes(
+            content,
+            content_type="audio/wav",
+        )
+
+    def _handle_speech_regenerate(self):
+        """Re-synthesize one companion message's speech with a fresh take.
+
+        Regeneration is an explicit new synthesis (new seed, so a
+        genuinely different delivery); the stored original of the
+        new take replaces the message's speech link. The browser
+        plays the result from history rather than the host speaking
+        it again, so this path synthesizes without host playback.
+        """
+
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._send_json_error(str(exc))
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json_error(
+                "JSON body must be an object"
+            )
+            return
+
+        message_id = str(
+            payload.get("message_id") or ""
+        ).strip()
+
+        if not message_id:
+            self._send_json_error(
+                "message_id is required"
+            )
+            return
+
+        text = ACTIVE_SESSION.companion_message_text(
+            message_id
+        )
+
+        if text is None:
+            self._send_json_error(
+                "No companion message with that id",
+                status=404,
+            )
+            return
+
+        from app.presentation_state import (
+            build_presentation_state,
+        )
+        from app.speech_output import _retain_speech
+
+        state = build_presentation_state(None)
+
+        # Synthesize without host playback: decline every chunk so
+        # the provider returns one stitched file, then retain it and
+        # replace this message's speech link.
+        from app.application_settings import APPLICATION_SETTINGS as _AS
+        from app.speech_provider import (
+            resolve_runtime_speech_provider,
+        )
+        from app.speech_provider import SpeechSynthesisRequest
+        from app.speech_text import prepare_text_for_speech
+
+        settings = _AS.state()
+        spoken_text = prepare_text_for_speech(text)
+
+        if not spoken_text:
+            self._send_json_error(
+                "That message has no spoken content",
+                status=400,
+            )
+            return
+
+        try:
+            provider = (
+                resolve_runtime_speech_provider(
+                    ACTIVE_COMPANION.voice_provider,
+                    settings.speech_provider,
+                )
+            )
+            request = SpeechSynthesisRequest(
+                text=spoken_text,
+                companion_id=ACTIVE_COMPANION.id,
+                voice_id=ACTIVE_COMPANION.voice_name,
+                emotion=state.emotion,
+                speech_seed=state.speech_seed,
+            )
+
+            if hasattr(
+                provider,
+                "synthesize_streaming",
+            ):
+                host_output = (
+                    provider.synthesize_streaming(
+                        request,
+                        lambda path: False,
+                    )
+                )
+            else:
+                host_output = provider.synthesize(request)
+        except Exception as exc:
+            print(f"\nREGENERATE ERROR: {exc}\n")
+            self._send_json_error(
+                "Speech could not be regenerated.",
+                status=502,
+            )
+            return
+
+        if not host_output:
+            self._send_json_error(
+                "Speech could not be regenerated.",
+                status=502,
+            )
+            return
+
+        artifact_id = _retain_speech(
+            [],
+            host_output,
+            emotion=state.emotion,
+            speech_seed=state.speech_seed,
+            generation_seconds=None,
+        )
+
+        if not artifact_id:
+            self._send_json_error(
+                "Speech could not be retained.",
+                status=500,
+            )
+            return
+
+        ACTIVE_SESSION.attach_speech_to_message(
+            message_id,
+            artifact_id,
+        )
+
+        try:
+            SpeechArtifactStore(
+                ACTIVE_COMPANION.id
+            ).enforce_cap(settings.retained_speech_cap)
+        except Exception as exc:
+            print(f"Speech cap enforcement failed: {exc}")
+
+        self._send_json(
+            {
+                "speech": {
+                    "artifact_id": artifact_id,
+                    "message_id": message_id,
+                }
+            }
+        )
 
     def _serve_avatar(self):
         avatar = ACTIVE_COMPANION.avatar_for()
@@ -1461,10 +1715,18 @@ class CompanionRequestHandler(
             self._serve_gallery_image(parsed)
             return
 
+        if path == "/api/speech":
+            self._serve_speech(parsed)
+            return
+
         self.send_error(404)
 
     def do_POST(self):
         parsed = urlparse(self.path)
+
+        if parsed.path == "/api/speech/regenerate":
+            self._handle_speech_regenerate()
+            return
 
         if (
             parsed.path
@@ -1522,6 +1784,17 @@ def create_server(
     host="127.0.0.1",
     port=8765,
 ):
+    # Crash-safe filesystem ownership (milestone 1 pattern): speech
+    # stores commit bytes before records, so leftovers here can only
+    # be crash debris. Idempotent and failure-tolerant.
+    try:
+        if ACTIVE_COMPANION is not None:
+            SpeechArtifactStore(
+                ACTIVE_COMPANION.id
+            ).reconcile_orphans()
+    except Exception as exc:
+        print(f"Speech orphan reconcile skipped: {exc}")
+
     server = CompanionHTTPServer(
         (host, port),
         CompanionRequestHandler,

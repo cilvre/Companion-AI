@@ -119,6 +119,7 @@ def test_init_creates_versioned_runtime_schema(
         "conversation_exchanges",
         "conversation_messages",
         "conversation_message_images",
+        "conversation_message_speech",
     }
 
     conn = sqlite3.connect(
@@ -671,7 +672,7 @@ def create_v1_database(
         conn.close()
 
 
-def test_v1_database_migrates_to_v2_additively(
+def test_v1_database_migrates_to_current_schema_additively(
     tmp_path,
 ):
     db = tmp_path / "runtime.db"
@@ -691,6 +692,7 @@ def test_v1_database_migrates_to_v2_additively(
         "conversation_exchanges",
         "conversation_messages",
         "conversation_message_images",
+        "conversation_message_speech",
     }
 
     conn = sqlite3.connect(

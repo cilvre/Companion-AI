@@ -12,6 +12,66 @@ from app.speech_provider import (
 )
 from app.speech_text import prepare_text_for_speech
 from app.streaming_playback import ChunkedAudioPlayer
+from app.speech_artifacts import (
+    SpeechArtifactStore,
+    SpeechProvenance,
+)
+from app.qwen_speech_provider import _concat_wav_chunks
+
+
+def _retain_speech(chunk_paths, stitched_path, *, emotion, speech_seed, generation_seconds):
+    """Stitch played chunks into one WAV and store it as a retained artifact.
+
+    Returns the stored artifact id, or None when nothing could be
+    retained. Retention failure never breaks speech: the audio has
+    already played, and the text turn stands on its own.
+    """
+
+    try:
+        if stitched_path is not None:
+            with open(stitched_path, "rb") as handle:
+                data = handle.read()
+        else:
+            chunks = []
+            for chunk_path in chunk_paths:
+                try:
+                    with open(chunk_path, "rb") as handle:
+                        chunks.append(handle.read())
+                except OSError:
+                    continue
+            if not chunks:
+                return None
+            data = (
+                chunks[0]
+                if len(chunks) == 1
+                else _concat_wav_chunks(chunks)
+            )
+
+        store = SpeechArtifactStore(ACTIVE_COMPANION.id)
+        record = store.store(
+            data=data,
+            provenance=SpeechProvenance(
+                provider_id=(
+                    ACTIVE_COMPANION.voice_provider
+                    or "unknown"
+                ),
+                model=(
+                    ACTIVE_COMPANION.voice_name
+                    or "unknown"
+                ),
+                voice_id=(
+                    ACTIVE_COMPANION.voice_name
+                    or "unknown"
+                ),
+                emotion=emotion,
+                seed=speech_seed,
+                generation_seconds=generation_seconds,
+            ),
+        )
+        return record.artifact_id
+    except Exception as exc:
+        print(f"Speech retention skipped: {exc}")
+        return None
 
 
 def speak_companion(
@@ -21,6 +81,7 @@ def speak_companion(
     emotion: str | None = None,
     speech_seed: int | None = None,
     on_chunk=None,
+    on_artifact=None,
 ):
     """
     Synthesize and play one companion reply.
@@ -87,6 +148,12 @@ def speak_companion(
     player = None
     chunk_callback = on_chunk
 
+    retained_chunks = []
+
+    def _tee_chunk(path):
+        retained_chunks.append(path)
+        return chunk_callback(path)
+
     if chunk_callback is None and supports_streaming:
         player = ChunkedAudioPlayer(
             volume=volume,
@@ -101,12 +168,19 @@ def speak_companion(
         chunk_callback = player.enqueue
 
     if supports_streaming and chunk_callback is not None:
+        tee = _tee_chunk  # chunk_callback is final here (player or caller)
         try:
+            import time as _time
+
+            synth_started = _time.monotonic()
             host_output = (
                 provider.synthesize_streaming(
                     request,
-                    chunk_callback,
+                    tee,
                 )
+            )
+            synth_seconds = (
+                _time.monotonic() - synth_started
             )
         finally:
             if player is not None:
@@ -129,28 +203,67 @@ def speak_companion(
         if host_output:
             # The callback never took ownership; play the stitched
             # fallback like the blocking contract does.
-            return play_audio(
+            result = play_audio(
                 host_output,
                 volume=volume,
                 output_device_id=(
                     settings.output_device_id
                 ),
             )
+            if on_artifact is not None:
+                artifact_id = _retain_speech(
+                    [],
+                    host_output,
+                    emotion=emotion,
+                    speech_seed=speech_seed,
+                    generation_seconds=synth_seconds,
+                )
+                if artifact_id:
+                    on_artifact(artifact_id)
+            return result
+
+        if on_artifact is not None and retained_chunks:
+            artifact_id = _retain_speech(
+                retained_chunks,
+                None,
+                emotion=emotion,
+                speech_seed=speech_seed,
+                generation_seconds=synth_seconds,
+            )
+            if artifact_id:
+                on_artifact(artifact_id)
 
         return streamed_result
 
+    import time as _time
+
+    synth_started = _time.monotonic()
     host_output = provider.synthesize(
         request
     )
+    synth_seconds = _time.monotonic() - synth_started
 
     if not host_output:
         print("TTS skipped: empty response.")
         return None
 
-    return play_audio(
+    result = play_audio(
         host_output,
         volume=volume,
         output_device_id=(
             settings.output_device_id
         ),
     )
+
+    if on_artifact is not None:
+        artifact_id = _retain_speech(
+            [],
+            host_output,
+            emotion=emotion,
+            speech_seed=speech_seed,
+            generation_seconds=synth_seconds,
+        )
+        if artifact_id:
+            on_artifact(artifact_id)
+
+    return result

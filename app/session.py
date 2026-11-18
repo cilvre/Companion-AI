@@ -547,6 +547,118 @@ class CompanionSession:
                 message_ids
             )
 
+    def attach_last_speech_to_message(self, artifact_id):
+        """Link a retained speech artifact to the newest durable companion message.
+
+        Used by the speech path right after a turn's audio is stored:
+        the artifact is attached to the companion message that just
+        landed, so the transcript's speech enrichment picks it up on
+        the browser's next poll. Fails soft (returns False) when no
+        durable store or no durable companion message exists.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return False
+
+            message_id = None
+
+            for entry in reversed(self._transcript):
+                if (
+                    entry.role == "companion"
+                    and entry.message_id is not None
+                ):
+                    message_id = entry.message_id
+                    break
+
+            if message_id is None:
+                return False
+
+            try:
+                self._runtime_store.attach_message_speech(
+                    message_id,
+                    artifact_id,
+                )
+            except Exception:
+                return False
+
+            return True
+
+    def attach_speech_to_message(self, message_id, artifact_id):
+        """Link a retained speech artifact to one specific durable message.
+
+        Used by regeneration: the new artifact replaces the link on
+        the message the user regenerated, whatever its position in
+        the transcript. Fails soft when no durable store exists.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return False
+
+            try:
+                self._runtime_store.attach_message_speech(
+                    message_id,
+                    artifact_id,
+                )
+            except Exception:
+                return False
+
+            return True
+
+    def companion_message_text(self, message_id):
+        """Text of one durable companion message, or None if absent.
+
+        Regeneration re-synthesizes the message the user chose, so
+        the handler needs its stored text and must confirm the
+        message belongs to the companion (not the user).
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return None
+
+            try:
+                messages = (
+                    self._runtime_store.load_visible_messages()
+                )
+            except Exception:
+                return None
+
+        for message in messages:
+            if (
+                message.message_id == message_id
+                and message.role == "companion"
+            ):
+                return message.text
+
+        return None
+
+    def message_speech_map(self, message_ids):
+        """
+        Map message id to its linked speech artifact id.
+
+        Returns an empty mapping when no durable store exists or no
+        message carries a speech link. Only messages with a link
+        appear in the mapping.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return {}
+
+            return self._runtime_store.load_message_speech_map(
+                message_ids
+            )
+
     def transcript(self) -> tuple[TranscriptEntry, ...]:
         with self._lock:
             self._ensure_runtime_opened()
@@ -568,6 +680,32 @@ class CompanionSession:
                 entry
                 for entry in self._transcript
                 if entry.id > entry_id
+            )
+
+    def entries_at_or_after(
+        self,
+        entry_id: int,
+    ) -> tuple[TranscriptEntry, ...]:
+        """Entries with id >= entry_id (inclusive window).
+
+        Used by the transcript poll's media re-check: a message's
+        images or speech can attach seconds after the entry first
+        streamed, so the poll re-reads a small inclusive tail to
+        catch late media on rows it already rendered.
+        """
+
+        if not isinstance(entry_id, int):
+            raise TypeError(
+                "entry_id must be an integer"
+            )
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            return tuple(
+                entry
+                for entry in self._transcript
+                if entry.id >= entry_id
             )
 
 

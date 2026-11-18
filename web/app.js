@@ -228,6 +228,108 @@ function buildMessageImages(artifactIds) {
 }
 
 
+function buildSpeechControl(artifactId, messageId, isLatest) {
+  // Play-from-history control for one retained speech artifact.
+  // Playback fetches the stored WAV: instant, identical to what was
+  // spoken, and exportable. The regenerate affordance appears on the
+  // latest companion message only: regeneration is a fresh take
+  // (new seed) that replaces this message's stored speech.
+  const wrap = document.createElement("div");
+  wrap.className = "message-speech";
+
+  const audio = new Audio(
+    "/api/speech?artifact_id=" + encodeURIComponent(artifactId)
+  );
+
+  const play = document.createElement("button");
+  play.className = "speech-play";
+  play.type = "button";
+  play.textContent = "\u25B6";
+  play.title = "Play this message";
+  play.addEventListener("click", () => {
+    if (audio.paused) {
+      audio.currentTime = 0;
+      audio.play();
+    } else {
+      audio.pause();
+    }
+  });
+  audio.addEventListener("play", () => {
+    play.textContent = "\u23F8";
+  });
+  audio.addEventListener("pause", () => {
+    play.textContent = "\u25B6";
+  });
+  audio.addEventListener("ended", () => {
+    play.textContent = "\u25B6";
+  });
+  wrap.appendChild(play);
+
+  if (isLatest) {
+    const again = document.createElement("button");
+    again.className = "speech-regenerate";
+    again.type = "button";
+    again.textContent = "\u21BB say it again";
+    again.title = "Re-generate this message's speech";
+    again.addEventListener("click", async () => {
+      again.disabled = true;
+      again.textContent = "\u2026";
+      try {
+        const response = await fetch("/api/speech/regenerate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message_id: messageId }),
+        });
+        if (!response.ok) {
+          again.textContent = "\u26A0 could not regenerate";
+        } else {
+          // The transcript poll picks up the replaced speech link
+          // and rebuilds this row's control.
+          again.remove();
+        }
+      } catch (error) {
+        again.textContent = "\u26A0 could not regenerate";
+      }
+    });
+    wrap.appendChild(again);
+  }
+
+  return wrap;
+}
+
+
+function applyEntrySpeech(row, entry, isLatest) {
+  // Idempotent in-place speech update, mirroring applyEntryImages.
+  // An entry without a speech field carries no media information, so
+  // existing media is left untouched.
+  if (!("speech" in entry)) {
+    return;
+  }
+
+  const column = row.querySelector(".message-column");
+
+  if (!column) {
+    return;
+  }
+
+  const existing = column.querySelector(".message-speech");
+
+  if (existing) {
+    existing.remove();
+  }
+
+  if (entry.speech && entry.role === "companion") {
+    column.appendChild(
+      buildSpeechControl(
+        entry.speech,
+        entry.message_id,
+        isLatest
+      )
+    );
+  }
+}
+
+
 function applyEntryImages(row, entry) {
   // Idempotent in-place media update. A message whose images were
   // linked after its text bubble was first rendered keeps one row:
@@ -291,6 +393,16 @@ function createMessageEntry(entry) {
   if (Array.isArray(entry.images) && entry.images.length) {
     column.appendChild(
       buildMessageImages(entry.images)
+    );
+  }
+
+  if (entry.speech && entry.role === "companion") {
+    column.appendChild(
+      buildSpeechControl(
+        entry.speech,
+        entry.message_id,
+        false
+      )
     );
   }
 
@@ -649,14 +761,74 @@ async function loadState() {
 }
 
 
+function markLatestCompanionSpeechRegenerate() {
+  // Only the newest companion message with retained speech offers
+  // "say it again": older messages keep play-from-history only.
+  const rows = transcript.querySelectorAll(
+    ".message-row.companion"
+  );
+
+  let latest = null;
+
+  for (const row of rows) {
+    if (row.querySelector(".message-speech")) {
+      latest = row;
+    }
+  }
+
+  for (const row of rows) {
+    const again = row.querySelector(".speech-regenerate");
+
+    if (again && row !== latest) {
+      again.remove();
+    }
+  }
+
+  if (latest && !latest.querySelector(".speech-regenerate")) {
+    const speech = latest.querySelector(".message-speech");
+    const messageId = latest.dataset.messageId;
+
+    if (speech && messageId) {
+      const again = document.createElement("button");
+      again.className = "speech-regenerate";
+      again.type = "button";
+      again.textContent = "\u21BB say it again";
+      again.title = "Re-generate this message's speech";
+      again.addEventListener("click", async () => {
+        again.disabled = true;
+        again.textContent = "\u2026";
+        try {
+          const response = await fetch("/api/speech/regenerate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message_id: messageId }),
+          });
+          if (!response.ok) {
+            again.disabled = false;
+            again.textContent = "\u21BB say it again";
+            showError("Speech could not be regenerated.");
+          }
+        } catch (error) {
+          again.disabled = false;
+          again.textContent = "\u21BB say it again";
+          showError("Speech could not be regenerated.");
+        }
+      });
+      speech.appendChild(again);
+    }
+  }
+}
+
+
 async function syncTranscript() {
   if (submitting) {
     return;
   }
 
   try {
+    const since = Math.max(1, lastEntryId - 2);
     const payload = await fetchJSON(
-      `/api/transcript?after=${lastEntryId}`
+      `/api/transcript?after=${lastEntryId}&since=${since}`
     );
 
     if (
@@ -690,6 +862,7 @@ async function syncTranscript() {
         // message whose images were linked after its first render),
         // so refresh its media instead of appending a duplicate row.
         applyEntryImages(existingRow, entry);
+        applyEntrySpeech(existingRow, entry, false);
       } else {
         insertBeforeThinking(
           createMessageEntry(entry)
@@ -701,6 +874,8 @@ async function syncTranscript() {
         entry.id
       );
     }
+
+    markLatestCompanionSpeechRegenerate();
 
     emptyState.hidden = true;
     scrollTranscript();

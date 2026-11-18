@@ -137,6 +137,7 @@ def test_get_settings_returns_safe_defaults(
         "image_endpoint": "http://192.168.1.92:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
+        "retained_speech_cap": 100,
     }
 
 
@@ -278,6 +279,7 @@ def test_state_includes_application_settings(
         "image_endpoint": "http://192.168.1.92:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
+        "retained_speech_cap": 100,
     }
 
 
@@ -498,6 +500,7 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
         "image_endpoint": "http://192.168.1.92:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
+        "retained_speech_cap": 100,
     }
 
     for field_name in (

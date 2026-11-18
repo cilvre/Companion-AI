@@ -258,6 +258,7 @@ def test_persisted_shape_is_plain_json(
         "microphone_device_id": None,
         "microphone_mode": "manual",
         "output_device_id": "speaker-1",
+        "retained_speech_cap": 100,
         "speech_provider": None,
         "startup_companion_mode": "choose",
     }
