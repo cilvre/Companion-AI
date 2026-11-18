@@ -23,8 +23,17 @@ def _eligible_conversation(
     )
 
 
+PHOTO_EVENT_ANNOTATION = (
+    "\n\n[Note: you sent a photo along with this message. "
+    "The photo was real and the user received it, even though "
+    "the photo itself does not appear in your conversation "
+    "history.]"
+)
+
+
 def _adapt_conversation_exchange(
     exchange,
+    photo_message_ids=frozenset(),
 ):
     if exchange.completed_at is None:
         raise ContextHistoryError(
@@ -77,6 +86,11 @@ def _adapt_conversation_exchange(
             "Conversation message ids must be distinct."
         )
 
+    companion_content = companion_message.text
+
+    if companion_message.message_id in photo_message_ids:
+        companion_content += PHOTO_EVENT_ANNOTATION
+
     try:
         return ContextHistoryExchange(
             exchange_id=exchange.exchange_id,
@@ -90,7 +104,7 @@ def _adapt_conversation_exchange(
                 ),
                 ContextHistoryMessage(
                     role="assistant",
-                    content=companion_message.text,
+                    content=companion_content,
                     message_id=(
                         companion_message.message_id
                     ),
@@ -109,6 +123,7 @@ def _adapt_conversation_exchange(
 
 def context_history_from_exchanges(
     exchanges,
+    photo_message_ids=None,
 ):
     """
     Convert retained durable records into eligible inference history.
@@ -152,7 +167,11 @@ def context_history_from_exchanges(
 
         adapted = (
             _adapt_conversation_exchange(
-                exchange
+                exchange,
+                photo_message_ids=(
+                    photo_message_ids
+                    or frozenset()
+                ),
             )
         )
 
@@ -186,6 +205,22 @@ def load_context_history(
             "RuntimeConversationStore"
         )
 
+    exchanges = store.load_exchanges()
+
+    companion_message_ids = [
+        companion_message.message_id
+        for exchange in exchanges
+        if _eligible_conversation(exchange)
+        for companion_message in exchange.messages
+        if companion_message.role == "companion"
+        and companion_message.message_id is not None
+    ]
+
+    images_by_message = store.load_message_images_map(
+        companion_message_ids
+    )
+
     return context_history_from_exchanges(
-        store.load_exchanges()
+        exchanges,
+        photo_message_ids=frozenset(images_by_message),
     )
