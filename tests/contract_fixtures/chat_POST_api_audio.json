@@ -1,0 +1,21 @@
+{
+  "method": "POST",
+  "path": "/api/audio",
+  "payload": {
+    "voice_enabled": true,
+    "volume": 0.5
+  },
+  "response": {
+    "body_len": 49,
+    "content_type": "application/json",
+    "json": {
+      "audio": {
+        "voice_enabled": true,
+        "volume": 0.5
+      }
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

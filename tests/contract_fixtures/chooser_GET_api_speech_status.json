@@ -1,0 +1,25 @@
+{
+  "method": "GET",
+  "path": "/api/speech/status",
+  "payload": null,
+  "response": {
+    "body_len": 225,
+    "content_type": "application/json",
+    "json": {
+      "speech": {
+        "configured_attention": null,
+        "configured_model": null,
+        "endpoint_url": null,
+        "notes": [],
+        "provider_id": null,
+        "reported_attention": null,
+        "reported_model": null,
+        "resource_id": null,
+        "status": "not_configured"
+      }
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/gallery",
+  "payload": null,
+  "response": {
+    "body_len": 14,
+    "content_type": "application/json",
+    "json": {
+      "images": []
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

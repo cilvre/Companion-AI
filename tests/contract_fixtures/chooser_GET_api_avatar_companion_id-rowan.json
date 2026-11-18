@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/api/avatar?companion_id=rowan",
+  "payload": null,
+  "response": {
+    "body_len": 330,
+    "content_type": "text/html",
+    "json": null,
+    "status": 404
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

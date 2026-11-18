@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/speech?artifact_id=missing",
+  "payload": null,
+  "response": {
+    "body_len": 80,
+    "content_type": "application/json",
+    "json": {
+      "error": "Speech could not be read: speech record for 'missing' is unreadable"
+    },
+    "status": 404
+  },
+  "server": "chat",
+  "strictness": "full"
+}

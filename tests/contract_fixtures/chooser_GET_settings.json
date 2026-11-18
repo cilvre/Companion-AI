@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/settings",
+  "payload": null,
+  "response": {
+    "body_len": 16597,
+    "content_type": "text/html",
+    "json": null,
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

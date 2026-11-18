@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/speech/regenerate",
+  "payload": {
+    "message_id": "missing"
+  },
+  "response": {
+    "body_len": 46,
+    "content_type": "application/json",
+    "json": {
+      "error": "No companion message with that id"
+    },
+    "status": 404
+  },
+  "server": "chat",
+  "strictness": "full"
+}

@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/avatar",
+  "payload": null,
+  "response": {
+    "body_len": 37,
+    "content_type": "application/json",
+    "json": {
+      "error": "companion_id is required"
+    },
+    "status": 400
+  },
+  "server": "chooser",
+  "strictness": "full"
+}

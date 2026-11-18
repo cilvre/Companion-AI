@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/creator/state",
+  "payload": null,
+  "response": {
+    "body_len": 51,
+    "content_type": "application/json",
+    "json": {
+      "error": "Companion creator has not been started"
+    },
+    "status": 409
+  },
+  "server": "chooser",
+  "strictness": "full"
+}

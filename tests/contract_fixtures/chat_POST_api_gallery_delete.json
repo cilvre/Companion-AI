@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/gallery/delete",
+  "payload": {
+    "artifact_id": "missing"
+  },
+  "response": {
+    "body_len": 28,
+    "content_type": "application/json",
+    "json": {
+      "error": "Image not found"
+    },
+    "status": 404
+  },
+  "server": "chat",
+  "strictness": "full"
+}

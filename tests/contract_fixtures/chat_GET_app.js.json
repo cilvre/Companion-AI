@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/app.js",
+  "payload": null,
+  "response": {
+    "body_len": 29867,
+    "content_type": "application/javascript",
+    "json": null,
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "shape"
+}

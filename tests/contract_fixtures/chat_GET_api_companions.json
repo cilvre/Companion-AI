@@ -1,0 +1,20 @@
+{
+  "method": "GET",
+  "path": "/api/companions",
+  "payload": null,
+  "response": {
+    "body_len": 62,
+    "content_type": "application/json",
+    "json": {
+      "companions": [
+        {
+          "display_name": "Ava",
+          "id": "ava"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "shape"
+}

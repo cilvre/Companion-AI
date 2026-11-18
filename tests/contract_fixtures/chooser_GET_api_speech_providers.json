@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/speech/providers",
+  "payload": null,
+  "response": {
+    "body_len": 51,
+    "content_type": "application/json",
+    "json": {
+      "error": "Speech provider catalog is unavailable"
+    },
+    "status": 503
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

@@ -1,0 +1,42 @@
+{
+  "method": "GET",
+  "path": "/api/system/recommendations",
+  "payload": null,
+  "response": {
+    "body_len": 618,
+    "content_type": "application/json",
+    "json": {
+      "recommendations": [
+        {
+          "component_id": "model_provider",
+          "fitment_results": [],
+          "message": "No model server is configured.",
+          "notes": [],
+          "status": "not_configured",
+          "title": "Model server"
+        },
+        {
+          "component_id": "speech_provider",
+          "fitment_results": [],
+          "message": "No speech provider is configured.",
+          "notes": [],
+          "status": "not_configured",
+          "title": "Speech provider"
+        },
+        {
+          "component_id": "companion_runtime",
+          "fitment_results": [],
+          "message": "No Chat or speech runtime workload is configured.",
+          "notes": [
+            "Creator is not part of the companion runtime phase."
+          ],
+          "status": "not_configured",
+          "title": "Companion runtime"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

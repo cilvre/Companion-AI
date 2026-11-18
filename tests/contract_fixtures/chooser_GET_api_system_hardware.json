@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/system/hardware",
+  "payload": null,
+  "response": {
+    "body_len": 55,
+    "content_type": "application/json",
+    "json": {
+      "error": "Local hardware telemetry is not configured"
+    },
+    "status": 503
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

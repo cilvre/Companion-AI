@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/creator/resume",
+  "payload": {
+    "draft_id": "ghost"
+  },
+  "response": {
+    "body_len": 36,
+    "content_type": "application/json",
+    "json": {
+      "error": "draft_id must be a UUID"
+    },
+    "status": 400
+  },
+  "server": "chooser",
+  "strictness": "full"
+}

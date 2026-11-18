@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/creator/drafts",
+  "payload": null,
+  "response": {
+    "body_len": 14,
+    "content_type": "application/json",
+    "json": {
+      "drafts": []
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "full"
+}

@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/api/avatar",
+  "payload": null,
+  "response": {
+    "body_len": 12,
+    "content_type": "image/png",
+    "json": null,
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "shape"
+}

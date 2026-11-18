@@ -1,0 +1,43 @@
+{
+  "method": "GET",
+  "path": "/api/state",
+  "payload": null,
+  "response": {
+    "body_len": 640,
+    "content_type": "application/json",
+    "json": {
+      "audio": {
+        "playback": {
+          "effective_volume": null,
+          "fallback_active": false,
+          "fallback_reason": null,
+          "requested_output_device_id": null
+        },
+        "voice_enabled": true,
+        "volume": 0.8
+      },
+      "companion": {
+        "avatar_url": "/api/avatar",
+        "display_name": "Contract",
+        "id": "contractcompanion"
+      },
+      "online": true,
+      "settings": {
+        "default_companion_id": null,
+        "image_enabled": false,
+        "image_endpoint": "http://192.168.1.92:8189",
+        "image_lora": "vlnry_v5b_ship.safetensors",
+        "image_strength": 0.9,
+        "microphone_device_id": null,
+        "microphone_mode": "manual",
+        "output_device_id": null,
+        "retained_speech_cap": 100,
+        "startup_companion_mode": "choose"
+      },
+      "status": "ready"
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

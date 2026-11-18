@@ -1,0 +1,16 @@
+{
+  "method": "GET",
+  "path": "/api/memory/pending",
+  "payload": null,
+  "response": {
+    "body_len": 27,
+    "content_type": "application/json",
+    "json": {
+      "count": 0,
+      "pending": []
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

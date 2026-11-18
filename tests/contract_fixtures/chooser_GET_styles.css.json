@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/styles.css",
+  "payload": null,
+  "response": {
+    "body_len": 44396,
+    "content_type": "text/css",
+    "json": null,
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

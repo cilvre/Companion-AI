@@ -1,0 +1,25 @@
+{
+  "method": "GET",
+  "path": "/api/model/status",
+  "payload": null,
+  "response": {
+    "body_len": 235,
+    "content_type": "application/json",
+    "json": {
+      "model": {
+        "elapsed_seconds": 0.01,
+        "endpoint": "/v1/chat/completions",
+        "failure_kind": null,
+        "host": "127.0.0.1:<PORT>",
+        "message": null,
+        "ready": true,
+        "reported_model": "test-model",
+        "requested_model": "test-model",
+        "state": "ready"
+      }
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

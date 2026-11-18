@@ -1,0 +1,26 @@
+{
+  "method": "GET",
+  "path": "/api/companions",
+  "payload": null,
+  "response": {
+    "body_len": 141,
+    "content_type": "application/json",
+    "json": {
+      "companions": [
+        {
+          "display_name": "Ember",
+          "has_avatar": true,
+          "id": "ember"
+        },
+        {
+          "display_name": "Rowan",
+          "has_avatar": false,
+          "id": "rowan"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

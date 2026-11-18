@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/chooser.js",
+  "payload": null,
+  "response": {
+    "body_len": 17304,
+    "content_type": "text/javascript",
+    "json": null,
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

@@ -1,0 +1,21 @@
+{
+  "method": "GET",
+  "path": "/api/settings",
+  "payload": null,
+  "response": {
+    "body_len": 143,
+    "content_type": "application/json",
+    "json": {
+      "settings": {
+        "chat_model": null,
+        "creator_compute_resource_id": null,
+        "creator_model": null,
+        "model_provider": null,
+        "speech_provider": null
+      }
+    },
+    "status": 200
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

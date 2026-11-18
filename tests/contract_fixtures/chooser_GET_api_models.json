@@ -1,0 +1,15 @@
+{
+  "method": "GET",
+  "path": "/api/models",
+  "payload": null,
+  "response": {
+    "body_len": 46,
+    "content_type": "application/json",
+    "json": {
+      "error": "Model discovery is not configured"
+    },
+    "status": 503
+  },
+  "server": "chooser",
+  "strictness": "shape"
+}

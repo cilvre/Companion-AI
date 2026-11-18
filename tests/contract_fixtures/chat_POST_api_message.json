@@ -1,0 +1,24 @@
+{
+  "method": "POST",
+  "path": "/api/message",
+  "payload": {
+    "text": "contract probe"
+  },
+  "response": {
+    "body_len": 166,
+    "content_type": "application/json",
+    "json": {
+      "turn": {
+        "emotion": null,
+        "kind": "conversation",
+        "photo_requests": [],
+        "response_text": "Reply to contract probe",
+        "source": "text",
+        "user_text": "contract probe"
+      }
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

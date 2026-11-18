@@ -1,0 +1,16 @@
+{
+  "method": "GET",
+  "path": "/api/transcript?after=0&since=1",
+  "payload": null,
+  "response": {
+    "body_len": 41,
+    "content_type": "application/json",
+    "json": {
+      "entries": [],
+      "older_available": false
+    },
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "full"
+}

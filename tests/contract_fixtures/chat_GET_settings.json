@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/settings",
+  "payload": null,
+  "response": {
+    "body_len": 12255,
+    "content_type": "text/html",
+    "json": null,
+    "status": 200
+  },
+  "server": "chat",
+  "strictness": "shape"
+}

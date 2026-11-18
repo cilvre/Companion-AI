@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/select",
+  "payload": {
+    "companion_id": "ghost"
+  },
+  "response": {
+    "body_len": 32,
+    "content_type": "application/json",
+    "json": {
+      "error": "Companion not found"
+    },
+    "status": 404
+  },
+  "server": "chooser",
+  "strictness": "full"
+}
