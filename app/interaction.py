@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from app.conversation import ask_companion
 from app.emotion import TAG_LENIENT, parse_emotion_tag
 from app.photo_markers import extract_photo_markers
+from app.presentation_state import (
+    PresentationState,
+    build_presentation_state,
+    neutral_presentation_state,
+)
 from app.memory import (
     analyze_user_memories,
     extract_memories,
@@ -25,6 +30,7 @@ class CompanionTurn:
     kind: str
     emotion: str | None = None
     photo_requests: tuple = ()
+    presentation: PresentationState | None = None
 
 
 def _clarification_turn_guidance(
@@ -167,6 +173,7 @@ def process_companion_turn(
             response_text=None,
             source=source,
             kind="empty",
+            presentation=neutral_presentation_state(),
         )
 
     # A pending clarification applies only to the immediately
@@ -180,6 +187,7 @@ def process_companion_turn(
             response_text="Okay. I'll forget that.",
             source=source,
             kind="memory_command",
+            presentation=neutral_presentation_state(),
         )
 
     clarification_candidate = (
@@ -236,6 +244,9 @@ def process_companion_turn(
             source=source,
             kind="no_response",
             photo_requests=photo_requests,
+            presentation=build_presentation_state(
+                None, photo_requests
+            ),
         )
 
     # Do not make a proposition pending unless the companion actually
@@ -255,6 +266,12 @@ def process_companion_turn(
         answer,
     )
 
+    # One presentation state per assistant turn, built exactly once
+    # after every machine-readable channel has been parsed. This is
+    # the moment "presentation state is known": speech and photo
+    # consumers downstream read this state and never re-derive it.
+    presentation = build_presentation_state(emotion, photo_requests)
+
     return CompanionTurn(
         user_text=text,
         response_text=answer,
@@ -262,4 +279,5 @@ def process_companion_turn(
         kind="conversation",
         emotion=emotion,
         photo_requests=photo_requests,
+        presentation=presentation,
     )

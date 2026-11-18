@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 from threading import RLock
 
+from app.presentation_state import (
+    PresentationState,
+    neutral_presentation_state,
+)
 from app.speech_output import speak_companion
 
 
@@ -126,9 +130,18 @@ class CompanionAudioOutput:
         self,
         text: str | None,
         *,
+        presentation: PresentationState | None = None,
         emotion: str | None = None,
         on_chunk=None,
     ) -> bool:
+        """Speak one companion reply under its turn's presentation state.
+
+        ``presentation`` is the turn's single delivery decision (emotion,
+        speech seed). The bare ``emotion=`` keyword remains as a
+        transition shim for callers that have not adopted the state yet;
+        when both are given, the state wins.
+        """
+
         if not text or not text.strip():
             return False
 
@@ -139,11 +152,14 @@ class CompanionAudioOutput:
         if not enabled:
             return False
 
+        state = presentation or neutral_presentation_state()
+
         with self._speech_lock:
             result = speak_companion(
                 text,
                 volume=volume,
-                emotion=emotion,
+                emotion=state.emotion or emotion,
+                speech_seed=state.speech_seed,
                 on_chunk=on_chunk,
             )
 

@@ -19,6 +19,7 @@ def speak_companion(
     *,
     volume: float = 1.0,
     emotion: str | None = None,
+    speech_seed: int | None = None,
     on_chunk=None,
 ):
     """
@@ -70,6 +71,7 @@ def speak_companion(
         companion_id=ACTIVE_COMPANION.id,
         voice_id=ACTIVE_COMPANION.voice_name,
         emotion=emotion,
+        speech_seed=speech_seed,
     )
 
     print(

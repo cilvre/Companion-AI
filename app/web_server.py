@@ -265,19 +265,38 @@ def _audio_update_from_payload(payload):
     return update
 
 
-def _speak_background_worker(text, emotion=None):
+def _turn_payload(turn):
+    """Serialize a turn for the browser.
+
+    The presentation state is deliberately hidden: it is the runtime's
+    internal delivery decision, not conversation content. The browser
+    sees the same turn payload it saw before the state existed.
+    """
+
+    payload = asdict(turn)
+    payload.pop("presentation", None)
+    return payload
+
+
+def _speak_background_worker(text, presentation=None, emotion=None):
+    # Text success survives speech failure: the turn has already been
+    # delivered, so a synthesis error is logged, never propagated.
     try:
-        AUDIO_OUTPUT.speak(text, emotion=emotion)
+        AUDIO_OUTPUT.speak(
+            text,
+            presentation=presentation,
+            emotion=emotion,
+        )
     except Exception as exc:
         print(
             f"\nTTS ERROR: {exc}\n"
         )
 
 
-def _start_speech_background(text, emotion=None):
+def _start_speech_background(text, presentation=None, emotion=None):
     thread = Thread(
         target=_speak_background_worker,
-        args=(text, emotion),
+        args=(text, presentation, emotion),
         daemon=True,
         name="companion-tts",
     )
@@ -1154,16 +1173,23 @@ class CompanionRequestHandler(
         if turn.response_text:
             _start_speech_background(
                 turn.response_text,
-                turn.emotion,
+                presentation=getattr(turn, "presentation", None),
+                emotion=getattr(turn, "emotion", None),
             )
 
-        if getattr(turn, "photo_requests", ()):
+        presentation = getattr(turn, "presentation", None)
+        photo_requests = (
+            presentation.photo_requests
+            if presentation is not None
+            else getattr(turn, "photo_requests", ())
+        )
+        if photo_requests:
             _start_photos_background(turn)
 
         try:
             self._send_json(
                 {
-                    "turn": asdict(turn),
+                    "turn": _turn_payload(turn),
                 }
             )
         finally:

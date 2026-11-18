@@ -441,6 +441,12 @@ class QwenSpeechProvider:
             if request.emotion is not None:
                 payload["emotion"] = request.emotion
 
+            if request.speech_seed is not None:
+                payload["runtime"].setdefault(
+                    "generation",
+                    {},
+                )["seed"] = request.speech_seed
+
             response = self._post(
                 self.endpoint_url,
                 json=payload,
@@ -549,6 +555,12 @@ class QwenSpeechProvider:
 
             if request.emotion is not None:
                 payload["emotion"] = request.emotion
+
+            if request.speech_seed is not None:
+                payload["runtime"].setdefault(
+                    "generation",
+                    {},
+                )["seed"] = request.speech_seed
 
             try:
                 response = self._post(

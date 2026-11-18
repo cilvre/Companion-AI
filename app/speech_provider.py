@@ -31,6 +31,7 @@ class SpeechSynthesisRequest:
     companion_id: str
     voice_id: str
     emotion: str | None = None
+    speech_seed: int | None = None
 
     def __post_init__(
         self,
