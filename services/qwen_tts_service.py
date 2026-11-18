@@ -127,7 +127,7 @@ OPTIONAL_REQUEST_FIELDS = frozenset(
 # an actual delivery shift.
 EMOTION_INSTRUCT_MAP = {
     "warm": (
-        "Speak warmly and gently, slow and close,"
+        "Speak warmly and gently, close and"
         " comforting."
     ),
     "affectionate": (
