@@ -272,3 +272,37 @@ def stop(server):
     thread = getattr(server, "_contract_thread", None)
     if thread is not None:
         thread.join(timeout=2)
+
+
+def build_chooser_container_for_contract(tmp_path):
+    """Chooser container with the same doubles as start_chooser_server.
+
+    Mirrors the stdlib construction (two fake profiles, fake synthesis
+    backend, bootstrap model info, draft store under tmp_path) without
+    binding a socket, for the FastAPI chooser replay suite.
+    """
+
+    import app.companion_chooser as chooser
+
+    from app.webapp.chooser import build_chooser_container
+
+    profiles = [
+        make_profile(tmp_path, "rowan", "Rowan"),
+        make_profile(tmp_path, "ember", "Ember", avatar=True),
+    ]
+
+    draft_store = chooser.CreatorDraftStore(tmp_path / "creator-drafts")
+
+    container = build_chooser_container(
+        companions=profiles,
+        synthesis_backend=FakeCreatorSynthesisBackend(),
+        model_info=chooser.BootstrapModelInfo(
+            host="127.0.0.1:1234",
+            endpoint="/v1/chat/completions",
+            requested_model="test-model",
+        ),
+        draft_store=draft_store,
+    )
+
+    container.chooser_state.refresh_model_readiness()
+    return container

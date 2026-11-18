@@ -917,8 +917,7 @@ def _choose_companion(
 
     voice_gpu_swap = _create_creator_voice_gpu_swap()
 
-    server = create_companion_chooser_server(
-        companions,
+    chooser_kwargs = dict(
         model_catalog_factory=(
             _create_runtime_model_catalog
         ),
@@ -967,9 +966,31 @@ def _choose_companion(
         creator_voice_gpu_swap=(
             voice_gpu_swap
         ),
-        host=host,
-        port=port,
     )
+
+    fastapi_impl = (
+        os.environ.get("COMPANION_WEB_IMPL", "stdlib") == "fastapi"
+    )
+
+    if fastapi_impl:
+        from app.webapp.chooser import (
+            build_chooser_container,
+            create_chooser_app,
+        )
+
+        chooser_container = build_chooser_container(
+            companions=companions,
+            **chooser_kwargs,
+        )
+        server = chooser_container
+    else:
+        chooser_container = None
+        server = create_companion_chooser_server(
+            companions,
+            **chooser_kwargs,
+            host=host,
+            port=port,
+        )
 
     server_holder[
         "server"
@@ -984,18 +1005,42 @@ def _choose_companion(
     except Exception:
         pass
 
-    thread = Thread(
-        target=server.serve_forever,
-        daemon=True,
-        name="companion-chooser",
-    )
+    uvicorn_server = None
 
-    thread.start()
+    if fastapi_impl:
+        import uvicorn
+
+        uvicorn_server = uvicorn.Server(
+            uvicorn.Config(
+                create_chooser_app(chooser_container),
+                host=host,
+                port=port,
+                log_level="warning",
+            )
+        )
+        thread = Thread(
+            target=uvicorn_server.run,
+            daemon=True,
+            name="companion-chooser",
+        )
+        thread.start()
+        chooser_port = port
+    else:
+        thread = Thread(
+            target=server.serve_forever,
+            daemon=True,
+            name="companion-chooser",
+        )
+
+        thread.start()
+        chooser_port = server.server_port
 
     print()
     print("Companion AI companion chooser")
+    if fastapi_impl:
+        print(" (FastAPI port)")
     print(
-        f"http://{host}:{server.server_port}"
+        f"http://{host}:{chooser_port}"
     )
     print("Choose a companion to continue.")
     print("Press Ctrl+C to stop.")
@@ -1017,16 +1062,19 @@ def _choose_companion(
         # When port=0 is used, preserve the chooser's actual
         # assigned port for the runtime server so the browser
         # stays on one address.
-        runtime_port = server.server_port
+        runtime_port = chooser_port
 
         return companion, runtime_port
 
     finally:
-        server.shutdown()
-        server.server_close()
+        if uvicorn_server is not None:
+            uvicorn_server.should_exit = True
+        else:
+            server.shutdown()
+            server.server_close()
 
         thread.join(
-            timeout=2,
+            timeout=5,
         )
 
 
