@@ -96,7 +96,24 @@ function clearError() {
 }
 
 
-function scrollTranscript() {
+function isTranscriptNearBottom() {
+  // The poll re-renders every second; auto-scroll must only follow
+  // when the user is already at the bottom, otherwise reading back
+  // through history becomes impossible.
+  const threshold = 80;
+
+  return (
+    transcript.scrollHeight - transcript.scrollTop
+      - transcript.clientHeight <= threshold
+  );
+}
+
+
+function scrollTranscript({ force = false } = {}) {
+  if (!force && !isTranscriptNearBottom()) {
+    return;
+  }
+
   transcript.scrollTop = transcript.scrollHeight;
 }
 
@@ -269,7 +286,7 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
     const again = document.createElement("button");
     again.className = "speech-regenerate";
     again.type = "button";
-    again.textContent = "\u21BB say it again";
+    again.textContent = "\u21BB say it differently";
     again.title = "Re-generate this message's speech";
     again.addEventListener("click", async () => {
       again.disabled = true;
@@ -282,11 +299,25 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
         });
         if (!response.ok) {
           again.textContent = "\u26A0 could not regenerate";
-        } else {
-          // The transcript poll picks up the replaced speech link
-          // and rebuilds this row's control.
-          again.remove();
+          again.disabled = false;
+          return;
         }
+
+        // Play the new take immediately: a silent swap leaves the
+        // user unsure whether anything happened.
+        const body = await response.json();
+        const newId = body?.speech?.artifact_id;
+
+        if (newId) {
+          new Audio(
+            "/api/speech?artifact_id="
+            + encodeURIComponent(newId)
+          ).play().catch(() => {});
+        }
+
+        // The transcript poll picks up the replaced speech link
+        // and rebuilds this row's control.
+        again.remove();
       } catch (error) {
         again.textContent = "\u26A0 could not regenerate";
       }
@@ -447,7 +478,7 @@ function addTemporaryUserMessage(text) {
   insertBeforeThinking(row);
 
   emptyState.hidden = true;
-  scrollTranscript();
+  scrollTranscript({ force: true });
 }
 
 
@@ -792,7 +823,7 @@ function markLatestCompanionSpeechRegenerate() {
       const again = document.createElement("button");
       again.className = "speech-regenerate";
       again.type = "button";
-      again.textContent = "\u21BB say it again";
+      again.textContent = "\u21BB say it differently";
       again.title = "Re-generate this message's speech";
       again.addEventListener("click", async () => {
         again.disabled = true;
@@ -803,14 +834,28 @@ function markLatestCompanionSpeechRegenerate() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ message_id: messageId }),
           });
+
           if (!response.ok) {
             again.disabled = false;
-            again.textContent = "\u21BB say it again";
+            again.textContent = "\u21BB say it differently";
             showError("Speech could not be regenerated.");
+            return;
+          }
+
+          // Play the new take immediately: a silent swap leaves the
+          // user unsure whether anything happened.
+          const body = await response.json();
+          const newId = body?.speech?.artifact_id;
+
+          if (newId) {
+            new Audio(
+              "/api/speech?artifact_id="
+              + encodeURIComponent(newId)
+            ).play().catch(() => {});
           }
         } catch (error) {
           again.disabled = false;
-          again.textContent = "\u21BB say it again";
+          again.textContent = "\u21BB say it differently";
           showError("Speech could not be regenerated.");
         }
       });
