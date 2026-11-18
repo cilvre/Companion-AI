@@ -1,0 +1,622 @@
+"""FastAPI port of the chat server (milestone 7, increment 1).
+
+Byte-exact reproduction of the stdlib chat server's frozen JSON contract
+(docs/INCREMENT7-PLAN.md). Handlers read app.web_server module attributes
+at request time - never import-time bindings - so the same singletons and
+the same test doubles the contract harness monkeypatches back both
+servers.
+
+The golden replay suites are the proof: tests/test_contract_replay.py
+(stdlib) and tests/test_contract_replay_fastapi.py (this port) assert
+the same fixtures.
+"""
+
+import json
+import mimetypes
+import tempfile
+from dataclasses import asdict
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import app.web_server as web_server
+
+# Exact stdlib BaseHTTPRequestHandler.send_error(404) body: static-file
+# misses, unknown paths, and avatar misses must match byte-for-byte.
+_STDLIB_404_BODY = (
+    "<!DOCTYPE HTML>\n"
+    '<html lang="en">\n'
+    "    <head>\n"
+    '        <meta charset="utf-8">\n'
+    "        <title>Error response</title>\n"
+    "    </head>\n"
+    "    <body>\n"
+    "        <h1>Error response</h1>\n"
+    "        <p>Error code: 404</p>\n"
+    "        <p>Message: Not Found.</p>\n"
+    "        <p>Error code explanation: 404 - The requested URL was not "
+    "found on this server.</p>\n"
+    "    </body>\n"
+    "</html>\n"
+)
+
+
+def _json_response(payload, *, status=200):
+    # stdlib json.dumps defaults (ensure_ascii=True, ", " / ": "
+    # separators) match the frozen contract byte-for-byte; FastAPI's
+    # JSONResponse would serialize differently.
+    content = json.dumps(payload).encode("utf-8")
+    return Response(
+        content=content,
+        status_code=status,
+        media_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _json_error(message, *, status=400, error_code=None):
+    payload = {"error": message}
+    if error_code:
+        payload["error_code"] = error_code
+    return _json_response(payload, status=status)
+
+
+def _bytes_response(content, *, content_type, status=200):
+    return Response(
+        content=content,
+        status_code=status,
+        media_type=content_type,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _not_found():
+    return Response(
+        content=_STDLIB_404_BODY.encode("utf-8"),
+        status_code=404,
+        media_type="text/html;charset=utf-8",
+    )
+
+
+async def _read_json(request):
+    """Mirror the stdlib _read_json contract (raises ValueError)."""
+    raw_length = request.headers.get("Content-Length", "0")
+    try:
+        length = int(raw_length)
+    except ValueError as exc:
+        raise ValueError("Invalid Content-Length") from exc
+    if length <= 0:
+        raise ValueError("Request body is required")
+    if length > web_server.MAX_REQUEST_BYTES:
+        raise ValueError("Request body is too large")
+    raw = await request.body()
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid JSON body") from exc
+
+
+def _serve_file(path, *, content_type=None):
+    path = Path(path)
+    if not path.is_file():
+        return _not_found()
+    content = path.read_bytes()
+    if content_type is None:
+        content_type = (
+            mimetypes.guess_type(path.name)[0]
+            or "application/octet-stream"
+        )
+    if content_type.startswith("text/") or content_type in {
+        "application/javascript",
+        "application/json",
+    }:
+        content_type += "; charset=utf-8"
+    return _bytes_response(content, content_type=content_type)
+
+
+def _enrich_entries_with_images(entries):
+    """Mirror the stdlib transcript media enrichment (images + speech)."""
+    message_ids = [
+        entry["message_id"]
+        for entry in entries
+        if entry.get("message_id")
+    ]
+
+    images_by_message = {}
+    if message_ids:
+        lookup = getattr(
+            web_server.ACTIVE_SESSION, "message_images_map", None
+        )
+        if callable(lookup):
+            try:
+                images_by_message = lookup(message_ids)
+            except Exception:
+                images_by_message = {}
+
+    speech_by_message = {}
+    if message_ids:
+        lookup = getattr(
+            web_server.ACTIVE_SESSION, "message_speech_map", None
+        )
+        if callable(lookup):
+            try:
+                speech_by_message = lookup(message_ids)
+            except Exception:
+                speech_by_message = {}
+
+    for entry in entries:
+        entry["images"] = list(
+            images_by_message.get(entry.get("message_id"), ())
+        )
+        entry["speech"] = speech_by_message.get(entry.get("message_id"))
+
+
+def _handle_speech_regenerate(payload):
+    """Port of the stdlib regenerate handler; returns a Response."""
+    if not isinstance(payload, dict):
+        return _json_error("JSON body must be an object")
+
+    message_id = str(payload.get("message_id") or "").strip()
+    if not message_id:
+        return _json_error("message_id is required")
+
+    text = web_server.ACTIVE_SESSION.companion_message_text(message_id)
+    if text is None:
+        return _json_error("No companion message with that id", status=404)
+
+    from app.presentation_state import build_presentation_state
+    from app.speech_output import _retain_speech
+    from app.application_settings import APPLICATION_SETTINGS as _AS
+    from app.speech_provider import (
+        SpeechSynthesisRequest,
+        resolve_runtime_speech_provider,
+    )
+    from app.speech_text import prepare_text_for_speech
+
+    state = build_presentation_state(None)
+    settings = _AS.state()
+    spoken_text = prepare_text_for_speech(text)
+
+    if not spoken_text:
+        return _json_error("That message has no spoken content", status=400)
+
+    try:
+        provider = resolve_runtime_speech_provider(
+            web_server.ACTIVE_COMPANION.voice_provider,
+            settings.speech_provider,
+        )
+        request = SpeechSynthesisRequest(
+            text=spoken_text,
+            companion_id=web_server.ACTIVE_COMPANION.id,
+            voice_id=web_server.ACTIVE_COMPANION.voice_name,
+            emotion=state.emotion,
+            speech_seed=state.speech_seed,
+        )
+        if hasattr(provider, "synthesize_streaming"):
+            host_output = provider.synthesize_streaming(
+                request, lambda path: False
+            )
+        else:
+            host_output = provider.synthesize(request)
+    except Exception as exc:
+        print(f"\nREGENERATE ERROR: {exc}\n")
+        return _json_error("Speech could not be regenerated.", status=502)
+
+    if not host_output:
+        return _json_error("Speech could not be regenerated.", status=502)
+
+    artifact_id = _retain_speech(
+        [],
+        host_output,
+        emotion=state.emotion,
+        speech_seed=state.speech_seed,
+        generation_seconds=None,
+    )
+
+    if not artifact_id:
+        return _json_error("Speech could not be retained.", status=500)
+
+    web_server.ACTIVE_SESSION.attach_speech_to_message(
+        message_id, artifact_id
+    )
+
+    try:
+        web_server.SpeechArtifactStore(
+            web_server.ACTIVE_COMPANION.id
+        ).enforce_cap(settings.retained_speech_cap)
+    except Exception as exc:
+        print(f"Speech cap enforcement failed: {exc}")
+
+    return _json_response(
+        {"speech": {"artifact_id": artifact_id, "message_id": message_id}}
+    )
+
+
+def create_chat_app():
+    """Build the FastAPI chat app reproducing the stdlib contract."""
+    app = FastAPI()
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(request, exc):
+        # Unknown paths answer with the stdlib HTML 404, not FastAPI's
+        # JSON default (the frozen contract records the HTML body).
+        if exc.status_code == 404:
+            return _not_found()
+        return _json_error(str(exc.detail), status=exc.status_code)
+
+    # ---- static ----
+    @app.get("/")
+    async def _root():
+        return _serve_file(web_server.WEB_ROOT / "index.html")
+
+    @app.get("/settings")
+    async def _settings_page():
+        return _serve_file(web_server.WEB_ROOT / "settings.html")
+
+    @app.get("/styles.css")
+    async def _styles():
+        return _serve_file(
+            web_server.WEB_ROOT / "styles.css", content_type="text/css"
+        )
+
+    @app.get("/app.js")
+    async def _app_js():
+        return _serve_file(
+            web_server.WEB_ROOT / "app.js",
+            content_type="application/javascript",
+        )
+
+    @app.get("/settings.js")
+    async def _settings_js():
+        return _serve_file(
+            web_server.WEB_ROOT / "settings.js",
+            content_type="application/javascript",
+        )
+
+    # ---- JSON GET ----
+    @app.get("/api/memory/pending")
+    async def _memory_pending():
+        records = web_server.get_pending_memory_review_records()
+        return _json_response({"pending": records, "count": len(records)})
+
+    @app.get("/api/state")
+    async def _state():
+        audio_state = web_server.AUDIO_OUTPUT.state()
+        playback_state = web_server.AUDIO_OUTPUT.playback_state()
+        avatar = web_server.ACTIVE_COMPANION.avatar_for()
+        avatar_available = bool(avatar is not None and avatar.is_file())
+        return _json_response(
+            {
+                "online": True,
+                "status": web_server.RUNTIME_STATE.status(),
+                "companion": {
+                    "id": web_server.ACTIVE_COMPANION.id,
+                    "display_name": (
+                        web_server.ACTIVE_COMPANION.display_name
+                    ),
+                    "avatar_url": (
+                        "/api/avatar" if avatar_available else None
+                    ),
+                },
+                "audio": {
+                    "voice_enabled": audio_state.voice_enabled,
+                    "volume": audio_state.volume,
+                    "playback": {
+                        "fallback_active": (
+                            playback_state.fallback_active
+                        ),
+                        "effective_volume": (
+                            playback_state.effective_volume
+                        ),
+                        "requested_output_device_id": (
+                            playback_state.requested_output_device_id
+                        ),
+                        "fallback_reason": (
+                            playback_state.fallback_reason
+                        ),
+                    },
+                },
+                "settings": web_server._serialize_application_settings(),
+            }
+        )
+
+    @app.get("/api/settings")
+    async def _settings():
+        return _json_response(
+            {"settings": web_server._serialize_application_settings()}
+        )
+
+    @app.get("/api/companions")
+    async def _companions():
+        try:
+            companions = web_server.discover_companions()
+        except (OSError, ValueError) as exc:
+            return _json_error(
+                f"Companion discovery failed: {exc}", status=503
+            )
+        return _json_response(
+            {
+                "companions": [
+                    {"id": c.id, "display_name": c.display_name}
+                    for c in companions
+                ]
+            }
+        )
+
+    @app.get("/api/audio/devices")
+    async def _audio_devices():
+        try:
+            devices = web_server.discover_audio_output_devices()
+        except RuntimeError as exc:
+            return _json_error(str(exc), status=503)
+        return _json_response({"devices": [asdict(d) for d in devices]})
+
+    @app.get("/api/transcript")
+    async def _transcript(request: Request):
+        query = parse_qs(str(request.url.query))
+
+        raw_before = query.get("before_message", [None])[0]
+        if raw_before is not None:
+            raw_limit = query.get("limit", ["100"])[0]
+            try:
+                limit = int(raw_limit)
+            except ValueError:
+                return _json_error("limit must be an integer")
+            try:
+                entries, has_more = (
+                    web_server.ACTIVE_SESSION.older_messages(
+                        raw_before, limit=limit
+                    )
+                )
+            except (web_server.RuntimeConversationError, ValueError) as exc:
+                return _json_error(str(exc), status=400)
+            payload = list(entries)
+            _enrich_entries_with_images(payload)
+            return _json_response({"entries": payload, "has_more": has_more})
+
+        raw_after = query.get("after", ["0"])[0]
+        try:
+            after = int(raw_after)
+        except ValueError:
+            return _json_error("after must be an integer")
+        if after < 0:
+            return _json_error("after must not be negative")
+
+        raw_since = query.get("since", [None])[0]
+        if raw_since is not None:
+            try:
+                since = int(raw_since)
+            except ValueError:
+                return _json_error("since must be an integer")
+            if since < 0:
+                return _json_error("since must not be negative")
+            entries = web_server.ACTIVE_SESSION.entries_at_or_after(since)
+        else:
+            entries = web_server.ACTIVE_SESSION.entries_after(after)
+
+        payload = [
+            web_server._serialize_transcript_entry(entry)
+            for entry in entries
+        ]
+        _enrich_entries_with_images(payload)
+        return _json_response(
+            {
+                "entries": payload,
+                "older_available": web_server.ACTIVE_SESSION.older_available,
+            }
+        )
+
+    @app.get("/api/avatar")
+    async def _avatar():
+        avatar = web_server.ACTIVE_COMPANION.avatar_for()
+        if avatar is None or not avatar.is_file():
+            return _not_found()
+        return _serve_file(avatar)
+
+    @app.get("/api/gallery")
+    async def _gallery():
+        gallery = web_server._active_gallery()
+        try:
+            images = gallery.list_images()
+        except web_server.ImageArtifactError as exc:
+            return _json_error(f"Gallery listing failed: {exc}", status=500)
+        return _json_response(
+            {
+                "images": [
+                    {
+                        "artifact_id": image.artifact_id,
+                        "filename": image.filename,
+                        "format": image.format,
+                        "width": image.width,
+                        "height": image.height,
+                        "byte_size": image.byte_size,
+                        "created_at": image.created_at.isoformat(),
+                        "prompt": image.provenance.prompt,
+                        "url": (
+                            "/api/gallery/image?artifact_id="
+                            + image.artifact_id
+                        ),
+                    }
+                    for image in images
+                ]
+            }
+        )
+
+    @app.get("/api/gallery/image")
+    async def _gallery_image(request: Request):
+        artifact_ids = parse_qs(str(request.url.query)).get(
+            "artifact_id", []
+        )
+        artifact_id = artifact_ids[0].strip() if artifact_ids else ""
+        if not artifact_id:
+            return _json_error("artifact_id is required")
+
+        gallery = web_server._active_gallery()
+        try:
+            record = gallery.get_image(artifact_id)
+            if record is None:
+                return _json_error("Image not found", status=404)
+            content = gallery.read_image_bytes(artifact_id)
+        except web_server.ImageArtifactError as exc:
+            return _json_error(f"Image could not be read: {exc}", status=500)
+
+        if content is None:
+            return _json_error("Image not found", status=404)
+
+        return _bytes_response(
+            content,
+            content_type=(
+                "image/png" if record.format == "png" else "image/jpeg"
+            ),
+        )
+
+    @app.get("/api/speech")
+    async def _speech(request: Request):
+        artifact_ids = parse_qs(str(request.url.query)).get(
+            "artifact_id", []
+        )
+        artifact_id = artifact_ids[0].strip() if artifact_ids else ""
+        if not artifact_id:
+            return _json_error("artifact_id is required")
+
+        try:
+            store = web_server.SpeechArtifactStore(
+                web_server.ACTIVE_COMPANION.id
+            )
+            content = store.read_bytes(artifact_id)
+        except web_server.SpeechArtifactError as exc:
+            return _json_error(
+                f"Speech could not be read: {exc}", status=404
+            )
+
+        return _bytes_response(content, content_type="audio/wav")
+
+    # ---- POST ----
+    @app.post("/api/message")
+    async def _message(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        text = payload.get("text")
+        source = payload.get("source", "text")
+
+        if source not in {"text", "voice"}:
+            return _json_error("source must be text or voice")
+        if not isinstance(text, str):
+            return _json_error("text must be a string")
+
+        text = text.strip()
+        if not text:
+            return _json_error("text must not be empty")
+
+        web_server.RUNTIME_STATE.begin_turn()
+        try:
+            turn = web_server.ACTIVE_SESSION.submit(text, source=source)
+        except Exception as exc:
+            web_server.RUNTIME_STATE.end_turn()
+            print(f"\nWEB TURN ERROR: {exc}\n")
+            return _json_error(
+                "The companion could not complete that turn.", status=500
+            )
+
+        if turn.response_text:
+            web_server._start_speech_background(
+                turn.response_text,
+                presentation=getattr(turn, "presentation", None),
+                emotion=getattr(turn, "emotion", None),
+            )
+
+        presentation = getattr(turn, "presentation", None)
+        photo_requests = (
+            presentation.photo_requests
+            if presentation is not None
+            else getattr(turn, "photo_requests", ())
+        )
+        if photo_requests:
+            web_server._start_photos_background(turn)
+
+        try:
+            return _json_response({"turn": web_server._turn_payload(turn)})
+        finally:
+            # Keep "thinking" true until the response is actually sent;
+            # TTS continues independently in its background thread.
+            web_server.RUNTIME_STATE.end_turn()
+
+    @app.post("/api/audio")
+    async def _audio(request: Request):
+        try:
+            payload = await _read_json(request)
+            update = web_server._audio_update_from_payload(payload)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        # Validation completed before any setting changed, so a bad
+        # request can never partially mutate output state.
+        if "voice_enabled" in update:
+            web_server.AUDIO_OUTPUT.set_voice_enabled(
+                update["voice_enabled"]
+            )
+        if "volume" in update:
+            web_server.AUDIO_OUTPUT.set_volume(update["volume"])
+
+        web_server.AUDIO_OUTPUT.clear_playback_state()
+        state = web_server.AUDIO_OUTPUT.state()
+        return _json_response(
+            {
+                "audio": {
+                    "voice_enabled": state.voice_enabled,
+                    "volume": state.volume,
+                }
+            }
+        )
+
+    @app.post("/api/speech/regenerate")
+    async def _speech_regenerate(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+        return _handle_speech_regenerate(payload)
+
+    @app.post("/api/gallery/delete")
+    async def _gallery_delete(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        unknown = set(payload) - {"artifact_id"}
+        if unknown:
+            return _json_error(
+                "Unknown gallery field: " + sorted(unknown)[0]
+            )
+
+        artifact_id = payload.get("artifact_id")
+        if not isinstance(artifact_id, str) or not artifact_id.strip():
+            return _json_error("artifact_id must be a non-empty string")
+
+        gallery = web_server._active_gallery()
+        try:
+            deleted = gallery.delete_image(artifact_id)
+        except web_server.ImageArtifactError as exc:
+            return _json_error(
+                f"Image could not be deleted: {exc}", status=500
+            )
+
+        if not deleted:
+            return _json_error("Image not found", status=404)
+
+        return _json_response({"ok": True, "artifact_id": artifact_id})
+
+    return app

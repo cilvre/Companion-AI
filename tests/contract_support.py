@@ -173,8 +173,12 @@ class _ContractSession:
         return False
 
 
-def start_chat_server(monkeypatch, tmp_path):
-    """Chat server on an ephemeral port with deterministic doubles."""
+def patch_chat_doubles(monkeypatch, tmp_path):
+    """Install the deterministic chat doubles on app.web_server.
+
+    Shared by both replay suites: the stdlib server and the FastAPI port
+    read these module attributes at request time, so one patch backs both.
+    """
 
     avatar = tmp_path / "default.png"
     avatar.write_bytes(b"avatar-bytes")
@@ -207,6 +211,13 @@ def start_chat_server(monkeypatch, tmp_path):
         "RUNTIME_STATE",
         web_server.CompanionRuntimeState(),
     )
+
+
+
+def start_chat_server(monkeypatch, tmp_path):
+    """Chat server on an ephemeral port with deterministic doubles."""
+
+    patch_chat_doubles(monkeypatch, tmp_path)
 
     server = web_server.create_server(host="127.0.0.1", port=0)
     thread = Thread(target=server.serve_forever, daemon=True)

@@ -1121,6 +1121,55 @@ def _create_runtime_server(
     )
 
 
+def _run_fastapi_chat_server(companion, *, host, port):
+    """Serve the chat UI with the FastAPI port (increment 7).
+
+    Selected with COMPANION_WEB_IMPL=fastapi; the default stays the
+    stdlib server, so rollback is a flag flip. Same companion activation
+    order as _create_runtime_server: app.config resolves
+    ACTIVE_COMPANION at import time.
+    """
+    import uvicorn
+
+    _configure_runtime_chat_model_environment()
+
+    os.environ["COMPANION_ACTIVE_ID"] = companion.id
+
+    memory = importlib.import_module("app.memory")
+    memory.init_memory()
+
+    web_server = importlib.import_module("app.web_server")
+    from app.speech_artifacts import SpeechArtifactStore
+
+    # Same crash-safe startup reconcile as the stdlib create_server.
+    try:
+        SpeechArtifactStore(companion.id).reconcile_orphans()
+    except Exception as exc:
+        print(f"Speech orphan reconcile skipped: {exc}")
+
+    from app.webapp.chat import create_chat_app
+
+    config = uvicorn.Config(
+        create_chat_app(),
+        host=host,
+        port=port,
+        log_level="info",
+    )
+    server = uvicorn.Server(config)
+
+    print()
+    print("Companion AI web interface (FastAPI port)")
+    print(f"Active companion: {companion.display_name}")
+    print(f"http://{host}:{port}")
+    print("Press Ctrl+C to stop.")
+    print()
+
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        print("\nStopping Companion AI...")
+
+
 def main():
     host = os.environ.get(
         "COMPANION_WEB_HOST",
@@ -1153,6 +1202,10 @@ def main():
         except KeyboardInterrupt:
             print()
             return
+
+    if os.environ.get("COMPANION_WEB_IMPL", "stdlib") == "fastapi":
+        _run_fastapi_chat_server(companion, host=host, port=port)
+        return
 
     server = _create_runtime_server(
         companion,
