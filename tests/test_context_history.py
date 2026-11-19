@@ -426,3 +426,53 @@ def test_load_context_history_requires_runtime_store():
         load_context_history(
             object()
         )
+
+
+# ---- bounded history window (increment 4) ----
+
+
+def _store_with_exchanges(tmp_path, count):
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+    for index in range(count):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Answer {index}",
+        )
+    return store
+
+
+def test_load_context_history_caps_to_most_recent_exchanges(tmp_path):
+    store = _store_with_exchanges(tmp_path, 5)
+
+    history = load_context_history(store, max_exchanges=3)
+
+    assert len(history) == 3
+    texts = [exchange.messages[0].content for exchange in history]
+    assert texts == ["Question 2", "Question 3", "Question 4"]
+
+
+def test_load_context_history_cap_larger_than_history_is_whole(tmp_path):
+    store = _store_with_exchanges(tmp_path, 2)
+
+    history = load_context_history(store, max_exchanges=10)
+
+    assert len(history) == 2
+
+
+def test_load_context_history_zero_cap_yields_no_history(tmp_path):
+    store = _store_with_exchanges(tmp_path, 2)
+
+    assert load_context_history(store, max_exchanges=0) == ()
+
+
+def test_load_context_history_none_cap_is_unbounded(tmp_path):
+    store = _store_with_exchanges(tmp_path, 4)
+
+    assert len(load_context_history(store)) == 4
+
+
+def test_load_context_history_rejects_negative_cap(tmp_path):
+    store = _store_with_exchanges(tmp_path, 1)
+
+    with pytest.raises(ValueError):
+        load_context_history(store, max_exchanges=-1)

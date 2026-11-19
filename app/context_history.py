@@ -199,10 +199,15 @@ def context_history_from_exchanges(
 
 def load_context_history(
     store,
+    max_exchanges=None,
 ):
     """
     Load retained durable exchanges and adapt eligible conversation
     pairs for deterministic model-context assembly.
+
+    max_exchanges bounds the window to the most recent N exchanges
+    (None = unbounded). The slice happens before eligibility filtering,
+    so the cap counts stored exchanges, not adapted ones.
     """
 
     if not isinstance(
@@ -215,6 +220,16 @@ def load_context_history(
         )
 
     exchanges = store.load_exchanges()
+
+    if max_exchanges is not None:
+        max_exchanges = int(max_exchanges)
+
+        if max_exchanges < 0:
+            raise ValueError(
+                "max_exchanges must not be negative"
+            )
+
+        exchanges = exchanges[-max_exchanges:] if max_exchanges else ()
 
     companion_message_ids = [
         companion_message.message_id

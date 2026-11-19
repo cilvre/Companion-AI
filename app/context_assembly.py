@@ -62,6 +62,7 @@ def build_conversation_context(
     minimum_gap_seconds=(
         DEFAULT_MINIMUM_ELAPSED_SECONDS
     ),
+    max_history_exchanges=None,
     context_window_tokens,
     reserved_response_tokens,
     safety_tokens,
@@ -102,7 +103,8 @@ def build_conversation_context(
     )
 
     history = load_context_history(
-        store
+        store,
+        max_exchanges=max_history_exchanges,
     )
 
     system_fragments = []

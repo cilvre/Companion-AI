@@ -4,6 +4,7 @@ from app.config import (
     LM_MODEL,
     LM_STUDIO_URL,
     MAX_HISTORY_MESSAGES,
+    WEB_CONTEXT_MAX_HISTORY_EXCHANGES,
 )
 from app.context_assembly import (
     build_conversation_context,
@@ -69,6 +70,9 @@ def _generate_durable_response(
                     include_temporal_context
                 ),
                 current_at=current_at,
+                max_history_exchanges=(
+                    WEB_CONTEXT_MAX_HISTORY_EXCHANGES
+                ),
                 context_window_tokens=(
                     adapter.get_context_length()
                 ),
