@@ -117,3 +117,59 @@ def test_companion_without_prompt_fails(
                 prompt_module
                 ._load_companion_prompt_template()
             )
+
+
+def _photo_template():
+    return (
+        "HEAD\n"
+        "{{PHOTO_CAPABILITY_BEGIN}}\n"
+        "PHOTO SECTION TEXT\n"
+        "{{PHOTO_CAPABILITY_END}}\n"
+        "TAIL\n"
+    )
+
+
+def test_photo_section_kept_when_enabled():
+    from app.prompt import _apply_photo_capability
+
+    result = _apply_photo_capability(
+        _photo_template(), image_enabled=True
+    )
+    assert "PHOTO SECTION TEXT" in result
+    assert "PHOTO_CAPABILITY" not in result
+    assert "HEAD" in result and "TAIL" in result
+
+
+def test_photo_section_dropped_when_disabled():
+    from app.prompt import _apply_photo_capability
+
+    result = _apply_photo_capability(
+        _photo_template(), image_enabled=False
+    )
+    assert "PHOTO SECTION TEXT" not in result
+    assert "PHOTO_CAPABILITY" not in result
+    assert "HEAD" in result and "TAIL" in result
+
+
+def test_prompt_without_photo_markers_unchanged():
+    from app.prompt import _apply_photo_capability
+
+    template = "NO PHOTOS HERE\n"
+    assert (
+        _apply_photo_capability(template, image_enabled=False)
+        == template
+    )
+
+
+def test_unpaired_photo_markers_raise():
+    from app.prompt import _apply_photo_capability
+
+    try:
+        _apply_photo_capability(
+            "A\n{{PHOTO_CAPABILITY_BEGIN}}\nB\n",
+            image_enabled=True,
+        )
+    except ValueError as exc:
+        assert "without" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
