@@ -20,9 +20,14 @@ probe, moonlight variants). Do not tune them without a new eye test.
 
 TRIGGER = "vlnry woman"
 
-# The negative prompt the LoRA was eye-tested with.
+# The negative prompt the LoRA was eye-tested with, plus the phone
+# escalation from the operator's 2026-11-19 eye tests: selfie captions that
+# describe the shot keep rendering a visible phone in frame, so the
+# negative prompt now suppresses it explicitly.
 NEGATIVE_PROMPT = (
-    "deformed, blurry, bad hands, watermark"
+    "deformed, blurry, bad hands, watermark,"
+    " phone, visible phone, phone in frame,"
+    " hand holding phone, camera in frame"
 )
 
 # Hair slots. The bun is the default persona: it produced the
