@@ -926,16 +926,15 @@ def creator_javascript_from_disk():
 
 
 # ---------------------------------------------------------------------------
-# FastAPI port mode (increment 3): COMPANION_TEST_WEB_IMPL=fastapi runs the
-# entire chooser suite against the FastAPI port instead of the stdlib
-# server, with zero edits to the test files themselves. The adapter exposes
-# the same surface the tests use: server_port, serve_forever, shutdown,
-# server_close, chooser_state, and free attribute assignment.
+# FastAPI chooser mode (increment 7+): the stdlib chooser server was
+# deleted, so the entire chooser suite runs against the FastAPI port
+# through the adapter below, with zero edits to the test files themselves.
+# The adapter exposes the same surface the tests use: server_port,
+# serve_forever, shutdown, server_close, chooser_state, and free attribute
+# assignment.
 # ---------------------------------------------------------------------------
 
-FASTAPI_TEST_MODE = (
-    os.environ.get("COMPANION_TEST_WEB_IMPL", "stdlib") == "fastapi"
-)
+FASTAPI_TEST_MODE = True
 
 
 class FastAPIChooserServerAdapter:
@@ -1015,7 +1014,8 @@ def _fastapi_create_companion_chooser_server(companions, **kwargs):
     return FastAPIChooserServerAdapter(container)
 
 
-if FASTAPI_TEST_MODE:
-    chooser.create_companion_chooser_server = (
-        _fastapi_create_companion_chooser_server
-    )
+# The stdlib factory no longer exists; publish the FastAPI replacement
+# under the old name so every suite that calls it keeps working.
+chooser.create_companion_chooser_server = (
+    _fastapi_create_companion_chooser_server
+)

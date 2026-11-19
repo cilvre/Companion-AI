@@ -1,5 +1,6 @@
 import ast
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,160 +60,6 @@ def test_run_web_has_no_top_level_active_runtime_imports():
     assert "app.config" not in top_level_modules
     assert "app.memory" not in top_level_modules
     assert "app.web_server" not in top_level_modules
-
-
-def test_runtime_activation_happens_before_runtime_imports(
-    monkeypatch,
-):
-    companion = profile("ember")
-
-    events = []
-
-    fake_memory = SimpleNamespace(
-        init_memory=lambda: events.append(
-            (
-                "init_memory",
-                os.environ.get(
-                    "COMPANION_ACTIVE_ID"
-                ),
-            )
-        )
-    )
-
-    expected_server = object()
-    fake_web_server = SimpleNamespace(
-        create_server=lambda **kwargs: (
-            events.append(
-                (
-                    "create_server",
-                    os.environ.get(
-                        "COMPANION_ACTIVE_ID"
-                    ),
-                    kwargs,
-                )
-            )
-            or expected_server
-        )
-    )
-
-    def fake_import_module(name):
-        events.append(
-            (
-                "import",
-                name,
-                os.environ.get(
-                    "COMPANION_ACTIVE_ID"
-                ),
-            )
-        )
-
-        if name == "app.memory":
-            return fake_memory
-
-        if name == "app.web_server":
-            return fake_web_server
-
-        raise AssertionError(
-            f"Unexpected import: {name}"
-        )
-
-    # Use monkeypatch.setenv rather than delenv here so pytest
-    # records the previous environment state and restores it after
-    # _create_runtime_server() overwrites the value.
-    monkeypatch.setenv(
-        "COMPANION_ACTIVE_ID",
-        "before-test",
-    )
-
-    monkeypatch.setattr(
-        run_web.importlib,
-        "import_module",
-        fake_import_module,
-    )
-
-    server = (
-        run_web._create_runtime_server(
-            companion,
-            host="127.0.0.1",
-            port=8765,
-        )
-    )
-
-    assert server is expected_server
-
-    assert events == [
-        (
-            "import",
-            "app.memory",
-            "ember",
-        ),
-        (
-            "import",
-            "app.web_server",
-            "ember",
-        ),
-        (
-            "init_memory",
-            "ember",
-        ),
-        (
-            "create_server",
-            "ember",
-            {
-                "host": "127.0.0.1",
-                "port": 8765,
-            },
-        ),
-    ]
-
-
-def test_runtime_activation_overwrites_legacy_environment(
-    monkeypatch,
-):
-    companion = profile("rowan")
-
-    monkeypatch.setenv(
-        "COMPANION_ACTIVE_ID",
-        "old-companion",
-    )
-
-    fake_memory = SimpleNamespace(
-        init_memory=lambda: None,
-    )
-
-    fake_web_server = SimpleNamespace(
-        create_server=lambda **kwargs: object(),
-    )
-
-    def fake_import_module(name):
-        if name == "app.memory":
-            return fake_memory
-
-        if name == "app.web_server":
-            return fake_web_server
-
-        raise AssertionError(
-            f"Unexpected import: {name}"
-        )
-
-    monkeypatch.setattr(
-        run_web.importlib,
-        "import_module",
-        fake_import_module,
-    )
-
-    run_web._create_runtime_server(
-        companion,
-        host="127.0.0.1",
-        port=8765,
-    )
-
-    assert (
-        os.environ[
-            "COMPANION_ACTIVE_ID"
-        ]
-        == "rowan"
-    )
 
 
 def test_creator_synthesis_backend_uses_bootstrap_defaults(
@@ -390,12 +237,9 @@ def test_creator_ready_greeting_generator_accepts_environment_overrides(
 def test_web_chooser_receives_creator_synthesis_backend(
     monkeypatch,
 ):
-    # This test pins the stdlib chooser factory to capture its kwargs.
-    # The kwargs block is shared with the FastAPI branch in
-    # _choose_companion, so the wiring proof holds for both impls; pin
-    # the stdlib path explicitly now that fastapi is the default.
-    monkeypatch.setenv("COMPANION_WEB_IMPL", "stdlib")
-
+    # Wiring proof: _choose_companion must hand the FastAPI chooser
+    # container every creator synthesis/voice component. The stdlib
+    # chooser factory was deleted; this pins the FastAPI branch.
     companion = profile(
         "ember"
     )
@@ -459,26 +303,10 @@ def test_web_chooser_receives_creator_synthesis_backend(
         ):
             return companion
 
-    class FakeServer:
-        server_port = 43210
+    class FakeContainer:
         chooser_state = FakeChooserState()
 
-        def serve_forever(
-            self,
-        ):
-            return
-
-        def shutdown(
-            self,
-        ):
-            return
-
-        def server_close(
-            self,
-        ):
-            return
-
-    def fake_create_server(
+    def fake_build_container(
         companions,
         **kwargs,
     ):
@@ -490,24 +318,46 @@ def test_web_chooser_receives_creator_synthesis_backend(
             kwargs
         )
 
-        return FakeServer()
+        return FakeContainer()
+
+    import app.webapp.chooser as chooser_module
 
     monkeypatch.setattr(
-        run_web,
-        "create_companion_chooser_server",
-        fake_create_server,
+        chooser_module,
+        "build_chooser_container",
+        fake_build_container,
+    )
+    monkeypatch.setattr(
+        chooser_module,
+        "create_chooser_app",
+        lambda container: None,
+    )
+
+    class FakeUvicornServer:
+        should_exit = False
+
+        def run(self):
+            return
+
+    monkeypatch.setitem(
+        sys.modules,
+        "uvicorn",
+        SimpleNamespace(
+            Server=lambda config: FakeUvicornServer(),
+            Config=lambda *a, **k: None,
+        ),
     )
 
     selected, port = (
         run_web._choose_companion(
             [companion],
             host="127.0.0.1",
-            port=0,
+            port=8765,
         )
     )
 
     assert selected is companion
-    assert port == 43210
+    assert port == 8765
 
     assert captured[
         "synthesis_backend"
@@ -598,14 +448,6 @@ def test_web_chooser_receives_creator_synthesis_backend(
     assert model_info.requested_model == (
         "creator-model"
     )
-
-    assert captured[
-        "host"
-    ] == "127.0.0.1"
-
-    assert captured[
-        "port"
-    ] == 0
 
 
 def test_creator_model_info_excludes_url_secrets():
@@ -704,7 +546,7 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
 
     monkeypatch.setattr(
         run_web,
-        "_create_runtime_server",
+        "_run_fastapi_chat_server",
         lambda *args, **kwargs: (
             runtime_calls.append(
                 (

@@ -5,27 +5,21 @@ from threading import Thread
 import pytest
 
 import app.web_server as web_server
+from tests.chat_support import make_chat_server
 
 
 @pytest.fixture
 def server():
-    instance = web_server.create_server(
-        host="127.0.0.1",
-        port=0,
-    )
-
-    thread = Thread(
-        target=instance.serve_forever,
-        daemon=True,
-    )
-    thread.start()
+    # FastAPI chat adapter; the stdlib server was deleted. Handlers read
+    # app.web_server attributes at request time, so monkeypatching that
+    # module still steers every response.
+    instance = make_chat_server()
 
     try:
         yield instance
     finally:
         instance.shutdown()
         instance.server_close()
-        thread.join(timeout=5)
 
 
 def request_json(

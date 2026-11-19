@@ -9,6 +9,7 @@ from app.application_settings import (
 )
 from app.companion import CompanionProfile
 import app.web_server as web_server
+from tests.chat_support import make_chat_server
 
 
 def request_json(
@@ -93,17 +94,10 @@ def settings_server(
         lambda: [companion],
     )
 
-    server = web_server.create_server(
-        host="127.0.0.1",
-        port=0,
-    )
-
-    thread = Thread(
-        target=server.serve_forever,
-        daemon=True,
-    )
-
-    thread.start()
+    # FastAPI chat adapter; the stdlib server was deleted. The app
+    # reads app.web_server attributes at request time, so the
+    # monkeypatched doubles above still steer every response.
+    server = make_chat_server()
 
     try:
         yield server, store
@@ -111,7 +105,6 @@ def settings_server(
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=3)
 
 
 def test_get_settings_returns_safe_defaults(

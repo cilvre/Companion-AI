@@ -127,11 +127,22 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         encoding="utf-8"
     )
 
+    # The route moved to the FastAPI chooser port when the stdlib
+    # server was deleted; the state logic stays in companion_chooser.
+    chooser_routes = (
+        project_root
+        / "app"
+        / "webapp"
+        / "chooser.py"
+    ).read_text(
+        encoding="utf-8"
+    )
+
     javascript = creator_javascript_from_disk()
 
     assert (
         "/api/creator/voice/defer"
-        in chooser
+        in chooser_routes
     )
 
     assert (

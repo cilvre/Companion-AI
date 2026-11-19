@@ -70,7 +70,6 @@ from app.resource_fitment import (
 from app.companion import discover_companions
 from app.companion_chooser import (
     BootstrapModelInfo,
-    create_companion_chooser_server,
 )
 from app.creator.openai_synthesis import (
     DEFAULT_CREATOR_SYNTHESIS_EXTRA_REQUEST_FIELDS,
@@ -989,29 +988,16 @@ def _choose_companion(
         ),
     )
 
-    fastapi_impl = (
-        os.environ.get("COMPANION_WEB_IMPL", "fastapi") == "fastapi"
+    from app.webapp.chooser import (
+        build_chooser_container,
+        create_chooser_app,
     )
 
-    if fastapi_impl:
-        from app.webapp.chooser import (
-            build_chooser_container,
-            create_chooser_app,
-        )
-
-        chooser_container = build_chooser_container(
-            companions=companions,
-            **chooser_kwargs,
-        )
-        server = chooser_container
-    else:
-        chooser_container = None
-        server = create_companion_chooser_server(
-            companions,
-            **chooser_kwargs,
-            host=host,
-            port=port,
-        )
+    chooser_container = build_chooser_container(
+        companions=companions,
+        **chooser_kwargs,
+    )
+    server = chooser_container
 
     server_holder[
         "server"
@@ -1026,40 +1012,26 @@ def _choose_companion(
     except Exception:
         pass
 
-    uvicorn_server = None
+    import uvicorn
 
-    if fastapi_impl:
-        import uvicorn
-
-        uvicorn_server = uvicorn.Server(
-            uvicorn.Config(
-                create_chooser_app(chooser_container),
-                host=host,
-                port=port,
-                log_level="warning",
-            )
+    uvicorn_server = uvicorn.Server(
+        uvicorn.Config(
+            create_chooser_app(chooser_container),
+            host=host,
+            port=port,
+            log_level="warning",
         )
-        thread = Thread(
-            target=uvicorn_server.run,
-            daemon=True,
-            name="companion-chooser",
-        )
-        thread.start()
-        chooser_port = port
-    else:
-        thread = Thread(
-            target=server.serve_forever,
-            daemon=True,
-            name="companion-chooser",
-        )
-
-        thread.start()
-        chooser_port = server.server_port
+    )
+    thread = Thread(
+        target=uvicorn_server.run,
+        daemon=True,
+        name="companion-chooser",
+    )
+    thread.start()
+    chooser_port = port
 
     print()
-    print("Companion AI companion chooser")
-    if fastapi_impl:
-        print(" (FastAPI port)")
+    print("Companion AI companion chooser (FastAPI port)")
     print(
         f"http://{host}:{chooser_port}"
     )
@@ -1088,11 +1060,7 @@ def _choose_companion(
         return companion, runtime_port
 
     finally:
-        if uvicorn_server is not None:
-            uvicorn_server.should_exit = True
-        else:
-            server.shutdown()
-            server.server_close()
+        uvicorn_server.should_exit = True
 
         thread.join(
             timeout=5,
@@ -1155,49 +1123,13 @@ def _configure_runtime_chat_model_environment():
     ] = selection.model_key
 
 
-def _create_runtime_server(
-    companion,
-    *,
-    host,
-    port,
-):
-    """
-    Activate one companion before importing runtime modules.
-
-    app.config resolves ACTIVE_COMPANION at import time, so the
-    environment must be established before app.memory or
-    app.web_server can be imported.
-    """
-    _configure_runtime_chat_model_environment()
-
-    os.environ[
-        "COMPANION_ACTIVE_ID"
-    ] = companion.id
-
-    memory = importlib.import_module(
-        "app.memory"
-    )
-
-    web_server = importlib.import_module(
-        "app.web_server"
-    )
-
-    memory.init_memory()
-
-    return web_server.create_server(
-        host=host,
-        port=port,
-    )
-
-
 def _run_fastapi_chat_server(companion, *, host, port):
-    """Serve the chat UI with the FastAPI port (increment 7).
+    """Serve the chat UI with the FastAPI port.
 
-    Default since increment 7's live smoke passed; the stdlib server
-    remains available via COMPANION_WEB_IMPL=stdlib as the rollback flag.
-    Same companion activation
-    order as _create_runtime_server: app.config resolves
-    ACTIVE_COMPANION at import time.
+    The stdlib server was deleted after increment 7's flag flip; this
+    is the only chat implementation. Same companion activation order
+    as the old runtime path: app.config resolves ACTIVE_COMPANION at
+    import time.
     """
     import uvicorn
 
@@ -1211,7 +1143,7 @@ def _run_fastapi_chat_server(companion, *, host, port):
     web_server = importlib.import_module("app.web_server")
     from app.speech_artifacts import SpeechArtifactStore
 
-    # Same crash-safe startup reconcile as the stdlib create_server.
+    # Crash-safe startup reconcile for speech artifacts.
     try:
         SpeechArtifactStore(companion.id).reconcile_orphans()
     except Exception as exc:
@@ -1282,58 +1214,26 @@ def main():
             print()
             return
 
-    if os.environ.get("COMPANION_WEB_IMPL", "fastapi") == "fastapi":
-        _run_fastapi_chat_server(companion, host=host, port=port)
+    _run_fastapi_chat_server(companion, host=host, port=port)
 
-        # /api/exit asked to return to the chooser. Companion and
-        # model bindings resolve at import time inside this process,
-        # so the only clean way back to the menu is a fresh process:
-        # re-exec with a one-shot marker that forces the chooser for
-        # exactly one startup (settings stay untouched; Ctrl+C never
-        # sets the marker and still exits normally).
-        if os.environ.get("COMPANION_EXIT_TO_MENU") == "1":
-            os.environ.pop("COMPANION_EXIT_TO_MENU", None)
-            # The chat path pins the active companion into the
-            # environment; the chooser must not inherit it.
-            os.environ.pop("COMPANION_ACTIVE_ID", None)
-            os.environ["COMPANION_FORCE_CHOOSE"] = "1"
-            print("\nReturning to the companion menu...")
-            try:
-                os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
-            except OSError as exc:
-                print(f"Could not return to the menu: {exc}")
-        return
-
-    server = _create_runtime_server(
-        companion,
-        host=host,
-        port=port,
-    )
-
-    print()
-    print(
-        "Companion AI web interface"
-    )
-    print(
-        f"Active companion: "
-        f"{companion.display_name}"
-    )
-    print(
-        f"http://{host}:{server.server_port}"
-    )
-    print("Press Ctrl+C to stop.")
-    print()
-
-    try:
-        server.serve_forever()
-
-    except KeyboardInterrupt:
-        print(
-            "\nStopping Companion AI..."
-        )
-
-    finally:
-        server.server_close()
+    # /api/exit asked to return to the chooser. Companion and
+    # model bindings resolve at import time inside this process,
+    # so the only clean way back to the menu is a fresh process:
+    # re-exec with a one-shot marker that forces the chooser for
+    # exactly one startup (settings stay untouched; Ctrl+C never
+    # sets the marker and still exits normally).
+    if os.environ.get("COMPANION_EXIT_TO_MENU") == "1":
+        os.environ.pop("COMPANION_EXIT_TO_MENU", None)
+        # The chat path pins the active companion into the
+        # environment; the chooser must not inherit it.
+        os.environ.pop("COMPANION_ACTIVE_ID", None)
+        os.environ["COMPANION_FORCE_CHOOSE"] = "1"
+        print("\nReturning to the companion menu...")
+        try:
+            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+        except OSError as exc:
+            print(f"Could not return to the menu: {exc}")
+    return
 
 
 if __name__ == "__main__":

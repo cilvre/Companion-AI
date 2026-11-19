@@ -1,10 +1,9 @@
-"""Contract-capture harnesses for the web-server migration (increment 7).
+"""Contract harnesses for the web-server migration (increment 7).
 
-Both stdlib servers are started in-process with the same fakes the existing
-test suites use, so captured fixtures are deterministic and replayable
-offline. The live servers are the contract reference; a read-only parity
-spot-check (docs/webserver-route-inventory.md) proves the harness matches
-reality on the safe GET surface.
+Servers are started in-process through the FastAPI adapters with the same
+fakes the existing test suites use, so fixtures stay deterministic and
+replayable offline. The FastAPI port is the contract reference now that
+the stdlib servers are deleted.
 """
 
 import http.client
@@ -20,8 +19,10 @@ from app.session import TranscriptEntry
 
 from tests.chooser_support import (
     FakeCreatorSynthesisBackend,
+    _fastapi_create_companion_chooser_server,
     make_profile,
 )
+from tests.chat_support import make_chat_server
 
 
 VOLATILE_KEYS = frozenset(
@@ -219,11 +220,8 @@ def start_chat_server(monkeypatch, tmp_path):
 
     patch_chat_doubles(monkeypatch, tmp_path)
 
-    server = web_server.create_server(host="127.0.0.1", port=0)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    return server
+    # The adapter serves uvicorn in its own daemon thread already.
+    return make_chat_server()
 
 
 def start_chooser_server(tmp_path):
@@ -244,7 +242,7 @@ def start_chooser_server(tmp_path):
 
     draft_store = chooser.CreatorDraftStore(tmp_path / "creator-drafts")
 
-    server = chooser.create_companion_chooser_server(
+    server = _fastapi_create_companion_chooser_server(
         profiles,
         synthesis_backend=FakeCreatorSynthesisBackend(),
         model_info=chooser.BootstrapModelInfo(
@@ -253,16 +251,10 @@ def start_chooser_server(tmp_path):
             requested_model="test-model",
         ),
         draft_store=draft_store,
-        host="127.0.0.1",
-        port=0,
     )
 
     server.creator_draft_store = draft_store
     server.chooser_state.refresh_model_readiness()
-
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    server._contract_thread = thread
     return server
 
 
