@@ -50,10 +50,22 @@ _STDLIB_404_BODY = (
 ).encode("utf-8")
 
 
+# HTTP status phrases the stdlib BaseHTTPRequestHandler shipped with
+# (its .responses table). Inlined so the byte-exact error body survives
+# the stdlib server's removal.
+_HTTP_STATUS_PHRASES = {
+    400: ("Bad Request", "Your browser sent a request that this server could not understand."),
+    404: ("Not Found", "The requested resource was not found on this server."),
+    405: ("Method Not Allowed", "The method is not allowed for the requested URL."),
+    413: ("Request Entity Too Large", "The request is larger than the server is willing to process."),
+    501: ("Unsupported method (%r)", "The server does not support the request method."),
+}
+
+
 def _stdlib_error(code, message, explain):
     # BaseHTTPRequestHandler.send_error body, byte-exact.
     try:
-        shortmsg, longmsg = chooser.CompanionChooserRequestHandler.responses[code]
+        shortmsg, longmsg = _HTTP_STATUS_PHRASES[code]
     except KeyError:
         shortmsg, longmsg = "???", "???"
     if message is None:
