@@ -2597,3 +2597,56 @@ textarea.creator-text-answer {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Milestone 7 increment 3: voice call bar */
+.voice-call-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--border-color, #2a2a35);
+  background: var(--surface-color, #1c1c24);
+}
+
+.voice-call-state {
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #33333f;
+  color: #cfcfe0;
+}
+
+.voice-call-state-listening { background: #1d5c33; color: #d3f5de; }
+.voice-call-state-thinking { background: #5c4a1d; color: #f5e9c8; }
+.voice-call-state-speaking { background: #1d3a5c; color: #cfe2f7; }
+.voice-call-state-muted { background: #4a3a55; color: #e4d7f0; }
+.voice-call-state-interrupted { background: #6b4a2a; color: #f3e0c8; }
+.voice-call-state-error { background: #6b2a2a; color: #f5d3d3; }
+
+.voice-call-hint {
+  flex: 1;
+  font-size: 0.8rem;
+  color: var(--muted-text-color, #9a9ab0);
+}
+
+.voice-call-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.voice-call-actions button {
+  padding: 0.3rem 0.8rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #3a3a48);
+  background: #2a2a35;
+  color: #e6e6f0;
+  cursor: pointer;
+}
+
+.voice-call-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

@@ -1,0 +1,592 @@
+"use strict";
+
+/*
+ * Milestone 7 increment 3: hands-free Voice Conversation Mode.
+ *
+ * A call-style overlay on the existing chat UI. This module owns only
+ * browser-side voice transport (microphone capture, energy VAD,
+ * transcription dispatch) and a deterministic state machine. It never
+ * starts, stops, loads, or unloads model services: entering or leaving
+ * a call touches only getUserMedia tracks and a browser AudioContext.
+ * The durable text conversation is written through the same
+ * POST /api/message path as ordinary chat, so a voice-transport
+ * failure can never lose a turn: the composer below the call bar
+ * stays usable in every state.
+ */
+
+const VOICE_STATES = Object.freeze([
+  "listening",
+  "thinking",
+  "speaking",
+  "muted",
+  "interrupted",
+  "error",
+]);
+
+// Deterministic transition table. "off" is the implicit state when no
+// call is active. Every edge is explicit; anything not listed is
+// rejected, which keeps the UI honest about what can happen next.
+// Stored as a single-line JSON string so the test suite can parse it.
+const VOICE_TRANSITIONS_JSON = `{"off":["listening","error"],"listening":["thinking","muted","error","off"],"thinking":["speaking","listening","muted","error","off"],"speaking":["listening","interrupted","muted","error","off"],"muted":["listening","thinking","speaking","error","off"],"interrupted":["listening","thinking","muted","error","off"],"error":["listening","muted","off"]}`;
+
+const VOICE_TRANSITIONS = Object.freeze(JSON.parse(VOICE_TRANSITIONS_JSON));
+
+function voiceTransitionAllowed(from, to) {
+  const allowed = VOICE_TRANSITIONS[from];
+  return Array.isArray(allowed) && allowed.indexOf(to) !== -1;
+}
+
+// Energy-based endpointing on the ScriptProcessor path already used by
+// push-to-talk. The noise floor tracks the quietest recent frames so a
+// noisy room raises the gate instead of breaking it. A short pre-roll
+// ring keeps the first syllable from being clipped.
+const VAD_CONFIG = Object.freeze({
+  frameSamples: 4096,
+  preRollFrames: 3,
+  startFrames: 2,
+  silenceMs: 700,
+  maxUtteranceMs: 15000,
+  absoluteFloor: 0.008,
+  floorMultiplier: 3,
+});
+
+function frameRms(samples) {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    sum += samples[i] * samples[i];
+  }
+  return Math.sqrt(sum / Math.max(1, samples.length));
+}
+
+class UtteranceVad {
+  constructor(config) {
+    this.config = Object.freeze(Object.assign({}, VAD_CONFIG, config || {}));
+    this.reset();
+  }
+
+  reset() {
+    this.speaking = false;
+    this.noiseFloor = this.config.absoluteFloor;
+    this.preRoll = [];
+    this.utterance = [];
+    this.silenceMs = 0;
+    this.utteranceMs = 0;
+    this.startRun = 0;
+  }
+
+  threshold() {
+    return Math.max(
+      this.noiseFloor * this.config.floorMultiplier,
+      this.config.absoluteFloor
+    );
+  }
+
+  // Feed one input frame. Returns the utterance's frames when the
+  // utterance ends (endpoint or cap), otherwise null.
+  push(frame, frameMs) {
+    const rms = frameRms(frame);
+    const gate = this.threshold();
+
+    if (!this.speaking) {
+      if (rms < gate) {
+        this.noiseFloor = this.noiseFloor * 0.9 + rms * 0.1;
+        this.startRun = 0;
+      } else {
+        this.startRun += 1;
+      }
+      this.preRoll.push(frame);
+      if (this.preRoll.length > this.config.preRollFrames) {
+        this.preRoll.shift();
+      }
+      if (this.startRun >= this.config.startFrames) {
+        this.speaking = true;
+        this.utterance = this.preRoll.slice();
+        this.preRoll = [];
+        this.utteranceMs = frameMs * this.utterance.length;
+        this.silenceMs = 0;
+      }
+      return null;
+    }
+
+    this.utterance.push(frame);
+    this.utteranceMs += frameMs;
+    if (rms >= gate) {
+      this.silenceMs = 0;
+    } else {
+      this.silenceMs += frameMs;
+    }
+    if (
+      this.silenceMs >= this.config.silenceMs ||
+      this.utteranceMs >= this.config.maxUtteranceMs
+    ) {
+      const frames = this.utterance;
+      this.reset();
+      return frames;
+    }
+    return null;
+  }
+}
+
+// Default dependencies. These reuse the app.js globals (fetchJSON,
+// encodeMonoWav16k, stopCompanionSpeech) which are window-scoped
+// because both files are classic scripts. Only /api/events needs a
+// raw fetch so the reader loop can stream.
+const DEFAULT_DEPS = Object.freeze({
+  transcribe: async function (wavBlob) {
+    return fetchJSON("/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wavBlob,
+    });
+  },
+  sendMessage: async function (text) {
+    return fetchJSON("/api/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text, source: "voice" }),
+    });
+  },
+  cancelSpeech: async function () {
+    return fetchJSON("/api/speech/cancel", { method: "POST" });
+  },
+  getState: async function () {
+    return fetchJSON("/api/state");
+  },
+});
+
+class VoiceCallController {
+  constructor(deps) {
+    this.deps = Object.assign({}, DEFAULT_DEPS, deps || {});
+    this.state = "off";
+    this.vad = new UtteranceVad();
+    this.audioContext = null;
+    this.mediaStream = null;
+    this.sourceNode = null;
+    this.processorNode = null;
+    this.voiceEnabled = true;
+    this.turnPending = false;
+    this.sseAbort = null;
+    this.availabilityTimer = null;
+    this.lastError = "";
+  }
+
+  // Single funnel for every state change. Rejects edges that are not
+  // in the transition table so the UI can never drift.
+  transition(to) {
+    if (!voiceTransitionAllowed(this.state, to)) {
+      return false;
+    }
+    this.state = to;
+    if (typeof updateVoiceCallBar === "function") {
+      updateVoiceCallBar(this);
+    }
+    return true;
+  }
+
+  async start() {
+    if (this.state !== "off") {
+      return;
+    }
+    this.lastError = "";
+    if (!this.transition("listening")) {
+      return;
+    }
+    try {
+      const audioConstraints = {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      };
+      if (typeof microphoneDeviceId !== "undefined" && microphoneDeviceId) {
+        audioConstraints.deviceId = { exact: microphoneDeviceId };
+      }
+      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+      });
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      this.audioContext = new AudioCtor();
+      this.sourceNode = this.audioContext.createMediaStreamSource(
+        this.mediaStream
+      );
+      this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
+      const self = this;
+      const frameMs = (4096 / this.audioContext.sampleRate) * 1000;
+      this.processorNode.onaudioprocess = function (event) {
+        if (self.state !== "listening") {
+          return;
+        }
+        const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+        const utterance = self.vad.push(frame, frameMs);
+        if (utterance) {
+          self.handleUtterance(utterance);
+        }
+      };
+      this.sourceNode.connect(this.processorNode);
+      this.processorNode.connect(this.audioContext.destination);
+    } catch (err) {
+      this.lastError = "Microphone unavailable — continue in text below.";
+      this.cleanupAudio();
+      this.transition("error");
+      return;
+    }
+    this.startSseListener();
+    this.startAvailabilityPoll();
+  }
+
+  // An utterance ended by endpoint or cap. Encode it with the same
+  // helpers push-to-talk uses, transcribe, then submit through the
+  // durable message path. Failures degrade to text chat; they never
+  // block the composer.
+  async handleUtterance(frames) {
+    if (!this.transition("thinking")) {
+      return;
+    }
+    this.vad.reset();
+    let text = "";
+    try {
+      const combined = combineFloat32Chunks(frames);
+      const resampled = resampleTo16k(
+        combined,
+        this.audioContext ? this.audioContext.sampleRate : 16000
+      );
+      const wav = encodeMonoWav16k(resampled);
+      const result = await this.deps.transcribe(wav);
+      text = (result && result.text ? result.text : "").trim();
+    } catch (err) {
+      // 422 means "No speech was recognized": silently resume.
+      if (err && /no speech/i.test(String(err.message))) {
+        this.transition("listening");
+        return;
+      }
+      this.lastError = "Transcription failed — continue in text below.";
+      this.transition("error");
+      return;
+    }
+    if (!text) {
+      this.transition("listening");
+      return;
+    }
+    this.turnPending = true;
+    if (typeof addTemporaryUserMessage === "function") {
+      addTemporaryUserMessage(text);
+    }
+    if (typeof setThinking === "function") {
+      setThinking(true);
+    }
+    const self = this;
+    this.deps
+      .sendMessage(text)
+      .catch(function (err) {
+        self.turnPending = false;
+        self.lastError = "Message could not be sent — continue in text below.";
+        if (self.state === "thinking") {
+          self.transition("error");
+        }
+      })
+      .finally(function () {
+        if (typeof setThinking === "function") {
+          setThinking(false);
+        }
+        if (typeof syncTranscript === "function") {
+          syncTranscript();
+        }
+      });
+  }
+
+  // app.js's SSE client discards event names, so the call controller
+  // keeps its own reader on /api/events to react per-event. The
+  // connection is read-only: it never triggers server side effects.
+  async startSseListener() {
+    const self = this;
+    this.sseAbort = new AbortController();
+    try {
+      const response = await fetch("/api/events", {
+        headers: { Accept: "text/event-stream" },
+        signal: this.sseAbort.signal,
+      });
+      if (!response.ok || !response.body) {
+        return;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let split = buffer.indexOf("\n\n");
+        while (split !== -1) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          self.handleSseFrame(frame);
+          split = buffer.indexOf("\n\n");
+        }
+      }
+    } catch (err) {
+      // SSE dropouts are non-fatal: state polling still advances the
+      // call. The next call re-opens the stream.
+    }
+  }
+
+  handleSseFrame(frame) {
+    let name = "";
+    frame.split("\n").forEach(function (line) {
+      if (line.indexOf("event:") === 0) {
+        name = line.slice(6).trim();
+      }
+    });
+    if (!name || name === "hello") {
+      return;
+    }
+    if (name === "turn_complete") {
+      this.onTurnComplete();
+    } else if (name === "speech_discarded") {
+      if (this.state === "speaking") {
+        this.transition("interrupted");
+        this.transition("listening");
+      }
+    }
+  }
+
+  onTurnComplete() {
+    if (!this.turnPending) {
+      return;
+    }
+    this.turnPending = false;
+    if (this.state !== "thinking") {
+      return;
+    }
+    // If TTS is off the reply is text-only: go straight back to
+    // listening. Otherwise the speech hook will observe playback and
+    // move us to speaking; stay in thinking until it does.
+    if (!this.voiceEnabled) {
+      this.transition("listening");
+    }
+  }
+
+  // Keep the TTS availability flag fresh so the call degrades when
+  // voice output is off: no speech will ever play, so we never enter
+  // the speaking state and the hint bar explains replies are text.
+  startAvailabilityPoll() {
+    const self = this;
+    this.availabilityTimer = window.setInterval(async function () {
+      try {
+        const state = await self.deps.getState();
+        self.voiceEnabled = !!(state && state.audio && state.audio.voice_enabled);
+      } catch (err) {
+        // Keep the previous value on transient failures.
+      }
+    }, 3000);
+  }
+
+  // Wrap app.js's trackSpeechAudio so playback events drive the
+  // speaking state. Classic-script top-level functions are window
+  // properties, so reassigning the global is observed by app.js.
+  installSpeechHook() {
+    const self = this;
+    if (typeof window.trackSpeechAudio !== "function" ||
+        window.trackSpeechAudio.__voiceModeHooked) {
+      return;
+    }
+    const original = window.trackSpeechAudio;
+    const hooked = function (audio) {
+      const result = original.call(window, audio);
+      self.onSpeechStart(audio);
+      return result;
+    };
+    hooked.__voiceModeHooked = true;
+    window.trackSpeechAudio = hooked;
+  }
+
+  onSpeechStart(audio) {
+    const self = this;
+    if (this.state === "thinking" || this.state === "interrupted") {
+      this.transition("speaking");
+    }
+    audio.addEventListener("ended", function () {
+      if (self.state === "speaking") {
+        self.transition("listening");
+      }
+    });
+    audio.addEventListener("pause", function () {
+      // A pause before "ended" means the audio was stopped early,
+      // e.g. by stopCompanionSpeech: treat as an interruption.
+      if (self.state === "speaking" && !audio.ended) {
+        self.transition("interrupted");
+        self.transition("listening");
+      }
+    });
+  }
+
+  // Manual interrupt: stop local playback and ask the server to
+  // discard the in-flight generation. Automatic barge-in is
+  // increment 4; this is the call-bar button path.
+  interrupt() {
+    if (this.state !== "speaking") {
+      return;
+    }
+    if (typeof stopCompanionSpeech === "function") {
+      stopCompanionSpeech();
+    }
+    this.deps.cancelSpeech().catch(function () {});
+    this.transition("interrupted");
+    this.transition("listening");
+  }
+
+  toggleMute() {
+    if (this.state === "listening") {
+      this.vad.reset();
+      this.transition("muted");
+    } else if (this.state === "muted") {
+      this.vad.reset();
+      this.transition("listening");
+    }
+  }
+
+  async stop() {
+    if (this.state === "off") {
+      return;
+    }
+    this.transition("off");
+    this.cleanupAudio();
+    if (this.sseAbort) {
+      this.sseAbort.abort();
+      this.sseAbort = null;
+    }
+    if (this.availabilityTimer) {
+      window.clearInterval(this.availabilityTimer);
+      this.availabilityTimer = null;
+    }
+    this.vad.reset();
+    this.turnPending = false;
+  }
+
+  // Release only browser resources: mic tracks, processor graph, and
+  // the AudioContext. No server or model service is touched.
+  cleanupAudio() {
+    if (this.processorNode) {
+      try {
+        this.processorNode.disconnect();
+      } catch (err) {}
+      this.processorNode.onaudioprocess = null;
+      this.processorNode = null;
+    }
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.disconnect();
+      } catch (err) {}
+      this.sourceNode = null;
+    }
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach(function (track) {
+        track.stop();
+      });
+      this.mediaStream = null;
+    }
+    if (this.audioContext) {
+      this.audioContext.close().catch(function () {});
+      this.audioContext = null;
+    }
+  }
+}
+
+// Call bar UI. Inserted above the composer so the text input stays
+// visible and usable in every call state.
+function buildVoiceCallBar(controller) {
+  if (document.getElementById("voice-call-bar")) {
+    return;
+  }
+  const bar = document.createElement("div");
+  bar.id = "voice-call-bar";
+  bar.className = "voice-call-bar";
+  bar.innerHTML =
+    '<span id="voice-call-state" class="voice-call-state">off</span>' +
+    '<span id="voice-call-hint" class="voice-call-hint"></span>' +
+    '<span class="voice-call-actions">' +
+    '<button id="voice-call-start" type="button">Start Call</button>' +
+    '<button id="voice-call-mute" type="button" disabled>Mute</button>' +
+    '<button id="voice-call-interrupt" type="button" disabled>Interrupt</button>' +
+    '<button id="voice-call-end" type="button" disabled>End Call</button>' +
+    "</span>";
+  const composer = document.querySelector(".composer-area");
+  if (composer && composer.parentNode) {
+    composer.parentNode.insertBefore(bar, composer);
+  } else {
+    document.body.appendChild(bar);
+  }
+  document
+    .getElementById("voice-call-start")
+    .addEventListener("click", function () {
+      controller.start();
+    });
+  document
+    .getElementById("voice-call-mute")
+    .addEventListener("click", function () {
+      controller.toggleMute();
+    });
+  document
+    .getElementById("voice-call-interrupt")
+    .addEventListener("click", function () {
+      controller.interrupt();
+    });
+  document
+    .getElementById("voice-call-end")
+    .addEventListener("click", function () {
+      controller.stop();
+    });
+  updateVoiceCallBar(controller);
+}
+
+function updateVoiceCallBar(controller) {
+  const pill = document.getElementById("voice-call-state");
+  if (!pill) {
+    return;
+  }
+  const state = controller.state;
+  pill.textContent = state;
+  pill.className = "voice-call-state voice-call-state-" + state;
+  const hint = document.getElementById("voice-call-hint");
+  if (hint) {
+    let text = controller.lastError || "";
+    if (!text && state !== "off" && !controller.voiceEnabled) {
+      text = "Voice output is off — replies will appear as text.";
+    }
+    hint.textContent = text;
+  }
+  const active = state !== "off";
+  const startBtn = document.getElementById("voice-call-start");
+  const muteBtn = document.getElementById("voice-call-mute");
+  const interruptBtn = document.getElementById("voice-call-interrupt");
+  const endBtn = document.getElementById("voice-call-end");
+  if (startBtn) {
+    // From "error" a retry restarts the call, so the start button
+    // stays visible there too.
+    startBtn.disabled = active && state !== "error";
+    startBtn.style.display = active && state !== "error" ? "none" : "";
+  }
+  if (muteBtn) {
+    muteBtn.disabled = state !== "listening" && state !== "muted";
+    muteBtn.textContent = state === "muted" ? "Unmute" : "Mute";
+  }
+  if (interruptBtn) {
+    interruptBtn.disabled = state !== "speaking";
+  }
+  if (endBtn) {
+    endBtn.disabled = !active;
+  }
+}
+
+// Module init: app.js has already run (script order), so its globals
+// exist. Expose the controller for the console and future increments.
+const voiceCallController = new VoiceCallController();
+window.VoiceCallController = VoiceCallController;
+window.VOICE_STATES = VOICE_STATES;
+window.VOICE_TRANSITIONS = VOICE_TRANSITIONS;
+window.VOICE_TRANSITIONS_JSON = VOICE_TRANSITIONS_JSON;
+window.voiceTransitionAllowed = voiceTransitionAllowed;
+window.voiceCallController = voiceCallController;
+voiceCallController.installSpeechHook();
+buildVoiceCallBar(voiceCallController);

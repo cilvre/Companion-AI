@@ -254,6 +254,13 @@ def create_chat_app():
             content_type="application/javascript",
         )
 
+    @app.get("/voice-mode.js")
+    async def _voice_mode_js():
+        return _serve_file(
+            web_server.WEB_ROOT / "voice-mode.js",
+            content_type="application/javascript",
+        )
+
     @app.get("/settings.js")
     async def _settings_js():
         return _serve_file(

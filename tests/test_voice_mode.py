@@ -1,0 +1,117 @@
+"""Milestone 7 increment 3: Voice Conversation Mode constraints.
+
+These tests encode the increment's hard requirements: the browser
+state machine is deterministic and total over its declared states,
+voice-mode.js touches no service-lifecycle endpoints, and the static
+asset is served by the chat app.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+import app.webapp.chat as chat_module
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+VOICE_MODE_JS = WEB_DIR / "voice-mode.js"
+
+EXPECTED_STATES = {
+    "off",
+    "listening",
+    "thinking",
+    "speaking",
+    "muted",
+    "interrupted",
+    "error",
+}
+
+
+def _transition_table():
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+    match = re.search(
+        r"const VOICE_TRANSITIONS_JSON = `(.*?)`;",
+        source,
+        flags=re.DOTALL,
+    )
+    assert match, "VOICE_TRANSITIONS_JSON constant not found"
+    return json.loads(match.group(1))
+
+
+def test_voice_mode_js_exists():
+    assert VOICE_MODE_JS.is_file()
+
+
+def test_transition_table_covers_all_states():
+    table = _transition_table()
+    assert set(table) == EXPECTED_STATES
+    for targets in table.values():
+        assert set(targets) <= EXPECTED_STATES
+
+
+def test_transition_table_is_deterministic_and_reachable():
+    table = _transition_table()
+    # No duplicate targets, no self-loops (every edge must be a
+    # deliberate change of state).
+    for source, targets in table.items():
+        assert len(targets) == len(set(targets))
+        assert source not in targets
+    # Every state is reachable from off or listening.
+    reachable = set()
+    frontier = ["off", "listening"]
+    while frontier:
+        current = frontier.pop()
+        for target in table[current]:
+            if target not in reachable:
+                reachable.add(target)
+                frontier.append(target)
+    assert reachable == EXPECTED_STATES
+
+
+def test_error_state_can_recover_or_end():
+    table = _transition_table()
+    assert "listening" in table["error"]
+    assert "off" in table["error"]
+
+
+def test_voice_mode_only_touches_allowed_endpoints():
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+    endpoints = set(re.findall(r"[\"'`](/api/[a-z_/]+)", source))
+    assert endpoints <= {
+        "/api/transcribe",
+        "/api/message",
+        "/api/speech/cancel",
+        "/api/state",
+        "/api/events",
+    }
+
+
+def test_voice_mode_declares_no_service_lifecycle_calls():
+    source = VOICE_MODE_JS.read_text(encoding="utf-8").lower()
+    for banned in ("shutdown", "/api/services", "/api/models", "systemctl"):
+        assert banned not in source
+
+
+def test_index_html_loads_voice_mode_after_app():
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert html.index('src="/app.js"') < html.index('src="/voice-mode.js"')
+
+
+@pytest.fixture
+def chat_client():
+    from fastapi.testclient import TestClient
+
+    return TestClient(chat_module.create_chat_app())
+
+
+def test_voice_mode_js_is_served(chat_client):
+    response = chat_client.get("/voice-mode.js")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(
+        "application/javascript"
+    )
+    body = response.text
+    assert "VoiceCallController" in body
+    assert "VOICE_TRANSITIONS_JSON" in body
