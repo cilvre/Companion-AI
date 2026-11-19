@@ -11,6 +11,29 @@ let oldestMessageId = null;
 let olderAvailable = false;
 let loadingOlder = false;
 
+// Barge-in (milestone 7, increment 1): every companion speech element
+// registers here so a new user turn can stop local playback. The server
+// separately discards stale synthesis via its speech generation token.
+const activeSpeechAudios = new Set();
+
+function trackSpeechAudio(audio) {
+  activeSpeechAudios.add(audio);
+  audio.addEventListener("ended", () => activeSpeechAudios.delete(audio));
+  return audio;
+}
+
+function stopCompanionSpeech() {
+  for (const audio of activeSpeechAudios) {
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (error) {
+      // A detached element that already stopped: nothing to do.
+    }
+  }
+  activeSpeechAudios.clear();
+}
+
 let microphoneStream = null;
 let microphoneContext = null;
 let microphoneSource = null;
@@ -258,6 +281,8 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
     "/api/speech?artifact_id=" + encodeURIComponent(artifactId)
   );
 
+  trackSpeechAudio(audio);
+
   const play = document.createElement("button");
   play.className = "speech-play";
   play.type = "button";
@@ -309,9 +334,11 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
         const newId = body?.speech?.artifact_id;
 
         if (newId) {
-          new Audio(
-            "/api/speech?artifact_id="
-            + encodeURIComponent(newId)
+          trackSpeechAudio(
+            new Audio(
+              "/api/speech?artifact_id="
+              + encodeURIComponent(newId)
+            )
           ).play().catch(() => {});
         }
 
@@ -848,9 +875,11 @@ function markLatestCompanionSpeechRegenerate() {
           const newId = body?.speech?.artifact_id;
 
           if (newId) {
-            new Audio(
-              "/api/speech?artifact_id="
-              + encodeURIComponent(newId)
+            trackSpeechAudio(
+              new Audio(
+                "/api/speech?artifact_id="
+                + encodeURIComponent(newId)
+              )
             ).play().catch(() => {});
           }
         } catch (error) {
@@ -1262,6 +1291,7 @@ async function stopMicrophoneRecording() {
     messageInput.disabled = true;
     sendButton.disabled = true;
 
+    stopCompanionSpeech();
     addTemporaryUserMessage(text);
     setThinking(true);
 
@@ -1465,6 +1495,7 @@ messageForm.addEventListener(
     messageInput.disabled = true;
     sendButton.disabled = true;
 
+    stopCompanionSpeech();
     addTemporaryUserMessage(text);
     setThinking(true);
 

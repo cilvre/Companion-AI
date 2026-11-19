@@ -3,7 +3,7 @@ import json
 import mimetypes
 from pathlib import Path
 import tempfile
-from threading import RLock, Thread
+from threading import Lock, RLock, Thread
 from urllib.parse import parse_qs, urlparse
 
 from app.application_settings import (
@@ -303,15 +303,61 @@ def _retain_speech_artifact(artifact_id):
         print(f"Speech cap enforcement failed: {exc}")
 
 
-def _speak_background_worker(text, presentation=None, emotion=None):
+# Speech generation token (milestone 7, increment 1): every new user turn
+# bumps the generation, and a synthesis worker only retains its artifact
+# while its captured generation is still current. This cancels queued or
+# in-flight speech from an obsolete turn once a newer turn arrives — the
+# server-side half of barge-in. The browser stops local playback and calls
+# POST /api/speech/cancel for turns that arrive without a new synthesis.
+_SPEECH_GENERATION = 0
+_SPEECH_GENERATION_LOCK = Lock()
+
+
+def _current_speech_generation():
+    with _SPEECH_GENERATION_LOCK:
+        return _SPEECH_GENERATION
+
+
+def _next_speech_generation():
+    global _SPEECH_GENERATION
+    with _SPEECH_GENERATION_LOCK:
+        _SPEECH_GENERATION += 1
+        return _SPEECH_GENERATION
+
+
+def cancel_speech():
+    """Invalidate queued/in-flight speech from earlier turns."""
+    return _next_speech_generation()
+
+
+def _speak_background_worker(
+    text,
+    presentation=None,
+    emotion=None,
+    generation=None,
+):
     # Text success survives speech failure: the turn has already been
     # delivered, so a synthesis error is logged, never propagated.
+    if generation is not None and generation != _current_speech_generation():
+        # A newer turn started while this synthesis was queued.
+        return
+
+    def retain_if_current(artifact_id):
+        if generation is not None and (
+            generation != _current_speech_generation()
+        ):
+            # Synthesis finished after a newer turn arrived: drop the
+            # link. The unlinked file is cleaned by startup reconcile.
+            print("Speech discarded as stale (newer turn started).")
+            return
+        _retain_speech_artifact(artifact_id)
+
     try:
         AUDIO_OUTPUT.speak(
             text,
             presentation=presentation,
             emotion=emotion,
-            on_artifact=_retain_speech_artifact,
+            on_artifact=retain_if_current,
         )
     except Exception as exc:
         print(
@@ -322,7 +368,12 @@ def _speak_background_worker(text, presentation=None, emotion=None):
 def _start_speech_background(text, presentation=None, emotion=None):
     thread = Thread(
         target=_speak_background_worker,
-        args=(text, presentation, emotion),
+        args=(
+            text,
+            presentation,
+            emotion,
+            _current_speech_generation(),
+        ),
         daemon=True,
         name="companion-tts",
     )

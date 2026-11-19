@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -499,6 +500,9 @@ def create_chat_app():
         if not text:
             return _json_error("text must not be empty")
 
+        # New turn: invalidate speech from earlier turns (barge-in,
+        # increment 1). The worker started below captures the new value.
+        web_server.cancel_speech()
         web_server.RUNTIME_STATE.begin_turn()
         try:
             turn = web_server.ACTIVE_SESSION.submit(text, source=source)
@@ -531,6 +535,14 @@ def create_chat_app():
             # Keep "thinking" true until the response is actually sent;
             # TTS continues independently in its background thread.
             web_server.RUNTIME_STATE.end_turn()
+
+    @app.post("/api/speech/cancel")
+    async def _speech_cancel():
+        # Browser-side barge-in companion: stops the server from linking
+        # any in-flight synthesis to the transcript. Local playback is
+        # stopped by the caller.
+        generation = web_server.cancel_speech()
+        return _json_response({"ok": True, "generation": generation})
 
     @app.post("/api/audio")
     async def _audio(request: Request):
@@ -641,7 +653,11 @@ def create_chat_app():
                 handle.write(content)
                 temporary_path = Path(handle.name)
 
-            text = ws.transcribe_audio(temporary_path).strip()
+            text = (
+                await run_in_threadpool(
+                    ws.transcribe_audio, temporary_path
+                )
+            ).strip()
         except Exception as exc:
             print(f"\nWEB TRANSCRIPTION ERROR: {exc}\n")
             return _json_error(
