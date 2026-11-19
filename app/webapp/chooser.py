@@ -1,29 +1,65 @@
-"""FastAPI port of the chooser server (milestone 7, increment 2).
+"""FastAPI port of the chooser server (milestone 7, increment 2b).
 
-The chooser's domain logic already lives in CompanionChooserState; the
-stdlib handler methods are thin HTTP wrappers over self.server.* state.
-Rather than transcribe ~26 handlers (drift risk, no gain), this port runs
-the EXISTING dispatch code verbatim through a shim: a handler instance
-built without BaseHTTPRequestHandler.__init__, whose low-level send_*
-methods capture into a buffer instead of a socket. The frozen contract is
-satisfied by construction - it is literally the same code.
+Real FastAPI route handlers transcribed from the stdlib
+CompanionChooserRequestHandler dispatch - no shim, no stdlib handler
+reuse. The golden chooser replay suite and the differential test
+(tests/test_chooser_differential.py) prove byte-equivalence with the
+stdlib server.
 
-The shim reproduces stdlib wire behavior: send_error bodies, header
-capture, and rfile reads from an in-memory body.
+Faithfulness notes:
+- The chooser's _send_json_error requires an explicit status (no default,
+  no error_code key); the three call sites in _handle_preflight_settings
+  that omit it are a latent crash in the stdlib server and are preserved
+  verbatim here (fixing them is a separate, deliberate change).
+- _serve_file (preflight static) sends NO Cache-Control; _send_static
+  sends no-store. The difference is reproduced.
+- POST gpu-swap post-hooks run unconditionally after back/create/defer/
+  no-voice (even when the handler errored), and only on success for
+  drafts/delete.
 """
 
-import io
+import json
+import mimetypes
+from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.companion_chooser import CompanionChooserRequestHandler
+import app.companion_chooser as chooser
 
 
-def _stdlib_error_body(code, message, explain):
-    # BaseHTTPRequestHandler.error_message_format, byte-exact.
-    return (
+_STDLIB_404_BODY = (
+    "<!DOCTYPE HTML>\n"
+    '<html lang="en">\n'
+    "    <head>\n"
+    '        <meta charset="utf-8">\n'
+    "        <title>Error response</title>\n"
+    "    </head>\n"
+    "    <body>\n"
+    "        <h1>Error response</h1>\n"
+    "        <p>Error code: 404</p>\n"
+    "        <p>Message: Not Found.</p>\n"
+    "        <p>Error code explanation: 404 - The requested URL was not "
+    "found on this server.</p>\n"
+    "    </body>\n"
+    "</html>\n"
+).encode("utf-8")
+
+
+def _stdlib_error(code, message, explain):
+    # BaseHTTPRequestHandler.send_error body, byte-exact.
+    try:
+        shortmsg, longmsg = chooser.CompanionChooserRequestHandler.responses[code]
+    except KeyError:
+        shortmsg, longmsg = "???", "???"
+    if message is None:
+        message = shortmsg
+    if explain is None:
+        explain = longmsg
+    body = (
         "<!DOCTYPE HTML>\n"
         '<html lang="en">\n'
         "    <head>\n"
@@ -38,85 +74,1026 @@ def _stdlib_error_body(code, message, explain):
         "    </body>\n"
         "</html>\n"
     ).encode("utf-8")
+    return Response(
+        content=body,
+        status_code=code,
+        media_type="text/html;charset=utf-8",
+    )
 
 
-class _ResponseBuffer(io.RawIOBase):
-    """wfile stand-in: collects the handler's written bytes."""
-
-    def __init__(self):
-        self._buf = io.BytesIO()
-
-    def writable(self):
-        return True
-
-    def write(self, data):
-        self._buf.write(data)
-        return len(data)
-
-    def flush(self):
-        pass
-
-    def value(self):
-        return self._buf.getvalue()
+def _not_found():
+    return Response(
+        content=_STDLIB_404_BODY,
+        status_code=404,
+        media_type="text/html;charset=utf-8",
+    )
 
 
-class _HandlerShim(CompanionChooserRequestHandler):
-    """Runs the stdlib chooser dispatch without a socket."""
+def _json_response(payload, *, status=200):
+    content = json.dumps(payload).encode("utf-8")
+    return Response(
+        content=content,
+        status_code=status,
+        media_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
-    def __init__(self, container, method, path, headers, body):
-        # Deliberately skip BaseHTTPRequestHandler.__init__; we supply
-        # exactly the attributes the dispatch reads.
-        self.server = container
-        self.command = method
-        self.path = path
-        self.headers = headers
-        self.rfile = io.BytesIO(body)
-        self.wfile = _ResponseBuffer()
-        self.close_connection = True
-        self.request_version = "HTTP/1.1"
-        self._status = None
-        self._headers = []
 
-    # --- captured wire primitives ---
-    def send_response(self, code, message=None):
-        self._status = int(code)
+def _json_error(message, *, status):
+    # status REQUIRED - mirrors the chooser's stdlib primitive exactly,
+    # including preserving its latent crash when a caller omits it.
+    return _json_response({"error": message}, status=status)
 
-    def send_header(self, keyword, value):
-        self._headers.append((keyword, value))
 
-    def end_headers(self):
-        pass
+def _bytes_response(content, *, content_type, status=200, no_store=True):
+    headers = {"Cache-Control": "no-store"} if no_store else {}
+    return Response(
+        content=content,
+        status_code=status,
+        media_type=content_type,
+        headers=headers,
+    )
 
-    def send_error(self, code, message=None, explain=None):
-        # Mirror stdlib send_error: status + text/html body from the
-        # standard error_message_format.
-        # Same lookup the stdlib uses: BaseHTTPRequestHandler.responses
-        # maps code -> (short message, long explanation).
-        try:
-            shortmsg, longmsg = self.responses[code]
-        except KeyError:
-            shortmsg, longmsg = "???", "???"
-        if message is None:
-            message = shortmsg
-        if explain is None:
-            explain = longmsg
-        body = _stdlib_error_body(code, message, explain)
-        self._status = int(code)
-        self._headers = [
-            ("Content-Type", "text/html;charset=utf-8"),
-            ("Content-Length", str(len(body))),
-        ]
-        self.wfile.write(body)
 
-    def log_message(self, format, *args):
-        return
+async def _read_json(request):
+    """Chooser _read_json semantics: dict enforced, chooser messages."""
+    raw_length = request.headers.get("content-length", "0")
+    try:
+        length = int(raw_length)
+    except ValueError as exc:
+        raise ValueError("Invalid Content-Length") from exc
+    if length <= 0:
+        raise ValueError("Request body is required")
+    if length > chooser.MAX_REQUEST_BYTES:
+        raise ValueError("Request body is too large")
+    raw = await request.body()
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Request body must be valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("JSON body must be an object")
+    return payload
+
+
+def _serve_file(path, *, content_type=None):
+    """Preflight static serving: charset map, NO Cache-Control."""
+    path = Path(path)
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        return _not_found()
+    except OSError:
+        return _stdlib_error(500, None, None)
+    if content_type is None:
+        content_type = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+        }.get(path.suffix.lower(), "application/octet-stream")
+    return _bytes_response(content, content_type=content_type, no_store=False)
+
+
+def _send_static(filename):
+    """Chooser static serving: mimetypes (no charset), no-store."""
+    path = chooser.WEB_ROOT / filename
+    if not path.is_file():
+        return _not_found()
+    content_type = (
+        mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    )
+    return _bytes_response(path.read_bytes(), content_type=content_type)
+
+
+# ---- preflight GET handlers ----
+
+def _serve_preflight_settings(container):
+    store = container.application_settings
+    return _json_response(
+        {
+            "settings": (
+                chooser.preflight_application_settings_payload(
+                    store.state()
+                )
+            )
+        }
+    )
+
+
+def _serve_preflight_models(container):
+    factory = getattr(container, "model_catalog_factory", None)
+    if factory is None:
+        return _json_error("Model discovery is not configured", status=503)
+    try:
+        catalog = factory()
+        models = tuple(catalog.list_models())
+    except (
+        chooser.ModelCatalogUnavailable,
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        return _json_error(str(exc), status=503)
+    return _json_response({"models": [asdict(m) for m in models]})
+
+
+def _serve_preflight_speech_providers(container):
+    catalog = getattr(container, "speech_provider_catalog", None)
+    if catalog is None:
+        return _json_error(
+            "Speech provider catalog is unavailable", status=503
+        )
+    try:
+        providers = tuple(catalog.list_providers())
+    except chooser.SpeechProviderCatalogUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    return _json_response(
+        {"providers": [asdict(p) for p in providers]}
+    )
+
+
+def _serve_preflight_speech_status(container):
+    settings = container.application_settings.state()
+    selection = getattr(settings, "speech_provider", None)
+    if selection is None:
+        return _json_response(
+            {
+                "speech": {
+                    "status": "not_configured",
+                    "provider_id": None,
+                    "endpoint_url": None,
+                    "configured_model": None,
+                    "reported_model": None,
+                    "configured_attention": None,
+                    "reported_attention": None,
+                    "resource_id": None,
+                    "notes": [],
+                }
+            }
+        )
+    resolver_factory = getattr(
+        container, "speech_workload_state_resolver", None
+    )
+    if resolver_factory is None:
+        return _json_response(
+            {
+                "speech": {
+                    "status": "status_unavailable",
+                    "provider_id": selection.provider_id,
+                    "endpoint_url": selection.endpoint_url,
+                    "configured_model": None,
+                    "reported_model": None,
+                    "configured_attention": None,
+                    "reported_attention": None,
+                    "resource_id": None,
+                    "notes": [
+                        "Speech provider status discovery is unavailable."
+                    ],
+                }
+            }
+        )
+    try:
+        resolver = resolver_factory(selection.provider_id)
+        inspector = getattr(resolver, "inspect_status")
+        status = inspector(selection)
+        payload = asdict(status)
+    except (
+        AttributeError,
+        OSError,
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        message = str(exc).strip()
+        if not message:
+            message = "Speech provider status could not be checked."
+        return _json_response(
+            {
+                "speech": {
+                    "status": "status_unavailable",
+                    "provider_id": selection.provider_id,
+                    "endpoint_url": selection.endpoint_url,
+                    "configured_model": None,
+                    "reported_model": None,
+                    "configured_attention": None,
+                    "reported_attention": None,
+                    "resource_id": None,
+                    "notes": [message],
+                }
+            }
+        )
+    return _json_response({"speech": payload})
+
+
+def _serve_preflight_hardware(container):
+    factory = getattr(container, "hardware_snapshot_factory", None)
+    if factory is None:
+        return _json_error(
+            "Local hardware telemetry is not configured", status=503
+        )
+    try:
+        snapshot = factory()
+    except (OSError, TypeError, ValueError, RuntimeError) as exc:
+        return _json_error(str(exc), status=503)
+    if not isinstance(snapshot, chooser.LocalHardwareSnapshot):
+        return _json_error(
+            "Local hardware telemetry returned an invalid snapshot",
+            status=503,
+        )
+    system_memory = (
+        asdict(snapshot.system_memory)
+        if snapshot.system_memory is not None
+        else None
+    )
+    return _json_response(
+        {
+            "hardware": {
+                "system_memory": system_memory,
+                "detected_accelerators": [
+                    asdict(r) for r in snapshot.detected_accelerators
+                ],
+                "accelerators": [
+                    {
+                        "backend": chooser.accelerator_backend(r),
+                        **asdict(r),
+                    }
+                    for r in snapshot.accelerators
+                ],
+            }
+        }
+    )
+
+
+def _serve_preflight_recommendations(container):
+    factory = getattr(container, "hardware_snapshot_factory", None)
+    try:
+        hardware = (
+            factory()
+            if factory is not None
+            else chooser.LocalHardwareSnapshot()
+        )
+        if not isinstance(hardware, chooser.LocalHardwareSnapshot):
+            raise TypeError(
+                "Local hardware telemetry returned an invalid snapshot"
+            )
+        settings = container.application_settings.state()
+        catalog = getattr(container, "speech_provider_catalog", None)
+        providers = (
+            tuple(catalog.list_providers())
+            if catalog is not None
+            else ()
+        )
+        speech_workload_state = None
+        speech_provider = getattr(settings, "speech_provider", None)
+        if (
+            speech_provider is not None
+            and speech_provider.deployment == "local"
+        ):
+            speech_descriptor = next(
+                (
+                    p
+                    for p in providers
+                    if p.provider_id == speech_provider.provider_id
+                ),
+                None,
+            )
+            state_resolver = getattr(
+                container, "speech_workload_state_resolver", None
+            )
+            if (
+                speech_descriptor is not None
+                and speech_descriptor.runtime_fitment is not None
+                and state_resolver is not None
+            ):
+                try:
+                    resolver = state_resolver(
+                        speech_provider.provider_id
+                    )
+                    speech_workload_state = resolver.inspect(
+                        speech_provider, speech_descriptor
+                    )
+                except (
+                    AttributeError,
+                    OSError,
+                    TypeError,
+                    ValueError,
+                    RuntimeError,
+                ):
+                    speech_workload_state = None
+        discovered_models = None
+        model_workload_estimator = None
+        model_provider = getattr(settings, "model_provider", None)
+        has_model_workload = (
+            getattr(settings, "creator_model", None) is not None
+            or getattr(settings, "chat_model", None) is not None
+        )
+        if (
+            model_provider is not None
+            and model_provider.deployment == "local"
+            and has_model_workload
+        ):
+            model_catalog_factory = getattr(
+                container, "model_catalog_factory", None
+            )
+            estimator_resolver = getattr(
+                container, "model_workload_estimator_resolver", None
+            )
+            if (
+                model_catalog_factory is not None
+                and estimator_resolver is not None
+            ):
+                try:
+                    model_catalog = model_catalog_factory()
+                    discovered_models = tuple(
+                        model_catalog.list_models()
+                    )
+                    model_workload_estimator = estimator_resolver(
+                        model_provider.provider_id
+                    )
+                except (
+                    chooser.ModelCatalogUnavailable,
+                    TypeError,
+                    ValueError,
+                    RuntimeError,
+                ):
+                    discovered_models = None
+                    model_workload_estimator = None
+        recommendations = (
+            chooser.build_system_fitment_recommendations(
+                settings,
+                hardware,
+                providers,
+                discovered_models=discovered_models,
+                model_workload_estimator=model_workload_estimator,
+                speech_workload_state=speech_workload_state,
+            )
+        )
+    except (
+        OSError,
+        chooser.SpeechProviderCatalogUnavailable,
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        return _json_error(str(exc), status=503)
+    return _json_response(
+        {
+            "recommendations": [
+                asdict(r) for r in recommendations
+            ]
+        }
+    )
+
+
+# ---- chooser GET handlers ----
+
+def _serve_creator_state(container):
+    state = container.chooser_state.creator_state().serialized_state()
+    if state is None:
+        return _json_error("Companion creator has not been started", status=409)
+    return _json_response({"creator": state})
+
+
+def _serve_creator_completion(container):
+    completion = container.chooser_state.serialized_creator_completion()
+    if completion is None:
+        return _json_error("Creator completion is not available", status=409)
+    return _json_response({"completion": completion})
+
+
+def _serve_creator_drafts(container):
+    try:
+        drafts = container.chooser_state.serialized_creator_drafts()
+    except (OSError, chooser.CreatorDraftStorageError):
+        return _json_error("Could not load creator drafts", status=500)
+    return _json_response({"drafts": drafts})
+
+
+def _serve_creator_voice_candidates(container):
+    try:
+        candidates = (
+            container.chooser_state.serialized_creator_voice_candidates()
+        )
+    except chooser.CreatorVoiceCandidateSourceUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError):
+        return _json_error(
+            "Creator voice candidate source returned invalid data",
+            status=500,
+        )
+    return _json_response({"candidates": candidates})
+
+
+def _send_avatar(container, companion_id):
+    companion = container.chooser_state.companion(companion_id)
+    if companion is None:
+        return _json_error("Companion not found", status=404)
+    avatar = companion.avatar_for()
+    if avatar is None or not avatar.is_file():
+        return _not_found()
+    content_type = (
+        mimetypes.guess_type(avatar.name)[0] or "application/octet-stream"
+    )
+    return _bytes_response(avatar.read_bytes(), content_type=content_type)
+
+
+# ---- POST handlers ----
+
+def _handle_preflight_settings(container, payload):
+    blocked = chooser.blocked_preflight_application_settings(payload)
+    if blocked:
+        return _json_error(
+            "Runtime-only application settings cannot be changed from "
+            "System Setup: " + ", ".join(blocked),
+            status=409,
+        )
+    try:
+        state = container.application_settings.update(**payload)
+    except (TypeError, ValueError) as exc:
+        # The stdlib calls _send_json_error WITHOUT its required status
+        # here (latent TypeError crash). _json_error mirrors that: status
+        # is required, so this raises too. In stdlib the crash closes the
+        # connection silently; under FastAPI it surfaces as a 500. That
+        # difference is documented and deliberate - fixing the stdlib
+        # latent bug is a separate behavior change.
+        return _json_error(str(exc))
+    return _json_response(
+        {"settings": chooser.preflight_application_settings_payload(state)}
+    )
+
+
+def _handle_model_check(container):
+    status = container.chooser_state.refresh_model_readiness()
+    return _json_response({"model": status})
+
+
+def _handle_creator_start(container):
+    try:
+        container.chooser_state.start_creator()
+    except chooser.CompanionCreatorSynthesisUnavailable as exc:
+        payload = {"error": str(exc)}
+        if exc.readiness is not None:
+            payload["readiness"] = chooser._serialize_synthesis_readiness(
+                exc.readiness
+            )
+        payload["model"] = container.chooser_state.serialized_model_status()
+        return _json_response(payload, status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_drafts_delete(container, payload):
+    allowed = {"draft_id"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator draft deletion field: " + sorted(unknown)[0],
+            status=400,
+        )
+    draft_id = payload.get("draft_id")
+    if not isinstance(draft_id, str) or not draft_id.strip():
+        return _json_error("draft_id is required", status=400)
+    try:
+        deleted_id = container.chooser_state.delete_creator_draft(draft_id)
+    except FileNotFoundError:
+        return _json_error("Creator draft not found", status=404)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    except (
+        OSError,
+        chooser.CreatorDraftStorageError,
+        chooser.CompanionCreatorPersistenceError,
+    ):
+        return _json_error("Could not delete creator draft", status=500)
+    container.chooser_state.creator_gpu_swap_back_if_needed()
+    return _json_response({"deleted": {"draft_id": deleted_id}})
+
+
+def _handle_creator_resume(container, payload):
+    allowed = {"draft_id"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator resume field: " + sorted(unknown)[0],
+            status=400,
+        )
+    draft_id = payload.get("draft_id")
+    if not isinstance(draft_id, str) or not draft_id.strip():
+        return _json_error("draft_id is required", status=400)
+    try:
+        container.chooser_state.resume_creator(draft_id)
+    except chooser.CompanionCreatorSynthesisUnavailable as exc:
+        response_payload = {
+            "error": str(exc),
+            "model": container.chooser_state.serialized_model_status(),
+        }
+        if exc.readiness is not None:
+            response_payload["readiness"] = (
+                chooser._serialize_synthesis_readiness(exc.readiness)
+            )
+        return _json_response(response_payload, status=503)
+    except FileNotFoundError:
+        return _json_error("Creator draft not found", status=404)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    except chooser.CompanionCreatorPersistenceError:
+        return _json_error("Could not restore creator draft", status=500)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_back(container):
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.go_back()
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_answer(container, payload):
+    allowed = {"question_id", "answer"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator answer field: " + sorted(unknown)[0],
+            status=400,
+        )
+    question_id = payload.get("question_id")
+    if not isinstance(question_id, str) or not question_id.strip():
+        return _json_error("question_id is required", status=400)
+    if "answer" not in payload:
+        return _json_error("answer is required", status=400)
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.answer_current(question_id, payload["answer"])
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_skip(container, payload):
+    allowed = {"question_id"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator skip field: " + sorted(unknown)[0],
+            status=400,
+        )
+    question_id = payload.get("question_id")
+    if not isinstance(question_id, str) or not question_id.strip():
+        return _json_error("question_id is required", status=400)
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.skip_current(question_id)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_retry(container, payload):
+    allowed = {"output"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator retry field: " + sorted(unknown)[0],
+            status=400,
+        )
+    output = payload.get("output")
+    if not isinstance(output, str) or not output.strip():
+        return _json_error("output is required", status=400)
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.retry_synthesis_output(output)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_create(container, payload):
+    if not isinstance(payload, dict) or payload:
+        return _json_error(
+            "Creator create request must be an empty object", status=400
+        )
+    try:
+        companion, warning = (
+            container.chooser_state.create_creator_companion()
+        )
+    except chooser.CompanionCreationConflict as exc:
+        return _json_error(str(exc), status=409)
+    except chooser.CreatorVoiceCanonicalizationUnavailable as exc:
+        return _json_error(str(exc), status=500)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    except Exception:
+        return _json_error("Could not create companion", status=500)
+    response_payload = {
+        "created": {
+            "id": companion.id,
+            "display_name": companion.display_name,
+        }
+    }
+    if warning is not None:
+        response_payload["draft_cleanup_warning"] = warning
+    return _json_response(response_payload)
+
+
+def _handle_creator_voice_design(container, payload):
+    unknown = set(payload) - {"description"}
+    if unknown:
+        return _json_error(
+            "Unknown Creator Voice Design field: " + sorted(unknown)[0],
+            status=400,
+        )
+    description = payload.get("description")
+    if not isinstance(description, str) or not description.strip():
+        return _json_error("description is required", status=400)
+    try:
+        generation = (
+            container.chooser_state.start_creator_voice_design_generation(
+                description
+            )
+        )
+    except chooser.CreatorVoiceDesignUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except chooser.CreatorVoiceCandidateSourceUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"generation": generation})
+
+
+def _handle_creator_voice_candidate_keep(container, payload):
+    unknown = set(payload) - {"candidate_id", "keep"}
+    if unknown:
+        return _json_error(
+            "Unknown Creator Voice Candidate field: "
+            + sorted(unknown)[0],
+            status=400,
+        )
+    candidate_id = payload.get("candidate_id")
+    keep = payload.get("keep")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        return _json_error("candidate_id is required", status=400)
+    if not isinstance(keep, bool):
+        return _json_error("keep must be a boolean", status=400)
+    try:
+        candidates = (
+            container.chooser_state.set_creator_voice_candidate_keep(
+                candidate_id, keep
+            )
+        )
+    except KeyError:
+        return _json_error("Unknown voice candidate.", status=404)
+    except chooser.CreatorVoiceCandidateSourceUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"candidates": candidates})
+
+
+def _handle_creator_voice_candidate_audition(container, payload):
+    unknown = set(payload) - {"candidate_id"}
+    if unknown:
+        return _json_error(
+            "Unknown creator voice candidate audition field: "
+            + sorted(unknown)[0],
+            status=400,
+        )
+    candidate_id = payload.get("candidate_id")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        return _json_error("candidate_id is required", status=400)
+    try:
+        result = (
+            container.chooser_state.audition_creator_voice_candidate(
+                candidate_id
+            )
+        )
+    except chooser.CreatorVoiceCandidateSourceUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except chooser.CreatorVoiceAuditionUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except KeyError:
+        return _json_error("Voice candidate not found", status=404)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except ValueError as exc:
+        return _json_error(str(exc), status=400)
+    return _bytes_response(result.audio, content_type=result.media_type)
+
+
+def _handle_creator_voice_candidate_accept(container, payload):
+    if not isinstance(payload, dict):
+        return _json_error(
+            "Voice candidate acceptance request must be an object",
+            status=400,
+        )
+    unknown = set(payload) - {"candidate_id"}
+    if unknown:
+        return _json_error(
+            "Unknown creator voice candidate acceptance field: "
+            + sorted(unknown)[0],
+            status=400,
+        )
+    candidate_id = payload.get("candidate_id")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        return _json_error("candidate_id is required", status=400)
+    try:
+        container.chooser_state.accept_creator_voice_candidate(candidate_id)
+    except (
+        chooser.CreatorVoiceCandidateSourceUnavailable,
+        chooser.CreatorVoiceCanonicalizationUnavailable,
+        chooser.CreatorVoiceDeliveryProvisioningUnavailable,
+    ) as exc:
+        return _json_error(str(exc), status=503)
+    except KeyError:
+        return _json_error("Voice candidate not found", status=404)
+    except chooser.CompanionCreatorPersistenceError as exc:
+        return _json_error(str(exc), status=500)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_voice_delivery_retry(container, payload):
+    if not isinstance(payload, dict) or payload:
+        return _json_error(
+            "Voice delivery retry request must be an empty object",
+            status=400,
+        )
+    try:
+        container.chooser_state.start_creator_voice_delivery()
+    except chooser.CreatorVoiceDeliveryProvisioningUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except chooser.CompanionCreatorPersistenceError as exc:
+        return _json_error(str(exc), status=500)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_ready_greeting_retry(container, payload):
+    if not isinstance(payload, dict) or payload:
+        return _json_error(
+            "Ready greeting retry request must be an empty object",
+            status=400,
+        )
+    try:
+        container.chooser_state.start_creator_ready_greeting_generation()
+    except chooser.CompanionCreatorPersistenceError as exc:
+        return _json_error(str(exc), status=500)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_voice_no_voice(container, payload):
+    if not isinstance(payload, dict) or payload:
+        return _json_error(
+            "No-voice request must be an empty object", status=400
+        )
+    try:
+        container.chooser_state.choose_no_creator_voice()
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_voice_setup_flow(container, payload):
+    if not isinstance(payload, dict):
+        return _json_error("Voice Setup flow request must be an object", status=400)
+    unknown = set(payload) - {"flow"}
+    if unknown:
+        return _json_error(
+            "Unknown Voice Setup flow field: " + sorted(unknown)[0],
+            status=400,
+        )
+    if "flow" not in payload:
+        return _json_error("flow is required", status=400)
+    try:
+        container.chooser_state.set_creator_voice_setup_flow(payload["flow"])
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_voice_defer(container, payload):
+    if not isinstance(payload, dict):
+        return _json_error("Deferred voice request must be an object", status=400)
+    if payload:
+        return _json_error(
+            "Deferred voice selection does not accept fields", status=400
+        )
+    try:
+        container.chooser_state.defer_creator_voice()
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": (
+                container.chooser_state.creator_state().serialized_state()
+            )
+        }
+    )
+
+
+def _handle_creator_accept_review(container, payload):
+    if not isinstance(payload, dict):
+        return _json_error(
+            "Creator review acceptance payload must be an object", status=400
+        )
+    if payload:
+        return _json_error(
+            "Unknown creator review acceptance field: "
+            + sorted(payload)[0],
+            status=400,
+        )
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.accept_review()
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_review(container, payload):
+    allowed = {"changes"}
+    unknown = set(payload) - allowed
+    if unknown:
+        return _json_error(
+            "Unknown creator review field: " + sorted(unknown)[0],
+            status=400,
+        )
+    if "changes" not in payload:
+        return _json_error("changes is required", status=400)
+    creator_state = container.chooser_state.creator_state()
+    try:
+        creator_state.update_review_synthesis(payload["changes"])
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"creator": creator_state.serialized_state()})
+
+
+def _handle_creator_continue(container, payload):
+    if payload:
+        return _json_error(
+            "Creator continue request must be an empty object", status=400
+        )
+    creator_state = container.chooser_state.creator_state()
+    try:
+        revision = creator_state.confirm_current_section()
+    except chooser.CompanionCreatorProgressionBlocked as exc:
+        return _json_response(
+            {"error": str(exc), "creator": creator_state.serialized_state()},
+            status=409,
+        )
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response(
+        {
+            "creator": creator_state.serialized_state(),
+            "confirmed_revision": {
+                "stage_id": revision.stage_id,
+                "number": revision.number,
+            },
+        }
+    )
+
+
+def _handle_creator_ready_audio(container, payload):
+    if payload:
+        return _json_error(
+            "Ready greeting audio request must be an empty object",
+            status=400,
+        )
+    try:
+        audio_path = (
+            container.chooser_state.created_ready_greeting_audio(
+                container.application_settings
+            )
+        )
+    except (LookupError, ValueError) as exc:
+        return _json_error(str(exc), status=409)
+    except (
+        chooser.RuntimeSpeechProviderUnavailable,
+        FileNotFoundError,
+        OSError,
+        RuntimeError,
+    ) as exc:
+        return _json_error(str(exc), status=503)
+    try:
+        content = audio_path.read_bytes()
+    except OSError as exc:
+        return _json_error(str(exc), status=503)
+    if not content:
+        return _json_error("Ready greeting audio is empty", status=503)
+    content_type = (
+        mimetypes.guess_type(audio_path.name)[0] or "audio/wav"
+    )
+    return _bytes_response(content, content_type=content_type)
+
+
+def _handle_select(container, payload):
+    companion_id = payload.get("companion_id")
+    if not isinstance(companion_id, str) or not companion_id:
+        return _json_error("companion_id is required", status=400)
+    try:
+        companion = container.chooser_state.select(companion_id)
+    except KeyError:
+        return _json_error("Companion not found", status=404)
+    except chooser.CompanionModelUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    return _json_response(
+        {
+            "selected": {
+                "id": companion.id,
+                "display_name": companion.display_name,
+            }
+        }
+    )
 
 
 class ChooserContainer:
     """Socket-free stand-in for the chooser ThreadingHTTPServer.
 
-    Carries exactly the attributes the handler dispatch reads off
-    self.server, so the same handler code runs unchanged.
+    Carries exactly the attributes the handlers read (formerly off
+    self.server), so the ported handlers run against the same state.
     """
 
     def __init__(
@@ -157,8 +1134,6 @@ def build_chooser_container(**kwargs):
         CreatorDraftStore,
     )
 
-    # Server-level attributes (read by handlers off self.server), not
-    # CompanionChooserState constructor args.
     application_settings = kwargs.pop("application_settings", None)
     model_catalog_factory = kwargs.pop("model_catalog_factory", None)
     model_workload_estimator_resolver = kwargs.pop(
@@ -218,49 +1193,317 @@ def build_chooser_container(**kwargs):
 
 
 def create_chooser_app(container):
-    """FastAPI app dispatching every request through the stdlib chooser."""
+    """FastAPI app with real route handlers (no stdlib dispatch reuse)."""
 
     app = FastAPI()
 
-    @app.api_route("/{path:path}", methods=["GET", "POST"])
-    async def _dispatch(request: Request):
-        body = await request.body()
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(request, exc):
+        if exc.status_code == 404:
+            return _not_found()
+        return _json_error(str(exc.detail), status=exc.status_code)
 
-        query = request.url.query
-        raw_path = request.url.path
-        if query:
-            raw_path = f"{raw_path}?{query}"
+    async def _payload(request):
+        try:
+            return await _read_json(request), None
+        except ValueError as exc:
+            return None, _json_error(str(exc), status=400)
 
-        shim = _HandlerShim(
-            container,
-            request.method,
-            raw_path,
-            request.headers,
-            body,
+    # ---- GET (dispatch order mirrors stdlib do_GET) ----
+    @app.get("/settings")
+    async def _settings_page():
+        return _serve_file(chooser.WEB_ROOT / "system_settings.html")
+
+    @app.get("/settings.js")
+    async def _settings_js():
+        return _serve_file(
+            chooser.WEB_ROOT / "system_settings.js",
+            content_type="application/javascript",
         )
 
-        if request.method == "GET":
-            shim.do_GET()
-        else:
-            shim.do_POST()
+    @app.get("/api/settings")
+    async def _api_settings():
+        return _serve_preflight_settings(container)
 
-        headers = {}
-        content_type = None
-        for key, value in shim._headers:
-            lowered = key.lower()
-            if lowered == "content-length":
-                continue
-            if lowered == "content-type":
-                # Passed via media_type below; do not duplicate.
-                content_type = value
-                continue
-            headers[key] = value
+    @app.get("/api/models")
+    async def _api_models():
+        return _serve_preflight_models(container)
 
-        return Response(
-            content=shim.wfile.value(),
-            status_code=shim._status or 500,
-            headers=headers,
-            media_type=content_type,
+    @app.get("/api/speech/providers")
+    async def _api_speech_providers():
+        return _serve_preflight_speech_providers(container)
+
+    @app.get("/api/speech/status")
+    async def _api_speech_status():
+        return _serve_preflight_speech_status(container)
+
+    @app.get("/api/system/hardware")
+    async def _api_hardware():
+        return _serve_preflight_hardware(container)
+
+    @app.get("/api/system/recommendations")
+    async def _api_recommendations():
+        return _serve_preflight_recommendations(container)
+
+    @app.get("/")
+    async def _root():
+        return _send_static("chooser.html")
+
+    @app.get("/creator")
+    async def _creator_page():
+        if not (
+            container.chooser_state.creator_state().started()
+            or container.chooser_state.created_companion() is not None
+        ):
+            return _json_error(
+                "Companion creator has not been started", status=409
+            )
+        return _send_static("creator.html")
+
+    @app.get(
+        "/{asset}",
+        name="creator_assets",
+        include_in_schema=False,
+    )
+    async def _creator_assets(asset: str):
+        static_assets = {
+            "creator-core.js",
+            "creator-synthesis.js",
+            "creator-review.js",
+            "creator-voice.js",
+            "creator-state.js",
+            "chooser.js",
+            "styles.css",
+        }
+        if asset in static_assets:
+            return _send_static(asset)
+        return _not_found()
+
+    @app.get("/api/model/status")
+    async def _api_model_status():
+        return _json_response(
+            {"model": container.chooser_state.serialized_model_status()}
         )
+
+    @app.get("/api/creator/completion")
+    async def _api_creator_completion():
+        return _serve_creator_completion(container)
+
+    @app.get("/api/creator/state")
+    async def _api_creator_state():
+        return _serve_creator_state(container)
+
+    @app.get("/api/creator/drafts")
+    async def _api_creator_drafts():
+        return _serve_creator_drafts(container)
+
+    @app.get("/api/creator/voice-candidates")
+    async def _api_creator_voice_candidates():
+        return _serve_creator_voice_candidates(container)
+
+    @app.get("/api/companions")
+    async def _api_companions():
+        return _json_response(
+            {
+                "companions": (
+                    container.chooser_state.serialized_companions()
+                )
+            }
+        )
+
+    @app.get("/api/avatar")
+    async def _api_avatar(request: Request):
+        query = parse_qs(str(request.url.query))
+        companion_ids = query.get("companion_id", [])
+        if len(companion_ids) != 1:
+            return _json_error("companion_id is required", status=400)
+        return _send_avatar(container, companion_ids[0])
+
+    # ---- POST (dispatch order mirrors stdlib do_POST) ----
+    @app.post("/api/settings")
+    async def _post_settings(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            # The stdlib calls _send_json_error WITHOUT its required
+            # status on this path too (same latent crash as the update
+            # path). Mirrored: raises TypeError -> 5xx, matching the
+            # stdlib's dropped connection.
+            return _json_error(str(exc))
+        return _handle_preflight_settings(container, payload)
+
+    @app.post("/api/creator/ready-audio")
+    async def _post_ready_audio(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_ready_audio(container, payload)
+
+    @app.post("/api/model/check")
+    async def _post_model_check():
+        return _handle_model_check(container)
+
+    @app.post("/api/creator/start")
+    async def _post_creator_start():
+        return _handle_creator_start(container)
+
+    @app.post("/api/creator/drafts/delete")
+    async def _post_drafts_delete(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_drafts_delete(container, payload)
+
+    @app.post("/api/creator/resume")
+    async def _post_creator_resume(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_resume(container, payload)
+
+    @app.post("/api/creator/back")
+    async def _post_creator_back(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            # stdlib runs the gpu-swap hook unconditionally, even when
+            # the body read failed.
+            container.chooser_state.creator_gpu_swap_back_if_needed()
+            return err
+        if payload:
+            container.chooser_state.creator_gpu_swap_back_if_needed()
+            return _json_error(
+                "Creator back request must be an empty object", status=400
+            )
+        response = _handle_creator_back(container)
+        container.chooser_state.creator_gpu_swap_back_if_needed()
+        return response
+
+    @app.post("/api/creator/answer")
+    async def _post_creator_answer(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_answer(container, payload)
+
+    @app.post("/api/creator/skip")
+    async def _post_creator_skip(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_skip(container, payload)
+
+    @app.post("/api/creator/retry")
+    async def _post_creator_retry(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_retry(container, payload)
+
+    @app.post("/api/creator/create")
+    async def _post_creator_create(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            container.chooser_state.creator_gpu_swap_back_if_needed()
+            return err
+        response = _handle_creator_create(container, payload)
+        container.chooser_state.creator_gpu_swap_back_if_needed()
+        return response
+
+    @app.post("/api/creator/voice-design")
+    async def _post_voice_design(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_design(container, payload)
+
+    @app.post("/api/creator/voice-candidates/keep")
+    async def _post_voice_candidate_keep(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_candidate_keep(container, payload)
+
+    @app.post("/api/creator/voice-candidates/audition")
+    async def _post_voice_candidate_audition(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_candidate_audition(container, payload)
+
+    @app.post("/api/creator/voice-candidates/accept")
+    async def _post_voice_candidate_accept(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_candidate_accept(container, payload)
+
+    @app.post("/api/creator/voice-delivery/retry")
+    async def _post_voice_delivery_retry(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_delivery_retry(container, payload)
+
+    @app.post("/api/creator/ready-greeting/retry")
+    async def _post_ready_greeting_retry(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_ready_greeting_retry(container, payload)
+
+    @app.post("/api/creator/voice/defer")
+    async def _post_voice_defer(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            container.chooser_state.creator_gpu_swap_back_if_needed()
+            return err
+        response = _handle_creator_voice_defer(container, payload)
+        container.chooser_state.creator_gpu_swap_back_if_needed()
+        return response
+
+    @app.post("/api/creator/voice/no-voice")
+    async def _post_voice_no_voice(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            container.chooser_state.creator_gpu_swap_back_if_needed()
+            return err
+        response = _handle_creator_voice_no_voice(container, payload)
+        container.chooser_state.creator_gpu_swap_back_if_needed()
+        return response
+
+    @app.post("/api/creator/voice-setup/flow")
+    async def _post_voice_setup_flow(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_setup_flow(container, payload)
+
+    @app.post("/api/creator/review/accept")
+    async def _post_review_accept(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_accept_review(container, payload)
+
+    @app.post("/api/creator/review")
+    async def _post_creator_review(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_review(container, payload)
+
+    @app.post("/api/creator/continue")
+    async def _post_creator_continue(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_continue(container, payload)
+
+    @app.post("/api/select")
+    async def _post_select(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_select(container, payload)
 
     return app
