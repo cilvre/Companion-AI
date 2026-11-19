@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 
-RUNTIME_SCHEMA_VERSION = 3
+RUNTIME_SCHEMA_VERSION = 4
 
 _REQUIRED_V1_TABLES = frozenset(
     {
@@ -88,6 +88,28 @@ _REQUIRED_V3_COLUMNS = {
             "message_id",
             "artifact_id",
             "created_at",
+        }
+    ),
+}
+
+# Schema v4 adds one column: the companion-authored photo caption on
+# the image link table. The [photo:] marker is stripped from stored
+# message text at parse time, so without the caption on the link there
+# is no durable record of the marker syntax the model used. Storing it
+# lets the context-history adapter reconstruct the literal marker in
+# model-facing history, which teaches the model the mechanism instead
+# of only its outcome.
+_REQUIRED_V4_TABLES = _REQUIRED_V3_TABLES
+
+_REQUIRED_V4_COLUMNS = {
+    **_REQUIRED_V3_COLUMNS,
+    "conversation_message_images": frozenset(
+        {
+            "sequence",
+            "message_id",
+            "artifact_id",
+            "created_at",
+            "caption",
         }
     ),
 }
@@ -336,6 +358,33 @@ def _create_message_speech_table(
     )
 
 
+def _add_image_caption_column(
+    cur,
+):
+    cur.execute(
+        "ALTER TABLE conversation_message_images "
+        "ADD COLUMN caption TEXT"
+    )
+
+
+def _migrate_v3_to_v4(
+    cur,
+):
+    """Additive v3 -> v4 migration: caption column plus bump."""
+
+    _add_image_caption_column(
+        cur
+    )
+
+    cur.execute(
+        """
+        UPDATE runtime_schema
+        SET schema_version = 4
+        WHERE id = 1
+        """
+    )
+
+
 def _migrate_v2_to_v3(
     cur,
 ):
@@ -481,6 +530,16 @@ def _validate_v3_schema(
     )
 
 
+def _validate_v4_schema(
+    cur,
+):
+    _validate_schema_shape(
+        cur,
+        _REQUIRED_V4_TABLES,
+        _REQUIRED_V4_COLUMNS,
+    )
+
+
 def init_runtime_storage(
     runtime_db,
 ):
@@ -550,6 +609,10 @@ def init_runtime_storage(
                 cur
             )
 
+            _add_image_caption_column(
+                cur
+            )
+
             _create_message_speech_table(
                 cur
             )
@@ -593,6 +656,20 @@ def init_runtime_storage(
 
             version = 3
 
+        if version == 3:
+            # Validate the declared v3 shape before migrating so a
+            # corrupted v3 database fails closed instead of being
+            # migrated into an invalid v4 shape.
+            _validate_v3_schema(
+                cur
+            )
+
+            _migrate_v3_to_v4(
+                cur
+            )
+
+            version = 4
+
         if version < RUNTIME_SCHEMA_VERSION:
             raise RuntimeStorageError(
                 "Runtime database schema migration "
@@ -600,7 +677,7 @@ def init_runtime_storage(
                 "implemented."
             )
 
-        _validate_v3_schema(
+        _validate_v4_schema(
             cur
         )
 

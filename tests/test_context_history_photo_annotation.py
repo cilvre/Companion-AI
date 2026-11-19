@@ -10,6 +10,7 @@ from app.context_history import (
     PHOTO_EVENT_ANNOTATION,
     context_history_from_exchanges,
     load_context_history,
+    reconstruct_photo_marker,
 )
 from app.runtime_conversation import RuntimeConversationStore
 
@@ -138,3 +139,117 @@ def test_converter_accepts_explicit_photo_message_ids():
 
     plain = context_history_from_exchanges((exchange,))
     assert plain[0].messages[1].content == "Hi"
+
+
+# ---- marker reconstruction from stored captions (schema v4) ----
+
+
+def test_caption_link_reconstructs_literal_marker(tmp_path):
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    exchange = store.save_completed_exchange(
+        "send me a photo",
+        "here you go!",
+    )
+
+    companion_message_id = [
+        message.message_id
+        for message in exchange.messages
+        if message.role == "companion"
+    ][0]
+
+    store.attach_message_image(
+        companion_message_id,
+        "artifact-1",
+        caption="selfie photo, close-up, grey hoodie",
+    )
+
+    history = load_context_history(store)
+
+    assistant_message = history[0].messages[1]
+
+    assert assistant_message.content == (
+        "here you go![photo: selfie photo, close-up, grey hoodie]"
+    )
+    # The reconstructed marker replaces the outcome-only note.
+    assert PHOTO_EVENT_ANNOTATION not in assistant_message.content
+
+
+def test_caption_less_link_keeps_outcome_annotation(tmp_path):
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    exchange = store.save_completed_exchange(
+        "send me a photo",
+        "here you go!",
+    )
+
+    companion_message_id = [
+        message.message_id
+        for message in exchange.messages
+        if message.role == "companion"
+    ][0]
+
+    store.attach_message_image(
+        companion_message_id,
+        "artifact-1",
+    )
+
+    history = load_context_history(store)
+
+    assistant_message = history[0].messages[1]
+
+    assert assistant_message.content == (
+        "here you go!" + PHOTO_EVENT_ANNOTATION
+    )
+
+
+def test_blank_caption_falls_back_to_annotation(tmp_path):
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    exchange = store.save_completed_exchange(
+        "send me a photo",
+        "here you go!",
+    )
+
+    companion_message_id = [
+        message.message_id
+        for message in exchange.messages
+        if message.role == "companion"
+    ][0]
+
+    store.attach_message_image(
+        companion_message_id,
+        "artifact-1",
+        caption="   ",
+    )
+
+    history = load_context_history(store)
+
+    assistant_message = history[0].messages[1]
+
+    assert assistant_message.content == (
+        "here you go!" + PHOTO_EVENT_ANNOTATION
+    )
+
+
+def test_reconstructed_marker_parses_as_real_marker():
+    from app.photo_markers import extract_photo_markers
+
+    reconstructed = reconstruct_photo_marker(
+        "selfie photo, close-up"
+    )
+
+    clean, descriptions = extract_photo_markers(
+        "look! " + reconstructed
+    )
+
+    assert descriptions == ["selfie photo, close-up"]
+    assert reconstructed not in clean
+
+
+def test_reconstruct_photo_marker_edge_cases():
+    assert reconstruct_photo_marker(None) is None
+    assert reconstruct_photo_marker("") is None
+    assert reconstruct_photo_marker("  ") is None
+    assert reconstruct_photo_marker(5) is None
+    assert reconstruct_photo_marker(" caption ") == "[photo: caption]"

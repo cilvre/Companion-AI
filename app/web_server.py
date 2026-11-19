@@ -183,7 +183,8 @@ def _fulfill_turn_photos(turn):
         if result.get("ok"):
             try:
                 ACTIVE_SESSION.attach_last_image_to_message(
-                    result["artifact"]["artifact_id"]
+                    result["artifact"]["artifact_id"],
+                    caption=description,
                 )
             except Exception:
                 pass

@@ -1201,3 +1201,146 @@ def test_exchange_image_map_excludes_other_exchanges(
             "artifact-9",
         ],
     }
+
+
+# ---- v3 -> v4 migration: photo caption column ----
+
+
+def test_v3_database_migrates_to_v4_additively(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    init_runtime_storage(
+        db
+    )
+
+    # Downgrade the fresh v4 database to a valid declared v3 shape
+    # (drop the caption column, stamp version 3), then migrate up.
+    conn = sqlite3.connect(
+        db
+    )
+    try:
+        conn.execute(
+            "ALTER TABLE conversation_message_images "
+            "DROP COLUMN caption"
+        )
+        conn.execute(
+            "UPDATE runtime_schema "
+            "SET schema_version = 3 "
+            "WHERE id = 1"
+        )
+        conn.execute(
+            """
+            INSERT INTO conversation_exchanges
+            (
+                exchange_id,
+                source,
+                kind,
+                state
+            )
+            VALUES
+            (
+                'exchange-1',
+                'text',
+                'conversation',
+                'complete'
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO conversation_messages
+            (
+                message_id,
+                exchange_id,
+                role,
+                text,
+                ordinal
+            )
+            VALUES
+            (
+                'message-1',
+                'exchange-1',
+                'companion',
+                'here you go',
+                0
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO conversation_message_images
+            (
+                message_id,
+                artifact_id
+            )
+            VALUES
+            (
+                'message-1',
+                'artifact-1'
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    init_runtime_storage(
+        db
+    )
+
+    conn = sqlite3.connect(
+        db
+    )
+    try:
+        assert conn.execute(
+            """
+            SELECT schema_version
+            FROM runtime_schema
+            WHERE id = 1
+            """
+        ).fetchone() == (
+            RUNTIME_SCHEMA_VERSION,
+        )
+
+        # The pre-migration link survives with a NULL caption.
+        assert conn.execute(
+            """
+            SELECT message_id, artifact_id, caption
+            FROM conversation_message_images
+            """
+        ).fetchall() == [
+            (
+                "message-1",
+                "artifact-1",
+                None,
+            )
+        ]
+    finally:
+        conn.close()
+
+
+def test_v4_fresh_schema_has_caption_column(
+    tmp_path,
+):
+    db = tmp_path / "runtime.db"
+
+    init_runtime_storage(
+        db
+    )
+
+    conn = sqlite3.connect(
+        db
+    )
+    try:
+        columns = {
+            row[1]
+            for row in conn.execute(
+                "PRAGMA table_info("
+                "conversation_message_images)"
+            ).fetchall()
+        }
+        assert "caption" in columns
+    finally:
+        conn.close()

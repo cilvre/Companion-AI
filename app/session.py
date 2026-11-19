@@ -489,7 +489,7 @@ class CompanionSession:
 
             return turn
 
-    def attach_last_image_to_message(self, artifact_id):
+    def attach_last_image_to_message(self, artifact_id, caption=None):
         """Link a gallery artifact to the newest durable companion message.
 
         Used by the photo path right after a turn completes: the
@@ -522,6 +522,7 @@ class CompanionSession:
                 self._runtime_store.attach_message_image(
                     message_id,
                     artifact_id,
+                    caption=caption,
                 )
             except Exception:
                 return False

@@ -1644,6 +1644,7 @@ class RuntimeConversationStore:
         self,
         message_id,
         artifact_id,
+        caption=None,
     ):
         """
         Link one durable gallery artifact to one durable message.
@@ -1652,6 +1653,11 @@ class RuntimeConversationStore:
         same message twice stores one row. The link cascades with
         its message, but the artifact itself lives in the companion
         gallery and is never deleted by conversation pruning.
+
+        caption records the companion-authored photo marker text
+        (schema v4) so model-facing history can reconstruct the
+        marker the model actually wrote. It is optional: links made
+        before v4, or without marker provenance, store NULL.
 
         Fails closed when either id does not identify an existing
         row, so a link can never point at a message or artifact that
@@ -1696,13 +1702,15 @@ class RuntimeConversationStore:
                 INSERT OR IGNORE INTO conversation_message_images
                 (
                     message_id,
-                    artifact_id
+                    artifact_id,
+                    caption
                 )
-                VALUES (?, ?)
+                VALUES (?, ?, ?)
                 """,
                 (
                     message_id,
                     artifact_id,
+                    caption,
                 ),
             )
 
@@ -1809,6 +1817,70 @@ class RuntimeConversationStore:
         return {
             message_id: tuple(artifact_ids)
             for message_id, artifact_ids
+            in images_by_message.items()
+        }
+
+    def load_message_images_with_captions(
+        self,
+        message_ids,
+    ):
+        """
+        Load artifact ids and photo-marker captions for many messages.
+
+        Returns a mapping of message id to a tuple of
+        ``(artifact_id, caption)`` pairs in link order. Captions are
+        ``None`` for links made before schema v4. Only messages with
+        at least one link appear in the mapping.
+        """
+
+        message_ids = [
+            _clean_nonempty_text(
+                message_id,
+                label="message_id",
+            )
+            for message_id in message_ids
+        ]
+
+        if not message_ids:
+            return {}
+
+        conn = self._connect()
+
+        try:
+            placeholders = ", ".join(
+                "?"
+                for _ in message_ids
+            )
+
+            rows = conn.execute(
+                f"""
+                SELECT
+                    message_id,
+                    artifact_id,
+                    caption
+                FROM conversation_message_images
+                WHERE message_id IN ({placeholders})
+                ORDER BY sequence ASC
+                """,
+                message_ids,
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        images_by_message = {}
+
+        for message_id, artifact_id, caption in rows:
+            images_by_message.setdefault(
+                message_id,
+                [],
+            ).append(
+                (artifact_id, caption)
+            )
+
+        return {
+            message_id: tuple(pairs)
+            for message_id, pairs
             in images_by_message.items()
         }
 

@@ -40,9 +40,35 @@ PHOTO_EVENT_ANNOTATION = (
 )
 
 
+def reconstruct_photo_marker(caption):
+    """
+    Rebuild the literal photo marker the companion originally wrote.
+
+    The marker is stripped from stored text at parse time, so durable
+    history shows the companion claiming a photo without the syntax
+    that made it real. Models imitate their own history: they copy the
+    claim and skip the mechanism. Restoring the marker in model-facing
+    history teaches the cause, not just the outcome.
+
+    Returns None for a missing or blank caption so callers can fall
+    back to the outcome-only annotation.
+    """
+
+    if not isinstance(caption, str):
+        return None
+
+    caption = caption.strip()
+
+    if not caption:
+        return None
+
+    return f"[photo: {caption}]"
+
+
 def _adapt_conversation_exchange(
     exchange,
     photo_message_ids=frozenset(),
+    photo_captions=None,
 ):
     if exchange.completed_at is None:
         raise ContextHistoryError(
@@ -98,7 +124,20 @@ def _adapt_conversation_exchange(
     companion_content = companion_message.text
 
     if companion_message.message_id in photo_message_ids:
-        companion_content += PHOTO_EVENT_ANNOTATION
+        marker = reconstruct_photo_marker(
+            (photo_captions or {}).get(
+                companion_message.message_id
+            )
+        )
+
+        if marker is not None:
+            # The restored marker is self-evident in history, so the
+            # outcome-only note is deliberately not added on top: it
+            # would contradict the marker it describes.
+            companion_content += marker
+        else:
+            # Legacy link (pre-v4) or no marker provenance.
+            companion_content += PHOTO_EVENT_ANNOTATION
 
     try:
         return ContextHistoryExchange(
@@ -133,6 +172,7 @@ def _adapt_conversation_exchange(
 def context_history_from_exchanges(
     exchanges,
     photo_message_ids=None,
+    photo_captions=None,
 ):
     """
     Convert retained durable records into eligible inference history.
@@ -181,6 +221,7 @@ def context_history_from_exchanges(
                     photo_message_ids
                     or frozenset()
                 ),
+                photo_captions=photo_captions,
             )
         )
 
@@ -240,11 +281,24 @@ def load_context_history(
         and companion_message.message_id is not None
     ]
 
-    images_by_message = store.load_message_images_map(
+    images_by_message = store.load_message_images_with_captions(
         companion_message_ids
     )
+
+    photo_captions = {
+        message_id: next(
+            (
+                caption
+                for _artifact_id, caption in pairs
+                if caption
+            ),
+            None,
+        )
+        for message_id, pairs in images_by_message.items()
+    }
 
     return context_history_from_exchanges(
         exchanges,
         photo_message_ids=frozenset(images_by_message),
+        photo_captions=photo_captions,
     )
