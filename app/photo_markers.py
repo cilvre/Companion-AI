@@ -24,6 +24,16 @@ _MARKER = re.compile(
     re.IGNORECASE,
 )
 
+# The context builder appends a photo-event note to the model's own
+# past photo messages (app.context_history.PHOTO_EVENT_ANNOTATION).
+# Models can imitate that note and echo it into a live reply; it is
+# machine-readable context, not prose, so it is stripped with the same
+# lifecycle as the marker itself.
+_ECHOED_PHOTO_NOTE = re.compile(
+    r"\[\s*Note:\s*you sent a photo[^\]]*\]",
+    re.IGNORECASE,
+)
+
 
 def extract_photo_markers(text):
     """Split a companion reply into (clean_text, descriptions).
@@ -48,6 +58,7 @@ def extract_photo_markers(text):
             descriptions.append(body)
 
     clean = _MARKER.sub("", text)
+    clean = _ECHOED_PHOTO_NOTE.sub("", clean)
     clean = re.sub(r"[ \t]{2,}", " ", clean)
     clean = re.sub(r"[ \t]+\n", "\n", clean)
     clean = re.sub(r"\n{3,}", "\n\n", clean)

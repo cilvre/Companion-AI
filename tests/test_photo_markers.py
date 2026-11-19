@@ -126,3 +126,41 @@ def test_marker_spanning_newline_is_not_matched():
 
     assert descriptions == []
     assert clean == text
+
+
+def test_echoed_photo_note_is_stripped():
+    # Models can imitate the context builder's photo-event note and
+    # echo it into a live reply; it must never reach the user.
+    from app.context_history import PHOTO_EVENT_ANNOTATION
+
+    text = "Okay, here you go!" + PHOTO_EVENT_ANNOTATION
+
+    clean, descriptions = extract_photo_markers(text)
+
+    assert clean == "Okay, here you go!"
+    assert descriptions == []
+
+
+def test_echoed_photo_note_with_marker_strips_both():
+    from app.context_history import PHOTO_EVENT_ANNOTATION
+
+    text = (
+        "Here you go! [photo: selfie photo, warm smile]"
+        + PHOTO_EVENT_ANNOTATION
+    )
+
+    clean, descriptions = extract_photo_markers(text)
+
+    assert clean == "Here you go!"
+    assert descriptions == ["selfie photo, warm smile"]
+
+
+def test_prose_mentioning_note_is_preserved():
+    # Only the bracketed machine note is stripped; ordinary prose that
+    # happens to mention a photo stays intact.
+    text = "I sent a photo note to myself earlier, ha."
+
+    clean, descriptions = extract_photo_markers(text)
+
+    assert clean == text
+    assert descriptions == []
