@@ -32,24 +32,6 @@ import app.companion_chooser as chooser
 from app.webapp.auth import install_token_auth
 
 
-_STDLIB_404_BODY = (
-    "<!DOCTYPE HTML>\n"
-    '<html lang="en">\n'
-    "    <head>\n"
-    '        <meta charset="utf-8">\n'
-    "        <title>Error response</title>\n"
-    "    </head>\n"
-    "    <body>\n"
-    "        <h1>Error response</h1>\n"
-    "        <p>Error code: 404</p>\n"
-    "        <p>Message: Not Found.</p>\n"
-    "        <p>Error code explanation: 404 - The requested URL was not "
-    "found on this server.</p>\n"
-    "    </body>\n"
-    "</html>\n"
-).encode("utf-8")
-
-
 # HTTP status phrases the stdlib BaseHTTPRequestHandler shipped with
 # (its .responses table). Inlined so the byte-exact error body survives
 # the stdlib server's removal.
@@ -95,11 +77,9 @@ def _stdlib_error(code, message, explain):
 
 
 def _not_found():
-    return Response(
-        content=_STDLIB_404_BODY,
-        status_code=404,
-        media_type="text/html;charset=utf-8",
-    )
+    # App JSON error taxonomy; the byte-exact stdlib send_error HTML was
+    # dropped after the stdlib server deletion (no longer a contract).
+    return _json_error("Not Found", status=404)
 
 
 def _json_response(payload, *, status=200):

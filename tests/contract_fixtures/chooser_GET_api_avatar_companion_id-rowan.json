@@ -3,9 +3,11 @@
   "path": "/api/avatar?companion_id=rowan",
   "payload": null,
   "response": {
-    "body_len": 330,
-    "content_type": "text/html",
-    "json": null,
+    "body_len": 22,
+    "content_type": "application/json",
+    "json": {
+      "error": "Not Found"
+    },
     "status": 404
   },
   "server": "chooser",

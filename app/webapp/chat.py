@@ -26,26 +26,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import app.web_server as web_server
 from app.webapp.auth import install_token_auth
 
-# Exact stdlib BaseHTTPRequestHandler.send_error(404) body: static-file
-# misses, unknown paths, and avatar misses must match byte-for-byte.
-_STDLIB_404_BODY = (
-    "<!DOCTYPE HTML>\n"
-    '<html lang="en">\n'
-    "    <head>\n"
-    '        <meta charset="utf-8">\n'
-    "        <title>Error response</title>\n"
-    "    </head>\n"
-    "    <body>\n"
-    "        <h1>Error response</h1>\n"
-    "        <p>Error code: 404</p>\n"
-    "        <p>Message: Not Found.</p>\n"
-    "        <p>Error code explanation: 404 - The requested URL was not "
-    "found on this server.</p>\n"
-    "    </body>\n"
-    "</html>\n"
-)
-
-
 def _json_response(payload, *, status=200):
     # stdlib json.dumps defaults (ensure_ascii=True, ", " / ": "
     # separators) match the frozen contract byte-for-byte; FastAPI's
@@ -76,11 +56,9 @@ def _bytes_response(content, *, content_type, status=200):
 
 
 def _not_found():
-    return Response(
-        content=_STDLIB_404_BODY.encode("utf-8"),
-        status_code=404,
-        media_type="text/html;charset=utf-8",
-    )
+    # App JSON error taxonomy; the byte-exact stdlib send_error HTML was
+    # dropped after the stdlib server deletion (no longer a contract).
+    return _json_response({"error": "Not Found"}, status=404)
 
 
 async def _read_json(request):
