@@ -2330,3 +2330,77 @@ def test_rebind_absent_factory_is_noop(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+# ---- settings POST error paths answer 400 (increment 4) ----
+
+
+def _post_expect_error(server, path, raw_body):
+    request = Request(
+        server_url(server, path),
+        data=raw_body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=2) as response:
+            raise AssertionError(
+                f"expected an error response, got {response.status}"
+            )
+    except HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def _settings_error_server(tmp_path):
+    from app.application_settings import ApplicationSettingsStore
+
+    server = chooser.create_companion_chooser_server(
+        [],
+        application_settings=ApplicationSettingsStore(
+            tmp_path / "application-settings.json"
+        ),
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server
+
+
+def test_settings_post_empty_object_answers_400(tmp_path):
+    server = _settings_error_server(tmp_path)
+    try:
+        status, body = _post_expect_error(
+            server, "/api/settings", "{}"
+        )
+        assert status == 400
+        assert "No application setting" in body["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_settings_post_non_object_answers_400(tmp_path):
+    server = _settings_error_server(tmp_path)
+    try:
+        status, body = _post_expect_error(
+            server, "/api/settings", '"not-an-object"'
+        )
+        assert status == 400
+        assert body["error"] == "JSON body must be an object"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_settings_post_malformed_json_answers_400(tmp_path):
+    server = _settings_error_server(tmp_path)
+    try:
+        status, body = _post_expect_error(
+            server, "/api/settings", "{not json"
+        )
+        assert status == 400
+        assert "error" in body
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -7577,7 +7577,8 @@ class CompanionChooserRequestHandler(
             payload = self._read_json()
         except ValueError as exc:
             self._send_json_error(
-                str(exc)
+                str(exc),
+                status=400,
             )
             return
 
@@ -7586,7 +7587,8 @@ class CompanionChooserRequestHandler(
             dict,
         ):
             self._send_json_error(
-                "JSON body must be an object"
+                "JSON body must be an object",
+                status=400,
             )
             return
 
@@ -7619,7 +7621,8 @@ class CompanionChooserRequestHandler(
             ValueError,
         ) as exc:
             self._send_json_error(
-                str(exc)
+                str(exc),
+                status=400,
             )
             return
 

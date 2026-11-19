@@ -503,6 +503,10 @@ def _send_avatar(container, companion_id):
 # ---- POST handlers ----
 
 def _handle_preflight_settings(container, payload):
+    if not isinstance(payload, dict):
+        # Mirrors the stdlib's dict check (fixed to answer 400 instead
+        # of crashing on the missing status kwarg).
+        return _json_error("JSON body must be an object", status=400)
     blocked = chooser.blocked_preflight_application_settings(payload)
     if blocked:
         return _json_error(
@@ -513,13 +517,9 @@ def _handle_preflight_settings(container, payload):
     try:
         state = container.application_settings.update(**payload)
     except (TypeError, ValueError) as exc:
-        # The stdlib calls _send_json_error WITHOUT its required status
-        # here (latent TypeError crash). _json_error mirrors that: status
-        # is required, so this raises too. In stdlib the crash closes the
-        # connection silently; under FastAPI it surfaces as a 500. That
-        # difference is documented and deliberate - fixing the stdlib
-        # latent bug is a separate behavior change.
-        return _json_error(str(exc))
+        # The stdlib now answers 400 on this path (the latent
+        # missing-status crash was fixed in both paths together).
+        return _json_error(str(exc), status=400)
     # Mirror the stdlib: rebind the Creator Model target after a
     # successful save so the model step reflects saved settings without
     # a process restart. Response payload unchanged (frozen contract).
@@ -1333,11 +1333,8 @@ def create_chooser_app(container):
         try:
             payload = await _read_json(request)
         except ValueError as exc:
-            # The stdlib calls _send_json_error WITHOUT its required
-            # status on this path too (same latent crash as the update
-            # path). Mirrored: raises TypeError -> 5xx, matching the
-            # stdlib's dropped connection.
-            return _json_error(str(exc))
+            # Mirrors the fixed stdlib: JSON parse errors answer 400.
+            return _json_error(str(exc), status=400)
         return _handle_preflight_settings(container, payload)
 
     @app.post("/api/creator/ready-audio")
