@@ -13,6 +13,7 @@ the same fixtures.
 
 import json
 import mimetypes
+import os
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -795,6 +796,25 @@ def create_chat_app():
                 "seed": result["seed"],
             }
         )
+
+    @app.post("/api/exit")
+    async def _post_exit():
+        # Return to the companion chooser. The runtime launcher
+        # exposes the uvicorn server through the factory's shared
+        # holder dict; without it (tests, embedders) exit is
+        # unavailable. The env marker tells run_web.py's loop to
+        # re-exec into the chooser instead of treating the stop as a
+        # plain shutdown (Ctrl+C never sets this marker).
+        holder = getattr(create_chat_app, "_server_holder", None)
+        server = (holder or {}).get("server")
+        if server is None:
+            return _json_error(
+                "Exit is not available for this server",
+                status=409,
+            )
+        os.environ["COMPANION_EXIT_TO_MENU"] = "1"
+        server.should_exit = True
+        return _json_response({"exiting": True})
 
     @app.post("/api/settings")
     async def _settings_update(request: Request):

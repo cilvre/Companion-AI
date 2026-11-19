@@ -231,6 +231,24 @@ input {
   font-weight: 650;
 }
 
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+button.settings-link {
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.settings-link:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .settings-link {
   padding: 9px 12px;
   display: inline-flex;

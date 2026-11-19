@@ -1579,6 +1579,48 @@ volumeSlider.addEventListener(
 );
 
 
+const menuButton = document.getElementById("menu-button");
+
+if (menuButton) {
+  menuButton.addEventListener("click", async () => {
+    if (!window.confirm("Return to the companion menu?")) {
+      return;
+    }
+
+    menuButton.disabled = true;
+    menuButton.textContent = "Returning...";
+
+    try {
+      await fetch("/api/exit", { method: "POST" });
+    } catch (error) {
+      // The server stops as part of exiting, so a dropped connection
+      // here is expected.
+    }
+
+    // The launcher re-execs into the chooser; wait until something
+    // answers on the same origin again, then hand the browser over.
+    const waitForMenu = async () => {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        try {
+          // /api/model/status is served by the chooser; a 200 here
+          // means the menu is up and ready.
+          const response = await fetch("/api/model/status", { cache: "no-store" });
+          if (response.ok) {
+            break;
+          }
+        } catch (error) {
+          // Server still down between chat exit and chooser bind.
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+      window.location.assign("/");
+    };
+
+    waitForMenu();
+  });
+}
+
+
 async function start() {
   await loadState();
   await syncTranscript();

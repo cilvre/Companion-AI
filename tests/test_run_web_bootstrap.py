@@ -669,7 +669,7 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
     monkeypatch.setattr(
         run_web,
         "resolve_startup_companion",
-        lambda settings, companions: (
+        lambda settings, companions, **kwargs: (
             SimpleNamespace(
                 companion=None,
             )

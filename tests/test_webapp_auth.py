@@ -71,3 +71,44 @@ def test_scheme_case_insensitive(monkeypatch):
     client = TestClient(_mini_app())
     response = client.get("/ping", headers={"Authorization": "bearer s3cret"})
     assert response.status_code == 200
+
+
+# ---- /api/exit route ----
+
+
+class _FakeUvicornServer:
+    def __init__(self):
+        self.should_exit = False
+
+
+def test_exit_route_unavailable_without_server_holder():
+    from fastapi.testclient import TestClient
+
+    from app.webapp.chat import create_chat_app
+
+    client = TestClient(create_chat_app())
+    response = client.post("/api/exit")
+    assert response.status_code == 409
+
+
+def test_exit_route_requests_graceful_shutdown(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.webapp.chat import create_chat_app
+
+    monkeypatch.delenv("COMPANION_EXIT_TO_MENU", raising=False)
+    monkeypatch.delenv("COMPANION_ACTIVE_ID", raising=False)
+
+    server = _FakeUvicornServer()
+    create_chat_app._server_holder = {"server": server}
+    try:
+        client = TestClient(create_chat_app())
+        response = client.post("/api/exit")
+        assert response.status_code == 200
+        assert response.json() == {"exiting": True}
+        assert server.should_exit is True
+        import os
+
+        assert os.environ.get("COMPANION_EXIT_TO_MENU") == "1"
+    finally:
+        del create_chat_app._server_holder

@@ -165,3 +165,42 @@ def test_duplicate_companion_ids_fail_closed():
             ],
             environment={},
         )
+
+
+def test_force_choose_marker_overrides_default_mode():
+    # The one-shot launcher marker set after /api/exit re-exec forces
+    # the chooser without touching saved settings.
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="default",
+            default_companion_id="ember",
+        ),
+        [
+            profile("rowan"),
+            profile("ember"),
+        ],
+        environment={"COMPANION_FORCE_CHOOSE": "1"},
+    )
+
+    assert result.companion is None
+    assert result.reason == "choose"
+
+
+def test_default_mode_resumes_without_force_choose_marker():
+    # Without the marker (the re-exec'd child pops it before serving),
+    # normal default startup resumes.
+    ember = profile("ember")
+
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="default",
+            default_companion_id="ember",
+        ),
+        [
+            profile("rowan"),
+            ember,
+        ],
+        environment={},
+    )
+
+    assert result.companion is ember

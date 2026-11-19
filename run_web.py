@@ -1,5 +1,6 @@
 import importlib
 import os
+import sys
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -1218,6 +1219,13 @@ def _run_fastapi_chat_server(companion, *, host, port):
 
     from app.webapp.chat import create_chat_app
 
+    # The /api/exit route reads the uvicorn server from this holder to
+    # request graceful shutdown. The app is built before the server
+    # exists, so the factory shares the dict with the route instead of
+    # the instance.
+    chat_server_holder = {}
+    create_chat_app._server_holder = chat_server_holder
+
     config = uvicorn.Config(
         create_chat_app(),
         host=host,
@@ -1225,6 +1233,7 @@ def _run_fastapi_chat_server(companion, *, host, port):
         log_level="info",
     )
     server = uvicorn.Server(config)
+    chat_server_holder["server"] = server
 
     print()
     print("Companion AI web interface (FastAPI port)")
@@ -1257,6 +1266,7 @@ def main():
     selection = resolve_startup_companion(
         APPLICATION_SETTINGS.state(),
         companions,
+        environment=os.environ,
     )
 
     companion = selection.companion
@@ -1274,6 +1284,24 @@ def main():
 
     if os.environ.get("COMPANION_WEB_IMPL", "fastapi") == "fastapi":
         _run_fastapi_chat_server(companion, host=host, port=port)
+
+        # /api/exit asked to return to the chooser. Companion and
+        # model bindings resolve at import time inside this process,
+        # so the only clean way back to the menu is a fresh process:
+        # re-exec with a one-shot marker that forces the chooser for
+        # exactly one startup (settings stay untouched; Ctrl+C never
+        # sets the marker and still exits normally).
+        if os.environ.get("COMPANION_EXIT_TO_MENU") == "1":
+            os.environ.pop("COMPANION_EXIT_TO_MENU", None)
+            # The chat path pins the active companion into the
+            # environment; the chooser must not inherit it.
+            os.environ.pop("COMPANION_ACTIVE_ID", None)
+            os.environ["COMPANION_FORCE_CHOOSE"] = "1"
+            print("\nReturning to the companion menu...")
+            try:
+                os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+            except OSError as exc:
+                print(f"Could not return to the menu: {exc}")
         return
 
     server = _create_runtime_server(

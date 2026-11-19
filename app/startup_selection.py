@@ -94,6 +94,15 @@ def resolve_startup_companion(
             reason="environment",
         )
 
+    if environment.get("COMPANION_FORCE_CHOOSE") == "1":
+        # One-shot launcher marker set after /api/exit re-execs the
+        # process: force the chooser for exactly this startup without
+        # touching saved settings.
+        return StartupSelection(
+            companion=None,
+            reason="choose",
+        )
+
     if settings.startup_companion_mode == "choose":
         return StartupSelection(
             companion=None,
