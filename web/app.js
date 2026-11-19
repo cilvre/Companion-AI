@@ -870,6 +870,13 @@ async function syncTranscript() {
     return;
   }
 
+  // Capture follow intent before any DOM change. The send flow removes
+  // the temporary user row and thinking indicator (shrinking the
+  // transcript) immediately before this runs, and freshly appended
+  // bubbles routinely exceed the near-bottom threshold, so re-checking
+  // after the append would strand the view above the newest content.
+  const followBottom = isTranscriptNearBottom();
+
   try {
     const since = Math.max(1, lastEntryId - 2);
     const payload = await fetchJSON(
@@ -923,7 +930,7 @@ async function syncTranscript() {
     markLatestCompanionSpeechRegenerate();
 
     emptyState.hidden = true;
-    scrollTranscript();
+    scrollTranscript({ force: followBottom });
   } catch (error) {
     showError(error.message);
   }
