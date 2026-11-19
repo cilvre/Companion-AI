@@ -59,22 +59,23 @@ def test_unknown_label_stripped_but_not_reported():
     assert text == "Hi."
 
 
-def test_mid_text_tag_is_not_parsed():
-    original = "Hello [emotion:playful] world."
+def test_mid_text_tag_is_adopted_and_stripped():
+    # Hardened contract: a contract-shaped tag anywhere is machine
+    # intent - the first resolvable one is adopted and all are
+    # stripped so a misplaced tag cannot leak to display or TTS.
+    emotion, text = parse_emotion_tag("Hello [emotion:playful] world.")
 
-    emotion, text = parse_emotion_tag(original)
-
-    assert emotion is None
-    assert text == original
+    assert emotion == "playful"
+    assert text == "Hello world."
 
 
-def test_second_tag_is_left_as_text():
+def test_second_tag_is_stripped_without_overriding_prefix():
     emotion, text = parse_emotion_tag(
         "[emotion:warm] first [emotion:sad] second"
     )
 
     assert emotion == "warm"
-    assert text == "first [emotion:sad] second"
+    assert text == "first second"
 
 
 def test_no_tag_returns_text_unchanged():
@@ -384,3 +385,67 @@ def test_lenient_accepts_sadness_alias_bare_label():
     emotion, text = parse_emotion_tag("[sad] Oh, the operator.", mode=TAG_LENIENT)
     assert emotion == "sad"
     assert text == "Oh, the operator."
+
+
+# ---- mid-message tag hardening (increment 4) ----
+
+
+def test_mid_message_tag_is_adopted_and_stripped():
+    emotion, body = parse_emotion_tag(
+        "I suppose I could. [emotion:playful] I'm flattered, "
+        "really.",
+        mode=TAG_LENIENT,
+    )
+    assert emotion == "playful"
+    assert "[emotion:" not in body
+    assert body == "I suppose I could. I'm flattered, really."
+
+
+def test_mid_message_tag_after_valid_prefix_adopted_once_stripped():
+    emotion, body = parse_emotion_tag(
+        "[emotion:warm] First. [emotion:playful] Second.",
+        mode=TAG_LENIENT,
+    )
+    # The prefix tag wins the emotion; the stray inline tag is
+    # stripped but does not override the prefix declaration.
+    assert emotion == "warm"
+    assert "[emotion:" not in body
+    assert body == "First. Second."
+
+
+def test_unresolvable_inline_tag_stripped_without_emotion():
+    emotion, body = parse_emotion_tag(
+        "Hello there. [emotion:notalabel] How are you?",
+        mode=TAG_LENIENT,
+    )
+    assert emotion is None
+    assert "[emotion:" not in body
+    assert body == "Hello there. How are you?"
+
+
+def test_bare_bracket_midtext_untouched():
+    # Bare [label] stays prefix-only: mid-text brackets can be
+    # genuine prose (e.g. a citation) and must not be stripped.
+    emotion, body = parse_emotion_tag(
+        "As they say in [playful] times, cheer up.",
+        mode=TAG_LENIENT,
+    )
+    assert emotion is None
+    assert body == "As they say in [playful] times, cheer up."
+
+
+def test_tag_only_reply_still_yields_empty_body():
+    emotion, body = parse_emotion_tag(
+        "[emotion:playful]", mode=TAG_LENIENT
+    )
+    assert emotion == "playful"
+    assert body == ""
+
+
+def test_mid_message_strip_preserves_paragraph_breaks():
+    emotion, body = parse_emotion_tag(
+        "Line one.\n\n[emotion:playful] Line two.",
+        mode=TAG_LENIENT,
+    )
+    assert emotion == "playful"
+    assert body == "Line one.\n\nLine two."

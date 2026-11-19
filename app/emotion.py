@@ -118,6 +118,15 @@ _BARE_LABEL_PREFIX = re.compile(
     r"^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*"
 )
 
+# Contract-shaped emotion tags appearing anywhere in the reply, not
+# just at the prefix. Models that imitate the tag format sometimes
+# place it mid-message; a tag-shaped span is machine intent, never
+# prose, so every occurrence is removed from the body and the first
+# resolvable one still yields the emotion.
+_EMOTION_TAG_INLINE = re.compile(
+    r"\[emotion\s*:\s*([A-Za-z][A-Za-z0-9_-]*)\s*\]"
+)
+
 
 def _resolve_label(label):
     """
@@ -221,10 +230,42 @@ def parse_emotion_tag(text, mode=TAG_STRICT):
     lowercase label when it is in the vocabulary or the alias map,
     otherwise None. mode=TAG_LENIENT additionally accepts the bare
     [label] form; see classify_emotion_tag for full semantics.
+
+    Hardening for imitative models: when no valid prefix tag exists,
+    the first resolvable [emotion:label] anywhere in the body is
+    adopted as the emotion, and every contract-shaped tag remaining
+    in the body is stripped so a misplaced tag can never leak into
+    display text, persistence, memory extraction, or speech. Bare
+    [label] forms stay prefix-only: mid-text brackets can be genuine
+    prose.
     """
 
     result = classify_emotion_tag(text, mode=mode)
-    return result["emotion"], result["body"]
+    emotion = result["emotion"]
+    body = result["body"]
+
+    if not isinstance(body, str) or not body:
+        return emotion, body
+
+    inline_matches = list(_EMOTION_TAG_INLINE.finditer(body))
+
+    if not inline_matches:
+        return emotion, body
+
+    if emotion is None:
+        for match in inline_matches:
+            candidate = _resolve_label(match.group(1).lower())
+            if candidate is not None:
+                emotion = candidate
+                break
+
+    body = _EMOTION_TAG_INLINE.sub("", body)
+    body = re.sub(r"[ \t]{2,}", " ", body)
+    body = re.sub(r"[ \t]+\n", "\n", body)
+    body = re.sub(r"\n[ \t]+", "\n", body)
+    body = body.strip()
+
+    return emotion, body
 
 # ---------------------------------------------------------------------------
 # Emote-leak gate (roleplay bake-off scoring)
