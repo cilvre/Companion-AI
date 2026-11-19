@@ -23,6 +23,7 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.web_server as web_server
+from app.webapp.auth import install_token_auth
 
 # Exact stdlib BaseHTTPRequestHandler.send_error(404) body: static-file
 # misses, unknown paths, and avatar misses must match byte-for-byte.
@@ -238,6 +239,8 @@ def _handle_speech_regenerate(payload):
 def create_chat_app():
     """Build the FastAPI chat app reproducing the stdlib contract."""
     app = FastAPI()
+
+    install_token_auth(app)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_exception_handler(request, exc):
@@ -618,5 +621,247 @@ def create_chat_app():
             return _json_error("Image not found", status=404)
 
         return _json_response({"ok": True, "artifact_id": artifact_id})
+
+    @app.post("/api/transcribe")
+    async def _transcribe(request: Request):
+        ws = web_server
+
+        content_type = (
+            request.headers.get("Content-Type", "").split(";", 1)[0]
+            .strip()
+            .lower()
+        )
+        if content_type not in {"audio/wav", "audio/x-wav"}:
+            return _json_error("Content-Type must be audio/wav")
+
+        raw_length = request.headers.get("Content-Length", "0")
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return _json_error("Invalid Content-Length")
+        if length <= 0:
+            return _json_error("Audio body is required")
+        if length > ws.MAX_AUDIO_REQUEST_BYTES:
+            return _json_error("Audio recording is too large")
+
+        content = await request.body()
+        if (
+            len(content) < 12
+            or content[:4] != b"RIFF"
+            or content[8:12] != b"WAVE"
+        ):
+            return _json_error("Audio body is not a WAV file")
+
+        import tempfile as _tempfile
+
+        temporary_path = None
+        try:
+            with _tempfile.NamedTemporaryFile(
+                suffix=".wav", delete=False
+            ) as handle:
+                handle.write(content)
+                temporary_path = Path(handle.name)
+
+            text = ws.transcribe_audio(temporary_path).strip()
+        except Exception as exc:
+            print(f"\nWEB TRANSCRIPTION ERROR: {exc}\n")
+            return _json_error(
+                "The recording could not be transcribed.", status=500
+            )
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+
+        if not text:
+            return _json_error("No speech was recognized.", status=422)
+
+        return _json_response({"text": text})
+
+    async def _pending_memory_action(action, request):
+        ws = web_server
+
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        allowed = {"source", "memory_id"}
+        unknown = set(payload) - allowed
+        if unknown:
+            return _json_error(
+                "Unknown memory review field: " + sorted(unknown)[0]
+            )
+
+        source = payload.get("source")
+        memory_id = payload.get("memory_id")
+
+        if source not in {"companion", "shared"}:
+            return _json_error("source must be companion or shared")
+
+        if (
+            isinstance(memory_id, bool)
+            or not isinstance(memory_id, int)
+            or memory_id <= 0
+        ):
+            return _json_error("memory_id must be a positive integer")
+
+        records = ws.get_pending_memory_review_records()
+        matches = [
+            record
+            for record in records
+            if record["source"] == source
+            and record["memory_id"] == memory_id
+        ]
+
+        if len(matches) != 1:
+            return _json_error("Pending memory not found", status=404)
+
+        record = matches[0]
+
+        if action == "approve":
+            changed = ws.approve_memory(
+                record["category"],
+                record["key"],
+                record["value"],
+                source=source,
+                memory_id=memory_id,
+            )
+        elif action == "reject":
+            changed = ws.reject_memory(
+                record["category"],
+                record["key"],
+                record["value"],
+                source=source,
+                memory_id=memory_id,
+            )
+        else:
+            raise RuntimeError("Unknown memory review action")
+
+        if not changed:
+            return _json_error(
+                "Pending memory changed before the review action "
+                "completed",
+                status=409,
+            )
+
+        remaining = ws.get_pending_memory_review_records()
+        return _json_response(
+            {
+                "ok": True,
+                "action": action,
+                "memory": record,
+                "pending_count": len(remaining),
+            }
+        )
+
+    @app.post("/api/memory/pending/approve")
+    async def _memory_approve(request: Request):
+        return await _pending_memory_action("approve", request)
+
+    @app.post("/api/memory/pending/reject")
+    async def _memory_reject(request: Request):
+        return await _pending_memory_action("reject", request)
+
+    @app.post("/api/gallery/generate")
+    async def _gallery_generate(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        description = payload.get("description")
+        if description is not None and not isinstance(description, str):
+            return _json_error("description must be a string or null")
+
+        result = web_server._generate_photo(description)
+
+        if not result.get("ok"):
+            return _json_error(
+                result.get("detail", "photo generation failed"),
+                error_code=result.get("error_code"),
+                status=502,
+            )
+
+        return _json_response(
+            {
+                "photo": result["artifact"],
+                "prompt": result["prompt"],
+                "seed": result["seed"],
+            }
+        )
+
+    @app.post("/api/settings")
+    async def _settings_update(request: Request):
+        ws = web_server
+
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        blocked = ws.blocked_runtime_application_settings(payload)
+        if blocked:
+            return _json_error(
+                "Preflight-only application settings cannot be changed "
+                "while a companion is active: " + ", ".join(blocked),
+                status=409,
+            )
+
+        if (
+            "startup_companion_mode" in payload
+            or "default_companion_id" in payload
+        ):
+            current = ws.APPLICATION_SETTINGS.state()
+            startup_mode = payload.get(
+                "startup_companion_mode", current.startup_companion_mode
+            )
+            default_companion_id = payload.get(
+                "default_companion_id", current.default_companion_id
+            )
+
+            if (
+                startup_mode == "default"
+                and isinstance(default_companion_id, str)
+                and default_companion_id.strip()
+            ):
+                try:
+                    companions = ws.discover_companions()
+                except (OSError, ValueError) as exc:
+                    return _json_error(
+                        f"Companion discovery failed: {exc}", status=503
+                    )
+
+                available_ids = {c.id for c in companions}
+                if default_companion_id not in available_ids:
+                    return _json_error(
+                        "default_companion_id does not identify an "
+                        "available companion"
+                    )
+
+        try:
+            state = ws.APPLICATION_SETTINGS.update(**payload)
+        except (TypeError, ValueError) as exc:
+            return _json_error(str(exc))
+
+        if "output_device_id" in payload:
+            ws.AUDIO_OUTPUT.clear_playback_state()
+
+        return _json_response(
+            {
+                "settings": ws.runtime_application_settings_payload(
+                    state
+                )
+            }
+        )
+
 
     return app

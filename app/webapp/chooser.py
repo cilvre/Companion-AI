@@ -29,6 +29,7 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.companion_chooser as chooser
+from app.webapp.auth import install_token_auth
 
 
 _STDLIB_404_BODY = (
@@ -1196,6 +1197,8 @@ def create_chooser_app(container):
     """FastAPI app with real route handlers (no stdlib dispatch reuse)."""
 
     app = FastAPI()
+
+    install_token_auth(app)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_exception_handler(request, exc):

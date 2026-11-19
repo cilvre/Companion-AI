@@ -1,5 +1,7 @@
 import http.client
 import json
+import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from threading import Thread
@@ -88,6 +90,80 @@ class FakeSession:
         return (), False
 
 
+# ---------------------------------------------------------------------------
+# FastAPI port mode (increment 3): COMPANION_TEST_WEB_IMPL=fastapi runs the
+# chat suite against the FastAPI chat port instead of the stdlib server.
+# The handlers read app.web_server attributes at request time, so the same
+# monkeypatched doubles back both servers; the adapter only reproduces the
+# socket surface the fixture uses (server_port, serve_forever, shutdown,
+# server_close).
+# ---------------------------------------------------------------------------
+
+FASTAPI_TEST_MODE = (
+    os.environ.get("COMPANION_TEST_WEB_IMPL", "stdlib") == "fastapi"
+)
+
+
+class FastAPIChatServerAdapter:
+    """uvicorn-backed stand-in for the stdlib chat server."""
+
+    def __init__(self):
+        import socket as _socket
+        import http.client as _http
+
+        import uvicorn
+
+        from app.webapp.chat import create_chat_app
+
+        self._sock = _socket.socket()
+        self._sock.bind(("127.0.0.1", 0))
+        self.server_port = self._sock.getsockname()[1]
+
+        self._server = uvicorn.Server(
+            uvicorn.Config(
+                create_chat_app(),
+                log_level="warning",
+                timeout_graceful_shutdown=1,
+            )
+        )
+        self._thread = Thread(
+            target=self._server.run,
+            kwargs={"sockets": [self._sock]},
+            daemon=True,
+        )
+        self._thread.start()
+
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                conn = _http.HTTPConnection(
+                    "127.0.0.1", self.server_port, timeout=1
+                )
+                conn.request("GET", "/api/state")
+                conn.getresponse().read()
+                conn.close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("FastAPI chat adapter never came up")
+
+    def serve_forever(self):
+        self._thread.join()
+
+    def shutdown(self):
+        self._server.should_exit = True
+
+    def server_close(self):
+        self._thread.join(timeout=5)
+
+
+def make_chat_server():
+    if FASTAPI_TEST_MODE:
+        return FastAPIChatServerAdapter()
+    return web_server.create_server(host="127.0.0.1", port=0)
+
+
 @pytest.fixture
 def web_app(
     monkeypatch,
@@ -141,10 +217,7 @@ def web_app(
         web_server.CompanionRuntimeState(),
     )
 
-    server = web_server.create_server(
-        host="127.0.0.1",
-        port=0,
-    )
+    server = make_chat_server()
 
     thread = Thread(
         target=server.serve_forever,

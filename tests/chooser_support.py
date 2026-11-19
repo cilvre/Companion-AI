@@ -2,6 +2,7 @@
 Extracted verbatim from test_companion_chooser.py on 2026-11-07 (pure motion).
 The chooser_server fixture is pytest-discoverable here for all split files."""
 import ast
+import os
 from io import BytesIO
 import dataclasses
 import json
@@ -921,4 +922,100 @@ def creator_javascript_from_disk():
     return "".join(
         (web_root / name).read_text(encoding="utf-8")
         for name in CREATOR_SCRIPT_FILES
+    )
+
+
+# ---------------------------------------------------------------------------
+# FastAPI port mode (increment 3): COMPANION_TEST_WEB_IMPL=fastapi runs the
+# entire chooser suite against the FastAPI port instead of the stdlib
+# server, with zero edits to the test files themselves. The adapter exposes
+# the same surface the tests use: server_port, serve_forever, shutdown,
+# server_close, chooser_state, and free attribute assignment.
+# ---------------------------------------------------------------------------
+
+FASTAPI_TEST_MODE = (
+    os.environ.get("COMPANION_TEST_WEB_IMPL", "stdlib") == "fastapi"
+)
+
+
+class FastAPIChooserServerAdapter:
+    """uvicorn-backed stand-in for the stdlib chooser server."""
+
+    def __init__(self, container):
+        import socket as _socket
+        import http.client
+
+        import uvicorn
+
+        from app.webapp.chooser import create_chooser_app
+
+        self.chooser_state = container.chooser_state
+        self._container = container
+
+        self._sock = _socket.socket()
+        self._sock.bind(("127.0.0.1", 0))
+        self.server_port = self._sock.getsockname()[1]
+
+        self._server = uvicorn.Server(
+            uvicorn.Config(
+                create_chooser_app(container),
+                log_level="warning",
+                timeout_graceful_shutdown=1,
+            )
+        )
+        self._thread = Thread(
+            target=self._server.run,
+            kwargs={"sockets": [self._sock]},
+            daemon=True,
+        )
+        self._thread.start()
+
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1", self.server_port, timeout=1
+                )
+                conn.request("GET", "/api/companions")
+                conn.getresponse().read()
+                conn.close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("FastAPI chooser adapter never came up")
+
+    @property
+    def application_settings(self):
+        # Handlers read this off the container at request time; tests may
+        # reassign it on the server object after construction (stdlib
+        # semantics), so forward reads and writes to the container.
+        return self._container.application_settings
+
+    @application_settings.setter
+    def application_settings(self, value):
+        self._container.application_settings = value
+
+    def serve_forever(self):
+        self._thread.join()
+
+    def shutdown(self):
+        self._server.should_exit = True
+
+    def server_close(self):
+        self._thread.join(timeout=5)
+
+
+def _fastapi_create_companion_chooser_server(companions, **kwargs):
+    from app.webapp.chooser import build_chooser_container
+
+    kwargs.pop("host", None)
+    kwargs.pop("port", None)
+    container = build_chooser_container(companions=companions, **kwargs)
+    return FastAPIChooserServerAdapter(container)
+
+
+if FASTAPI_TEST_MODE:
+    chooser.create_companion_chooser_server = (
+        _fastapi_create_companion_chooser_server
     )
