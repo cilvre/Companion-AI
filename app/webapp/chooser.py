@@ -1033,6 +1033,18 @@ def _handle_select(container, payload):
         return _json_error(str(exc), status=503)
     except RuntimeError as exc:
         return _json_error(str(exc), status=409)
+
+    # Record the selection so the "remember last companion" startup
+    # preference has a current value whenever it is enabled. Recording
+    # is unconditional; the flag decides whether startup uses it.
+    try:
+        container.application_settings.update(
+            last_companion_id=companion.id
+        )
+    except (TypeError, ValueError):
+        # Startup preference bookkeeping must never block a selection.
+        pass
+
     return _json_response(
         {
             "selected": {
@@ -1458,5 +1470,44 @@ def create_chooser_app(container):
         if err is not None:
             return err
         return _handle_select(container, payload)
+
+    @app.get("/api/startup-preference")
+    async def _get_startup_preference():
+        state = container.application_settings.state()
+        return _json_response(
+            {
+                "remember_last_companion": (
+                    state.remember_last_companion
+                ),
+                "last_companion_id": state.last_companion_id,
+            }
+        )
+
+    @app.post("/api/startup-preference")
+    async def _post_startup_preference(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        remember = payload.get("remember_last_companion")
+        if not isinstance(remember, bool):
+            return _json_error(
+                "remember_last_companion must be a boolean",
+                status=400,
+            )
+        try:
+            container.application_settings.update(
+                remember_last_companion=remember
+            )
+        except (TypeError, ValueError) as exc:
+            return _json_error(str(exc), status=400)
+        state = container.application_settings.state()
+        return _json_response(
+            {
+                "remember_last_companion": (
+                    state.remember_last_companion
+                ),
+                "last_companion_id": state.last_companion_id,
+            }
+        )
 
     return app

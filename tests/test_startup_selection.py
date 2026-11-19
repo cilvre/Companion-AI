@@ -204,3 +204,95 @@ def test_default_mode_resumes_without_force_choose_marker():
     )
 
     assert result.companion is ember
+
+
+def test_remember_last_opens_last_companion():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="choose",
+            default_companion_id=None,
+            remember_last_companion=True,
+            last_companion_id="ember",
+        ),
+        [profile("rowan"), profile("ember")],
+        environment={},
+    )
+
+    assert result.companion is not None
+    assert result.companion.id == "ember"
+    assert result.reason == "remembered"
+
+
+def test_remember_last_falls_back_when_companion_deleted():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="choose",
+            default_companion_id=None,
+            remember_last_companion=True,
+            last_companion_id="ghost",
+        ),
+        [profile("rowan")],
+        environment={},
+    )
+
+    assert result.companion is None
+    assert result.reason == "choose"
+
+
+def test_remember_last_respects_default_mode_fallback():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="default",
+            default_companion_id="rowan",
+            remember_last_companion=True,
+            last_companion_id="ghost",
+        ),
+        [profile("rowan")],
+        environment={},
+    )
+
+    assert result.companion is not None
+    assert result.companion.id == "rowan"
+
+
+def test_remember_last_without_history_shows_chooser():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            startup_companion_mode="choose",
+            remember_last_companion=True,
+            last_companion_id=None,
+        ),
+        [profile("rowan")],
+        environment={},
+    )
+
+    assert result.companion is None
+    assert result.reason == "choose"
+
+
+def test_environment_override_beats_remember_last():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            remember_last_companion=True,
+            last_companion_id="ember",
+        ),
+        [profile("rowan"), profile("ember")],
+        environment={"COMPANION_ACTIVE_ID": "rowan"},
+    )
+
+    assert result.companion.id == "rowan"
+    assert result.reason == "environment"
+
+
+def test_force_choose_beats_remember_last():
+    result = resolve_startup_companion(
+        ApplicationSettings(
+            remember_last_companion=True,
+            last_companion_id="ember",
+        ),
+        [profile("rowan"), profile("ember")],
+        environment={"COMPANION_FORCE_CHOOSE": "1"},
+    )
+
+    assert result.companion is None
+    assert result.reason == "choose"

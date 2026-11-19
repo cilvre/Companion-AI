@@ -103,6 +103,23 @@ def resolve_startup_companion(
             reason="choose",
         )
 
+    if (
+        settings.remember_last_companion
+        and settings.last_companion_id
+    ):
+        # The chooser checkbox opted into reopening the most recently
+        # selected companion. A deleted companion falls through to the
+        # configured startup mode instead of failing.
+        companion = profiles.get(
+            settings.last_companion_id
+        )
+
+        if companion is not None:
+            return StartupSelection(
+                companion=companion,
+                reason="remembered",
+            )
+
     if settings.startup_companion_mode == "choose":
         return StartupSelection(
             companion=None,

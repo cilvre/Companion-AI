@@ -1026,6 +1026,62 @@ modelCheckButton.addEventListener(
 );
 
 
+const rememberLastCheckbox = document.querySelector(
+  "#remember-last-companion"
+);
+
+async function loadStartupPreference() {
+  if (!rememberLastCheckbox) {
+    return;
+  }
+  try {
+    const response = await fetch(
+      "/api/startup-preference",
+      { cache: "no-store" }
+    );
+    if (!response.ok) {
+      return;
+    }
+    const payload = await response.json();
+    rememberLastCheckbox.checked = Boolean(
+      payload.remember_last_companion
+    );
+  } catch (_error) {
+    // Preference lookup is cosmetic on the chooser; a failure just
+    // leaves the checkbox unchecked.
+  }
+}
+
+if (rememberLastCheckbox) {
+  rememberLastCheckbox.addEventListener(
+    "change",
+    async () => {
+      try {
+        const response = await fetch(
+          "/api/startup-preference",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              remember_last_companion:
+                rememberLastCheckbox.checked,
+            }),
+          }
+        );
+        if (!response.ok) {
+          throw new Error("could not save");
+        }
+      } catch (_error) {
+        rememberLastCheckbox.checked =
+          !rememberLastCheckbox.checked;
+      }
+    }
+  );
+}
+
 loadCompanions();
 loadCreatorDrafts();
 initializeModelStatus();
+loadStartupPreference();

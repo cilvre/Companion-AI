@@ -39,6 +39,8 @@ SETTING_FIELDS = frozenset(
         "output_device_id",
         "startup_companion_mode",
         "default_companion_id",
+        "remember_last_companion",
+        "last_companion_id",
         "model_provider",
         "creator_model",
         "creator_compute_resource_id",
@@ -66,6 +68,8 @@ class ApplicationSettings:
     output_device_id: str | None = None
     startup_companion_mode: str = "choose"
     default_companion_id: str | None = None
+    remember_last_companion: bool = False
+    last_companion_id: str | None = None
     model_provider: (
         ModelProviderSelection
         | None
@@ -309,6 +313,18 @@ def _settings_from_mapping(
             "retained_speech_cap must be a non-negative integer"
         )
 
+    remember_last_companion = values.get(
+        "remember_last_companion",
+        False,
+    )
+    if not isinstance(remember_last_companion, bool):
+        raise TypeError("remember_last_companion must be a boolean")
+
+    last_companion_id = _validate_optional_string(
+        values.get("last_companion_id"),
+        field_name="last_companion_id",
+    )
+
     return ApplicationSettings(
         microphone_mode=microphone_mode,
         microphone_device_id=(
@@ -319,6 +335,8 @@ def _settings_from_mapping(
         default_companion_id=(
             default_companion_id
         ),
+        remember_last_companion=remember_last_companion,
+        last_companion_id=last_companion_id,
         model_provider=model_provider,
         creator_model=creator_model,
         creator_compute_resource_id=(
