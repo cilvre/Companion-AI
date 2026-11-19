@@ -1163,6 +1163,12 @@ def _run_fastapi_chat_server(companion, *, host, port):
         host=host,
         port=port,
         log_level="info",
+        # Browsers hold the /api/events SSE stream open indefinitely,
+        # so an unbounded graceful shutdown never completes: it wedges
+        # both /api/exit (return to menu) and run_web.sh restart.
+        # Two seconds is generous for real in-flight requests and
+        # forces the streaming connections closed after that.
+        timeout_graceful_shutdown=2,
     )
     server = uvicorn.Server(config)
     chat_server_holder["server"] = server

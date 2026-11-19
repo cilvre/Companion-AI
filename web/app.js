@@ -41,16 +41,20 @@ function stopCompanionSpeech() {
 // truth — so a dropped event or a dead stream only costs latency: the
 // slow watchdog interval keeps the UI fresh while reconnecting.
 let eventStreamConnected = false;
+let eventStreamAbort = null;
+let eventStreamStopped = false;
 
 function handleServerEvent() {
   syncTranscript();
 }
 
 async function startEventStream() {
-  while (true) {
+  while (!eventStreamStopped) {
     try {
+      eventStreamAbort = new AbortController();
       const response = await fetch("/api/events", {
         headers: { Accept: "text/event-stream" },
+        signal: eventStreamAbort.signal,
       });
       if (!response.ok || !response.body) {
         throw new Error("event stream unavailable");
@@ -1679,6 +1683,18 @@ if (menuButton) {
 
     menuButton.disabled = true;
     menuButton.textContent = "Returning...";
+
+    // Close our own streaming connections before asking the server
+    // to exit: uvicorn's graceful shutdown waits for open
+    // connections, and this tab's SSE stream is exactly what keeps
+    // the shutdown from completing.
+    eventStreamStopped = true;
+    if (eventStreamAbort) {
+      eventStreamAbort.abort();
+    }
+    if (window.voiceCallController) {
+      window.voiceCallController.stop();
+    }
 
     try {
       await fetch("/api/exit", { method: "POST" });
