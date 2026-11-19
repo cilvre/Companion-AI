@@ -842,6 +842,38 @@ class CompanionCreatorWebState:
 
             return normalized
 
+    def set_synthesis_backend(
+        self,
+        synthesis_backend,
+    ):
+        """
+        Replace the bound synthesis backend after a settings rebind.
+
+        Validates exactly as construction does so a rebound backend
+        keeps the same readiness and synthesis contracts.
+        """
+
+        if synthesis_backend is not None and (
+            not isinstance(
+                synthesis_backend,
+                SynthesisReadinessBackend,
+            )
+            or not isinstance(
+                synthesis_backend,
+                SectionSynthesisBackend,
+            )
+        ):
+            raise TypeError(
+                "synthesis_backend must implement "
+                "SynthesisReadinessBackend and "
+                "SectionSynthesisBackend"
+            )
+
+        with self._lock:
+            self._synthesis_backend = (
+                synthesis_backend
+            )
+
     def require_synthesis_readiness(
         self,
     ) -> SynthesisReadiness:
@@ -3007,6 +3039,7 @@ class CompanionChooserState:
         creator_voice_canonical_asset_source=None,
         creator_voice_delivery_provisioner=None,
         creator_voice_gpu_swap=None,
+        model_target_factory=None,
     ):
         if (
             creator_ready_greeting_generator
@@ -3210,6 +3243,21 @@ class CompanionChooserState:
 
         self._creator_voice_gpu_swap = (
             creator_voice_gpu_swap
+        )
+
+        if (
+            model_target_factory is not None
+            and not callable(
+                model_target_factory,
+            )
+        ):
+            raise TypeError(
+                "model_target_factory must be "
+                "callable or None"
+            )
+
+        self._model_target_factory = (
+            model_target_factory
         )
 
         self._creator_state = (
@@ -5493,6 +5541,63 @@ class CompanionChooserState:
             ),
         }
 
+    def rebind_model_target(
+        self,
+    ):
+        """
+        Rebuild the Creator Model binding from saved settings.
+
+        System Setup saves settings without restarting the chooser, so
+        the startup-time model binding goes stale. This rebuilds the
+        model info, synthesis backend, and greeting generator from the
+        current settings and resets readiness to unchecked only when
+        the target actually changed. No-op when no factory is wired.
+        """
+
+        factory = self._model_target_factory
+
+        if factory is None:
+            return self.serialized_model_status()
+
+        try:
+            model_info, synthesis_backend, greeting_generator = (
+                factory()
+            )
+        except Exception as exc:
+            message = str(exc).strip() or "factory failed"
+            with self._lock:
+                self._model_readiness = None
+                self._model_error = (
+                    "Creator Model rebind failed: "
+                    + message
+                )
+            return self.serialized_model_status()
+
+        with self._lock:
+            unchanged = (
+                self._model_info is not None
+                and model_info is not None
+                and self._model_info.host == model_info.host
+                and self._model_info.endpoint
+                == model_info.endpoint
+                and self._model_info.requested_model
+                == model_info.requested_model
+            )
+            if not unchanged:
+                self._model_info = model_info
+                self._creator_ready_greeting_generator = (
+                    greeting_generator
+                )
+                self._model_readiness = None
+                self._model_error = None
+
+        if not unchanged:
+            self._creator_state.set_synthesis_backend(
+                synthesis_backend
+            )
+
+        return self.serialized_model_status()
+
     def refresh_model_readiness(
         self,
     ):
@@ -7518,6 +7623,12 @@ class CompanionChooserRequestHandler(
             )
             return
 
+        # Rebind the Creator Model target so the model step and
+        # readiness checks reflect saved settings without a process
+        # restart. The response payload is deliberately unchanged
+        # (frozen contract).
+        self.chooser_state.rebind_model_target()
+
         self._send_json(
             {
                 "settings": (
@@ -8909,6 +9020,7 @@ def create_companion_chooser_server(
     creator_voice_canonical_asset_source=None,
     creator_voice_delivery_provisioner=None,
     creator_voice_gpu_swap=None,
+    model_target_factory=None,
     host="127.0.0.1",
     port=0,
     application_settings=None,
@@ -8953,6 +9065,9 @@ def create_companion_chooser_server(
         ),
         creator_voice_gpu_swap=(
             creator_voice_gpu_swap
+        ),
+        model_target_factory=(
+            model_target_factory
         ),
     )
 

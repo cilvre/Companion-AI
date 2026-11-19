@@ -811,6 +811,23 @@ def _create_creator_model_info(
     )
 
 
+def _create_creator_model_target():
+    """
+    Build a fresh Creator Model binding from saved settings.
+
+    The chooser calls this after System Setup saves settings so a new
+    Creator Model selection takes effect without a process restart.
+    """
+
+    backend = _create_creator_synthesis_backend()
+
+    return (
+        _create_creator_model_info(backend),
+        backend,
+        _create_creator_ready_greeting_generator(),
+    )
+
+
 def _choose_companion(
     companions,
     *,
@@ -940,6 +957,9 @@ def _choose_companion(
             ready_greeting_generator
         ),
         model_info=model_info,
+        model_target_factory=(
+            _create_creator_model_target
+        ),
         draft_store=draft_store,
         voice_catalog=voice_catalog,
         creator_resource_lifecycle=(

@@ -520,6 +520,11 @@ def _handle_preflight_settings(container, payload):
         # difference is documented and deliberate - fixing the stdlib
         # latent bug is a separate behavior change.
         return _json_error(str(exc))
+    # Mirror the stdlib: rebind the Creator Model target after a
+    # successful save so the model step reflects saved settings without
+    # a process restart. Response payload unchanged (frozen contract).
+    container.chooser_state.rebind_model_target()
+
     return _json_response(
         {"settings": chooser.preflight_application_settings_payload(state)}
     )

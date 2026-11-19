@@ -2133,3 +2133,200 @@ def test_speech_status_checks_remote_qwen_provider(
         thread.join(
             timeout=2
         )
+
+
+# ---- Creator Model settings rebind (increment 4) ----
+
+
+def _rebind_store(tmp_path):
+    from app.application_settings import ApplicationSettingsStore
+
+    return ApplicationSettingsStore(
+        tmp_path / "application-settings.json"
+    )
+
+
+def test_rebind_model_target_updates_status_without_restart(tmp_path):
+    store = _rebind_store(tmp_path)
+    info_a = chooser.BootstrapModelInfo(
+        host="models.test:4321",
+        endpoint="/v1",
+        requested_model="model-a",
+    )
+    factory_calls = []
+
+    def factory():
+        factory_calls.append(1)
+        return (
+            chooser.BootstrapModelInfo(
+                host="models.test:4321",
+                endpoint="/v1",
+                requested_model="model-b",
+            ),
+            FakeCreatorSynthesisBackend(),
+            None,
+        )
+
+    server = chooser.create_companion_chooser_server(
+        [],
+        synthesis_backend=FakeCreatorSynthesisBackend(),
+        model_info=info_a,
+        model_target_factory=factory,
+        application_settings=store,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status = read_json(server, "/api/model/status")["model"]
+        assert status["requested_model"] == "model-a"
+
+        post_json(
+            server,
+            "/api/settings",
+            {
+                "model_provider": {
+                    "provider_id": "lmstudio",
+                    "endpoint_url": "http://models.test:4321",
+                },
+            },
+        )
+
+        assert factory_calls == [1]
+        status = read_json(server, "/api/model/status")["model"]
+        assert status["requested_model"] == "model-b"
+        # A changed target invalidates any prior readiness verdict.
+        assert status["state"] == "unchecked"
+        assert status["ready"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_rebind_keeps_readiness_when_target_unchanged(tmp_path):
+    store = _rebind_store(tmp_path)
+    info = chooser.BootstrapModelInfo(
+        host="models.test:4321",
+        endpoint="/v1",
+        requested_model="model-a",
+    )
+    backend = FakeCreatorSynthesisBackend()
+
+    def factory():
+        return (
+            chooser.BootstrapModelInfo(
+                host="models.test:4321",
+                endpoint="/v1",
+                requested_model="model-a",
+            ),
+            backend,
+            None,
+        )
+
+    server = chooser.create_companion_chooser_server(
+        [],
+        synthesis_backend=backend,
+        model_info=info,
+        model_target_factory=factory,
+        application_settings=store,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        checked = post_json(server, "/api/model/check", {})
+        assert checked["model"]["ready"] is True
+
+        post_json(
+            server,
+            "/api/settings",
+            {"speech_provider": None},
+        )
+
+        status = read_json(server, "/api/model/status")["model"]
+        # Same target: the earlier readiness verdict must survive.
+        assert status["state"] == "ready"
+        assert status["ready"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_rebind_surfaces_factory_failure_in_status(tmp_path):
+    store = _rebind_store(tmp_path)
+    info = chooser.BootstrapModelInfo(
+        host="models.test:4321",
+        endpoint="/v1",
+        requested_model="model-a",
+    )
+
+    def factory():
+        raise ValueError("creator model selection is invalid")
+
+    server = chooser.create_companion_chooser_server(
+        [],
+        synthesis_backend=FakeCreatorSynthesisBackend(),
+        model_info=info,
+        model_target_factory=factory,
+        application_settings=store,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        post_json(
+            server,
+            "/api/settings",
+            {
+                "model_provider": {
+                    "provider_id": "lmstudio",
+                    "endpoint_url": "http://models.test:4321",
+                },
+            },
+        )
+        status = read_json(server, "/api/model/status")["model"]
+        assert status["state"] == "unavailable"
+        assert status["ready"] is False
+        assert "creator model selection is invalid" in status["message"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_rebind_absent_factory_is_noop(tmp_path):
+    store = _rebind_store(tmp_path)
+    info = chooser.BootstrapModelInfo(
+        host="models.test:4321",
+        endpoint="/v1",
+        requested_model="model-a",
+    )
+    server = chooser.create_companion_chooser_server(
+        [],
+        synthesis_backend=FakeCreatorSynthesisBackend(),
+        model_info=info,
+        application_settings=store,
+        host="127.0.0.1",
+        port=0,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        post_json(
+            server,
+            "/api/settings",
+            {
+                "model_provider": {
+                    "provider_id": "lmstudio",
+                    "endpoint_url": "http://models.test:4321",
+                },
+            },
+        )
+        status = read_json(server, "/api/model/status")["model"]
+        # No factory wired: the startup binding is untouched.
+        assert status["requested_model"] == "model-a"
+    finally:
+        server.shutdown()
+        server.server_close()
