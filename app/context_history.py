@@ -23,11 +23,20 @@ def _eligible_conversation(
     )
 
 
+# The note must name the MECHANISM, not just the outcome: models
+# imitate their own history, and history shows photo claims without
+# the marker that produced them (the marker is stripped at parse
+# time). Without the reminder, models copy the claim and skip the
+# marker. The wording deliberately avoids literal [photo: ...]
+# brackets so an echoed note can never be parsed as a real marker.
 PHOTO_EVENT_ANNOTATION = (
-    "\n\n[Note: you sent a photo along with this message. "
-    "The photo was real and the user received it, even though "
-    "the photo itself does not appear in your conversation "
-    "history.]"
+    "\n\n[Note: you sent a photo with this message by writing "
+    "a photo marker (the word photo, a colon, and a short "
+    "caption inside square brackets). The marker was stripped "
+    "from this message after sending, so it does not appear in "
+    "your history - that is the system working, not you "
+    "imagining it. The photo was real and the user received it. "
+    "To send another photo, write the marker again.]"
 )
 
 
