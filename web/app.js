@@ -34,6 +34,65 @@ function stopCompanionSpeech() {
   activeSpeechAudios.clear();
 }
 
+// Server-sent events (milestone 7, increment 2): the stream pushes
+// signals (turn_complete, media_attached, speech_discarded) whenever
+// server state changes; each signal triggers a transcript re-read.
+// Events carry no data — the transcript endpoint stays the source of
+// truth — so a dropped event or a dead stream only costs latency: the
+// slow watchdog interval keeps the UI fresh while reconnecting.
+let eventStreamConnected = false;
+
+function handleServerEvent() {
+  syncTranscript();
+}
+
+async function startEventStream() {
+  while (true) {
+    try {
+      const response = await fetch("/api/events", {
+        headers: { Accept: "text/event-stream" },
+      });
+      if (!response.ok || !response.body) {
+        throw new Error("event stream unavailable");
+      }
+
+      eventStreamConnected = true;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf("\n\n");
+
+          // Comment frames (": keep-alive") carry no event.
+          if (frame.startsWith(":")) {
+            continue;
+          }
+          if (frame.includes("event: hello")) {
+            continue;
+          }
+          handleServerEvent();
+        }
+      }
+    } catch (error) {
+      // Stream dropped: fall back to the watchdog interval while
+      // reconnecting below.
+    }
+    eventStreamConnected = false;
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
+
 let microphoneStream = null;
 let microphoneContext = null;
 let microphoneSource = null;
@@ -1663,10 +1722,23 @@ async function start() {
     600
   );
 
+  // Watchdog cadence: SSE events drive the instant refreshes; this
+  // interval only guarantees freshness if the stream is down. The flag
+  // is checked per tick because it flips after the stream connects.
+  let watchdogTicks = 0;
   window.setInterval(
-    syncTranscript,
+    () => {
+      watchdogTicks += 1;
+      // While the stream is healthy, poll every ~5 s; otherwise ~1 s.
+      if (eventStreamConnected && watchdogTicks % 5 !== 0) {
+        return;
+      }
+      syncTranscript();
+    },
     1000
   );
+
+  startEventStream();
 }
 
 

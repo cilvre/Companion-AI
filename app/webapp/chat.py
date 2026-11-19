@@ -11,6 +11,7 @@ The golden replay suites are the proof: tests/test_contract_replay.py
 the same fixtures.
 """
 
+import asyncio
 import json
 import mimetypes
 import os
@@ -21,10 +22,11 @@ from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.web_server as web_server
+from app import events as event_hub
 from app.webapp.auth import install_token_auth
 
 def _json_response(payload, *, status=200):
@@ -224,8 +226,8 @@ def create_chat_app():
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_exception_handler(request, exc):
-        # Unknown paths answer with the stdlib HTML 404, not FastAPI's
-        # JSON default (the frozen contract records the HTML body).
+        # Unknown paths answer with the app JSON taxonomy (the old
+        # stdlib HTML body was retired with the stdlib servers).
         if exc.status_code == 404:
             return _not_found()
         return _json_error(str(exc.detail), status=exc.status_code)
@@ -336,6 +338,41 @@ def create_chat_app():
         except RuntimeError as exc:
             return _json_error(str(exc), status=503)
         return _json_response({"devices": [asdict(d) for d in devices]})
+
+    @app.get("/api/events")
+    async def _events(request: Request):
+        # Milestone 7 increment 2: server-sent events replace the 1 s
+        # transcript poll. Events are signals only; the client re-reads
+        # /api/transcript as the source of truth, so a dropped event
+        # costs latency, never content.
+        event_hub.register_loop(asyncio.get_running_loop())
+
+        async def stream():
+            queue = event_hub.subscribe()
+            try:
+                yield "event: hello\ndata: connected\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        name = await asyncio.wait_for(
+                            queue.get(), timeout=15
+                        )
+                    except asyncio.TimeoutError:
+                        yield ": keep-alive\n\n"
+                        continue
+                    yield f"event: {name}\ndata: tick\n\n"
+            finally:
+                event_hub.unsubscribe(queue)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.get("/api/transcript")
     async def _transcript(request: Request):
@@ -535,6 +572,7 @@ def create_chat_app():
             # Keep "thinking" true until the response is actually sent;
             # TTS continues independently in its background thread.
             web_server.RUNTIME_STATE.end_turn()
+            event_hub.publish("turn_complete")
 
     @app.post("/api/speech/cancel")
     async def _speech_cancel():

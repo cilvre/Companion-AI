@@ -6,6 +6,7 @@ import tempfile
 from threading import Lock, RLock, Thread
 from urllib.parse import parse_qs, urlparse
 
+from app import events as event_hub
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
@@ -182,6 +183,7 @@ def _fulfill_turn_photos(turn):
                     result["artifact"]["artifact_id"],
                     caption=description,
                 )
+                event_hub.publish("media_attached")
             except Exception:
                 pass
 
@@ -291,6 +293,7 @@ def _retain_speech_artifact(artifact_id):
         ACTIVE_SESSION.attach_last_speech_to_message(
             artifact_id
         )
+        event_hub.publish("media_attached")
     except Exception as exc:
         print(f"Speech attach failed: {exc}")
 
@@ -349,6 +352,7 @@ def _speak_background_worker(
             # Synthesis finished after a newer turn arrived: drop the
             # link. The unlinked file is cleaned by startup reconcile.
             print("Speech discarded as stale (newer turn started).")
+            event_hub.publish("speech_discarded")
             return
         _retain_speech_artifact(artifact_id)
 
