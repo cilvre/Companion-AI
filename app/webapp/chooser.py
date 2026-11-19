@@ -32,50 +32,6 @@ import app.companion_chooser as chooser
 from app.webapp.auth import install_token_auth
 
 
-# HTTP status phrases the stdlib BaseHTTPRequestHandler shipped with
-# (its .responses table). Inlined so the byte-exact error body survives
-# the stdlib server's removal.
-_HTTP_STATUS_PHRASES = {
-    400: ("Bad Request", "Your browser sent a request that this server could not understand."),
-    404: ("Not Found", "The requested resource was not found on this server."),
-    405: ("Method Not Allowed", "The method is not allowed for the requested URL."),
-    413: ("Request Entity Too Large", "The request is larger than the server is willing to process."),
-    501: ("Unsupported method (%r)", "The server does not support the request method."),
-}
-
-
-def _stdlib_error(code, message, explain):
-    # BaseHTTPRequestHandler.send_error body, byte-exact.
-    try:
-        shortmsg, longmsg = _HTTP_STATUS_PHRASES[code]
-    except KeyError:
-        shortmsg, longmsg = "???", "???"
-    if message is None:
-        message = shortmsg
-    if explain is None:
-        explain = longmsg
-    body = (
-        "<!DOCTYPE HTML>\n"
-        '<html lang="en">\n'
-        "    <head>\n"
-        '        <meta charset="utf-8">\n'
-        "        <title>Error response</title>\n"
-        "    </head>\n"
-        "    <body>\n"
-        "        <h1>Error response</h1>\n"
-        f"        <p>Error code: {code}</p>\n"
-        f"        <p>Message: {message}.</p>\n"
-        f"        <p>Error code explanation: {code} - {explain}</p>\n"
-        "    </body>\n"
-        "</html>\n"
-    ).encode("utf-8")
-    return Response(
-        content=body,
-        status_code=code,
-        media_type="text/html;charset=utf-8",
-    )
-
-
 def _not_found():
     # App JSON error taxonomy; the byte-exact stdlib send_error HTML was
     # dropped after the stdlib server deletion (no longer a contract).
@@ -137,7 +93,7 @@ def _serve_file(path, *, content_type=None):
     except FileNotFoundError:
         return _not_found()
     except OSError:
-        return _stdlib_error(500, None, None)
+        return _json_error("Internal Server Error", status=500)
     if content_type is None:
         content_type = {
             ".html": "text/html; charset=utf-8",
