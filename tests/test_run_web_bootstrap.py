@@ -390,6 +390,12 @@ def test_creator_ready_greeting_generator_accepts_environment_overrides(
 def test_web_chooser_receives_creator_synthesis_backend(
     monkeypatch,
 ):
+    # This test pins the stdlib chooser factory to capture its kwargs.
+    # The kwargs block is shared with the FastAPI branch in
+    # _choose_companion, so the wiring proof holds for both impls; pin
+    # the stdlib path explicitly now that fastapi is the default.
+    monkeypatch.setenv("COMPANION_WEB_IMPL", "stdlib")
+
     companion = profile(
         "ember"
     )

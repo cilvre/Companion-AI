@@ -969,7 +969,7 @@ def _choose_companion(
     )
 
     fastapi_impl = (
-        os.environ.get("COMPANION_WEB_IMPL", "stdlib") == "fastapi"
+        os.environ.get("COMPANION_WEB_IMPL", "fastapi") == "fastapi"
     )
 
     if fastapi_impl:
@@ -1172,8 +1172,9 @@ def _create_runtime_server(
 def _run_fastapi_chat_server(companion, *, host, port):
     """Serve the chat UI with the FastAPI port (increment 7).
 
-    Selected with COMPANION_WEB_IMPL=fastapi; the default stays the
-    stdlib server, so rollback is a flag flip. Same companion activation
+    Default since increment 7's live smoke passed; the stdlib server
+    remains available via COMPANION_WEB_IMPL=stdlib as the rollback flag.
+    Same companion activation
     order as _create_runtime_server: app.config resolves
     ACTIVE_COMPANION at import time.
     """
@@ -1251,7 +1252,7 @@ def main():
             print()
             return
 
-    if os.environ.get("COMPANION_WEB_IMPL", "stdlib") == "fastapi":
+    if os.environ.get("COMPANION_WEB_IMPL", "fastapi") == "fastapi":
         _run_fastapi_chat_server(companion, host=host, port=port)
         return
 
