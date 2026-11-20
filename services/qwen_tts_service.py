@@ -142,14 +142,14 @@ EMOTION_INSTRUCT_MAP = {
         " affectionate and fond, warm and close."
     ),
     "concerned": (
-        "Speak at a pace slightly slower than"
-        " brisk, in a low, caring tone, steady and"
-        " natural."
+        "Speak in a caring, thoughtful tone at a"
+        " brisk pace, softened and steady - not"
+        " rushed, not slow."
     ),
     "sad": (
-        "Speak at a pace slightly slower than"
-        " brisk, quietly and tenderly, with gentle"
-        " sadness."
+        "Speak tenderly with gentle sadness at a"
+        " steady, softly brisk pace - moving"
+        " naturally, not drawn out."
     ),
     "playful": (
         "Speak at a brisk, lively pace, playfully"
