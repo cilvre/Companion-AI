@@ -698,11 +698,20 @@ def create_chat_app():
                 handle.write(content)
                 temporary_path = Path(handle.name)
 
-            text = (
-                await run_in_threadpool(
-                    ws.transcribe_audio, temporary_path
+            def _transcribe_guarded():
+                # Whisper hallucinates words ("You", "Thanks for
+                # watching") from near-silent clips, so the acoustic
+                # guard runs first and a quiet clip answers the same
+                # 422 as unrecognized speech.
+                if not ws.has_speech_signal(temporary_path):
+                    return None
+                return ws.transcribe_audio(temporary_path).strip()
+
+            text = await run_in_threadpool(_transcribe_guarded)
+            if text is None:
+                return _json_error(
+                    "No speech was recognized.", status=422
                 )
-            ).strip()
         except Exception as exc:
             print(f"\nWEB TRANSCRIPTION ERROR: {exc}\n")
             return _json_error(

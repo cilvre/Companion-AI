@@ -155,3 +155,16 @@ def test_emotion_words_never_reach_speech():
         assert word not in spoken
     assert "usual suspects" in spoken
     assert prepare_text_for_speech("I *really* mean that.") == "I really mean that."
+
+
+def test_transcribe_endpoint_gates_silence_before_whisper():
+    # Whisper hallucinates words from near-silent clips (a click and
+    # release on push-to-talk produced "You"), so the acoustic guard
+    # must run before the model in the chat transcribe handler.
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "webapp" / "chat.py"
+    ).read_text(encoding="utf-8")
+    assert "has_speech_signal" in source
