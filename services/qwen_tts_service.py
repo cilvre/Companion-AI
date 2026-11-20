@@ -166,8 +166,8 @@ EMOTION_INSTRUCT_MAP = {
         " energy and excitement."
     ),
     "teasing": (
-        "Speak at a brisk, bouncy pace, teasing and"
-        " amused, with a playful lilt."
+        "Speak at a quick, brisk, bouncy pace,"
+        " teasing and amused, with a playful lilt."
     ),
     "laughing": (
         "Begin with a short, genuine laugh, then"
