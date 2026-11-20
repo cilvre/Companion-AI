@@ -493,89 +493,113 @@ class VoiceCallController {
   }
 }
 
-// Call bar UI. Inserted above the composer so the text input stays
-// visible and usable in every call state.
-function buildVoiceCallBar(controller) {
-  if (document.getElementById("voice-call-bar")) {
+// Control-strip call UI. A phone button joins the strip beside the
+// microphone; while a call is active the microphone slot is replaced
+// by the contextual call control (mute while listening/thinking,
+// interrupt while speaking). State and hints render in the existing
+// audio-status line so no permanent bar is needed.
+function buildVoiceCallControls(controller) {
+  if (document.getElementById("voice-call-button")) {
     return;
   }
-  const bar = document.createElement("div");
-  bar.id = "voice-call-bar";
-  bar.className = "voice-call-bar";
-  bar.innerHTML =
-    '<span id="voice-call-state" class="voice-call-state">off</span>' +
-    '<span id="voice-call-hint" class="voice-call-hint"></span>' +
-    '<span class="voice-call-actions">' +
-    '<button id="voice-call-start" type="button">Start Call</button>' +
-    '<button id="voice-call-mute" type="button" disabled>Mute</button>' +
-    '<button id="voice-call-interrupt" type="button" disabled>Interrupt</button>' +
-    '<button id="voice-call-end" type="button" disabled>End Call</button>' +
-    "</span>";
-  const composer = document.querySelector(".composer-area");
-  if (composer && composer.parentNode) {
-    composer.parentNode.insertBefore(bar, composer);
-  } else {
-    document.body.appendChild(bar);
+  const micButton = document.getElementById("microphone-button");
+  const strip = micButton ? micButton.parentNode : null;
+  if (!strip) {
+    return;
   }
-  document
-    .getElementById("voice-call-start")
-    .addEventListener("click", function () {
+
+  const callButton = document.createElement("button");
+  callButton.id = "voice-call-button";
+  callButton.className = "control-button voice-call-button";
+  callButton.type = "button";
+  callButton.title = "Start voice call";
+  callButton.innerHTML = '<span aria-hidden="true">📞</span>';
+  callButton.addEventListener("click", function () {
+    if (controller.state === "off") {
       controller.start();
-    });
-  document
-    .getElementById("voice-call-mute")
-    .addEventListener("click", function () {
-      controller.toggleMute();
-    });
-  document
-    .getElementById("voice-call-interrupt")
-    .addEventListener("click", function () {
-      controller.interrupt();
-    });
-  document
-    .getElementById("voice-call-end")
-    .addEventListener("click", function () {
+    } else if (controller.state === "error") {
+      controller.stop().then(function () {
+        controller.start();
+      });
+    } else {
       controller.stop();
-    });
-  updateVoiceCallBar(controller);
+    }
+  });
+  if (strip.firstChild) {
+    strip.insertBefore(callButton, strip.firstChild);
+  } else {
+    strip.appendChild(callButton);
+  }
+
+  const callControl = document.createElement("button");
+  callControl.id = "voice-call-control";
+  callControl.className = "control-button voice-call-control";
+  callControl.type = "button";
+  callControl.hidden = true;
+  callControl.addEventListener("click", function () {
+    if (controller.state === "speaking") {
+      controller.interrupt();
+    } else {
+      controller.toggleMute();
+    }
+  });
+  if (micButton && micButton.nextSibling) {
+    strip.insertBefore(callControl, micButton.nextSibling);
+  } else {
+    strip.appendChild(callControl);
+  }
 }
 
 function updateVoiceCallBar(controller) {
-  const pill = document.getElementById("voice-call-state");
-  if (!pill) {
+  const callButton = document.getElementById("voice-call-button");
+  if (!callButton) {
     return;
   }
+  const micButton = document.getElementById("microphone-button");
+  const callControl = document.getElementById("voice-call-control");
+  const status = document.getElementById("audio-status");
   const state = controller.state;
-  pill.textContent = state;
-  pill.className = "voice-call-state voice-call-state-" + state;
-  const hint = document.getElementById("voice-call-hint");
-  if (hint) {
+  const active = state !== "off";
+
+  callButton.className =
+    "control-button voice-call-button voice-call-" + state;
+  callButton.title = active ? "End voice call" : "Start voice call";
+
+  if (micButton) {
+    micButton.hidden = active;
+  }
+  if (callControl) {
+    callControl.hidden = !active;
+    if (state === "speaking") {
+      callControl.innerHTML = '<span aria-hidden="true">✋</span>';
+      callControl.title = "Interrupt";
+      callControl.disabled = false;
+    } else if (state === "muted") {
+      callControl.innerHTML = '<span aria-hidden="true">🎤</span>';
+      callControl.title = "Unmute";
+      callControl.disabled = false;
+    } else if (state === "error") {
+      callControl.hidden = true;
+    } else {
+      callControl.innerHTML = '<span aria-hidden="true">🔇</span>';
+      callControl.title = "Mute";
+      callControl.disabled = false;
+    }
+  }
+
+  if (status) {
+    status.hidden = !active;
     let text = controller.lastError || "";
     if (!text && state !== "off" && !controller.voiceEnabled) {
       text = "Voice output is off — replies will appear as text.";
     }
-    hint.textContent = text;
-  }
-  const active = state !== "off";
-  const startBtn = document.getElementById("voice-call-start");
-  const muteBtn = document.getElementById("voice-call-mute");
-  const interruptBtn = document.getElementById("voice-call-interrupt");
-  const endBtn = document.getElementById("voice-call-end");
-  if (startBtn) {
-    // From "error" a retry restarts the call, so the start button
-    // stays visible there too.
-    startBtn.disabled = active && state !== "error";
-    startBtn.style.display = active && state !== "error" ? "none" : "";
-  }
-  if (muteBtn) {
-    muteBtn.disabled = state !== "listening" && state !== "muted";
-    muteBtn.textContent = state === "muted" ? "Unmute" : "Mute";
-  }
-  if (interruptBtn) {
-    interruptBtn.disabled = state !== "speaking";
-  }
-  if (endBtn) {
-    endBtn.disabled = !active;
+    if (!text) {
+      text =
+        state === "error"
+          ? "Call error."
+          : state.charAt(0).toUpperCase() + state.slice(1) + "…";
+    }
+    status.textContent = text;
   }
 }
 
@@ -589,4 +613,5 @@ window.VOICE_TRANSITIONS_JSON = VOICE_TRANSITIONS_JSON;
 window.voiceTransitionAllowed = voiceTransitionAllowed;
 window.voiceCallController = voiceCallController;
 voiceCallController.installSpeechHook();
-buildVoiceCallBar(voiceCallController);
+buildVoiceCallControls(voiceCallController);
+updateVoiceCallBar(voiceCallController);
