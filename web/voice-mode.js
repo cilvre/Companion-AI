@@ -574,7 +574,7 @@ function buildVoiceCallControls(controller) {
     },
     true
   );
-  ["mousedown", "mouseup", "keydown", "keyup", "touchstart"].forEach(
+  ["pointerdown", "pointerup", "pointercancel", "keydown", "keyup", "touchstart"].forEach(
     function (kind) {
       strip.addEventListener(
         kind,
@@ -632,7 +632,6 @@ function updateVoiceCallBar(controller) {
   // chrome, new meaning while the call owns the microphone.
   if (micButton && micLabel) {
     if (active && state !== "error") {
-      micButton.classList.remove("push-to-talk-mode");
       micButton.classList.add("voice-call-control-active");
       if (state === "speaking") {
         micLabel.textContent = "✋ Interrupt";
