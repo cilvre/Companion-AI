@@ -31,6 +31,20 @@
     </header>
 
     <div class="chooser-system-actions">
+      <label class="voice-toggle chooser-remember">
+        <span>Remember last companion selected</span>
+
+        <input
+          type="checkbox"
+          id="remember-last-companion"
+        >
+
+        <span
+          class="toggle-switch"
+          aria-hidden="true"
+        ></span>
+      </label>
+
       <a
         class="secondary-button chooser-system-settings"
         href="/settings"
@@ -72,20 +86,6 @@
         </button>
       </article>
     </section>
-
-    <label class="voice-toggle chooser-remember">
-      <span>Remember last companion selected</span>
-
-      <input
-        type="checkbox"
-        id="remember-last-companion"
-      >
-
-      <span
-        class="toggle-switch"
-        aria-hidden="true"
-      ></span>
-    </label>
 
     <p
       id="chooser-status"

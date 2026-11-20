@@ -2497,7 +2497,9 @@ textarea.creator-text-answer {
 .chooser-system-actions {
   margin: -10px 0 26px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 18px;
 }
 
 .chooser-system-settings {
@@ -2555,7 +2557,8 @@ textarea.creator-text-answer {
 
 @media (max-width: 620px) {
   .chooser-system-actions {
-    justify-content: stretch;
+    justify-content: space-between;
+    flex-wrap: wrap;
   }
 
   .chooser-system-settings {
@@ -2632,7 +2635,7 @@ textarea.creator-text-answer {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 0.25rem 0 0.75rem;
+  margin: 0;
   font-size: 0.9rem;
   color: var(--muted-text-color, #9a9ab0);
   cursor: pointer;
