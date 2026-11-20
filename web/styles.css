@@ -2598,39 +2598,21 @@ textarea.creator-text-answer {
   cursor: default;
 }
 
-/* Milestone 7 increment 3b: call controls in the control strip.
-   Buttons mirror the microphone button: transparent, icon + label,
-   state carried by text color instead of a filled box. */
-.voice-call-button,
-.voice-call-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 13px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  color: var(--text-soft);
-  cursor: pointer;
-  transition:
-    color 120ms ease,
-    background 120ms ease,
-    opacity 120ms ease;
-}
-
-.voice-call-button:hover:not(:disabled),
-.voice-call-control:hover:not(:disabled) {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
-}
-
+/* Milestone 7 increment 3b: call controls. The phone button carries
+   the microphone button's own classes for identical chrome; only the
+   state color and pulse are added. The repurposed mic button gets a
+   subtle tint while it acts as mute/interrupt. */
 .voice-call-listening { color: #6fd39a; animation: voice-call-pulse 1.6s ease-in-out infinite; }
 .voice-call-thinking { color: #e3c26a; }
 .voice-call-speaking { color: #7fb3f0; }
 .voice-call-muted { color: #b79ad6; }
 .voice-call-interrupted { color: #e0a86a; }
 .voice-call-error { color: #f0a7ad; }
+
+.voice-call-control-active {
+  border-color: rgba(132, 111, 226, 0.72);
+  color: var(--text);
+}
 
 @keyframes voice-call-pulse {
   0%, 100% { opacity: 1; }

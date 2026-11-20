@@ -300,6 +300,9 @@ class VoiceCallController {
         if (typeof setThinking === "function") {
           setThinking(false);
         }
+        if (typeof clearTemporaryMessages === "function") {
+          clearTemporaryMessages();
+        }
         if (typeof syncTranscript === "function") {
           syncTranscript();
         }
@@ -522,7 +525,8 @@ function buildVoiceCallControls(controller) {
 
   const callButton = document.createElement("button");
   callButton.id = "voice-call-button";
-  callButton.className = "control-button voice-call-button";
+  callButton.className =
+    "control-button microphone-button push-to-talk-mode voice-call-button";
   callButton.type = "button";
   callButton.title = "Start voice call";
   callButton.innerHTML =
@@ -545,26 +549,48 @@ function buildVoiceCallControls(controller) {
     strip.appendChild(callButton);
   }
 
-  const callControl = document.createElement("button");
-  callControl.id = "voice-call-control";
-  callControl.className = "control-button voice-call-control";
-  callControl.type = "button";
-  callControl.hidden = true;
-  callControl.innerHTML =
-    '<span id="voice-call-control-icon" aria-hidden="true"></span>' +
-    '<span id="voice-call-control-label"></span>';
-  callControl.addEventListener("click", function () {
+  // While a call is active, the microphone button is repurposed as
+  // the contextual call control. A capture-phase guard on the strip
+  // runs before app.js's push-to-talk listeners and swallows them,
+  // so the two capture paths can never overlap.
+  const callAction = () => {
     if (controller.state === "speaking") {
       controller.interrupt();
     } else {
       controller.toggleMute();
     }
-  });
-  if (micButton && micButton.nextSibling) {
-    strip.insertBefore(callControl, micButton.nextSibling);
-  } else {
-    strip.appendChild(callControl);
-  }
+  };
+  strip.addEventListener(
+    "click",
+    function (event) {
+      if (controller.state === "off") {
+        return;
+      }
+      if (event.target.closest("#microphone-button")) {
+        event.preventDefault();
+        event.stopPropagation();
+        callAction();
+      }
+    },
+    true
+  );
+  ["mousedown", "mouseup", "keydown", "keyup", "touchstart"].forEach(
+    function (kind) {
+      strip.addEventListener(
+        kind,
+        function (event) {
+          if (
+            controller.state !== "off" &&
+            event.target.closest("#microphone-button")
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+        true
+      );
+    }
+  );
 
   const statusLine = document.createElement("div");
   statusLine.id = "voice-call-status";
@@ -581,49 +607,53 @@ function updateVoiceCallBar(controller) {
     return;
   }
   const micButton = document.getElementById("microphone-button");
-  const callControl = document.getElementById("voice-call-control");
-  const status = document.getElementById("voice-call-status");
+  const micLabel = document.getElementById("microphone-label");
   const callLabel = document.getElementById("voice-call-label");
-  const controlIcon = document.getElementById("voice-call-control-icon");
-  const controlLabel = document.getElementById("voice-call-control-label");
+  const status = document.getElementById("voice-call-status");
   const state = controller.state;
   const active = state !== "off";
 
-  callButton.className =
-    "control-button voice-call-button voice-call-" + state;
+  callButton.classList.remove(
+    "voice-call-listening",
+    "voice-call-thinking",
+    "voice-call-speaking",
+    "voice-call-muted",
+    "voice-call-interrupted",
+    "voice-call-error"
+  );
+  callButton.classList.add("voice-call-" + state);
   callButton.title = active ? "End voice call" : "Start voice call";
-
-  if (micButton) {
-    micButton.hidden = active;
-  }
   if (callLabel) {
     callLabel.textContent =
       state === "off" ? "Call" : state === "error" ? "Retry" : "End";
   }
-  if (callControl) {
-    callControl.hidden = !active;
-    callControl.disabled = false;
-    if (state === "speaking") {
-      controlIcon.textContent = "✋";
-      controlLabel.textContent = "Interrupt";
-      callControl.title = "Interrupt";
-    } else if (state === "muted") {
-      controlIcon.textContent = "🎤";
-      controlLabel.textContent = "Unmute";
-      callControl.title = "Unmute";
-    } else if (state === "error") {
-      callControl.hidden = true;
+
+  // Repurpose the microphone button in place: same element, same
+  // chrome, new meaning while the call owns the microphone.
+  if (micButton && micLabel) {
+    if (active && state !== "error") {
+      micButton.classList.remove("push-to-talk-mode");
+      micButton.classList.add("voice-call-control-active");
+      if (state === "speaking") {
+        micLabel.textContent = "✋ Interrupt";
+        micButton.title = "Interrupt";
+      } else if (state === "muted") {
+        micLabel.textContent = "🎤 Unmute";
+        micButton.title = "Unmute";
+      } else {
+        micLabel.textContent = "🔇 Mute";
+        micButton.title = "Mute";
+      }
     } else {
-      controlIcon.textContent = "🔇";
-      controlLabel.textContent = "Mute";
-      callControl.title = "Mute";
+      micButton.classList.remove("voice-call-control-active");
+      window.updateMicrophoneIdlePresentation();
     }
   }
 
   if (status) {
     status.hidden = !active;
     let text = controller.lastError || "";
-    if (!text && state !== "off" && !controller.voiceEnabled) {
+    if (!text && active && !controller.voiceEnabled) {
       text = "Voice output is off — replies will appear as text.";
     }
     if (!text) {
@@ -645,6 +675,17 @@ window.VOICE_TRANSITIONS = VOICE_TRANSITIONS;
 window.VOICE_TRANSITIONS_JSON = VOICE_TRANSITIONS_JSON;
 window.voiceTransitionAllowed = voiceTransitionAllowed;
 window.voiceCallController = voiceCallController;
+// app.js resets the mic button label on every state poll; wrap it so
+// an active call keeps its contextual label.
+if (typeof window.updateMicrophoneIdlePresentation === "function") {
+  const originalIdle = window.updateMicrophoneIdlePresentation;
+  window.updateMicrophoneIdlePresentation = function () {
+    if (voiceCallController.state !== "off") {
+      return;
+    }
+    originalIdle.call(window);
+  };
+}
 voiceCallController.installSpeechHook();
 buildVoiceCallControls(voiceCallController);
 updateVoiceCallBar(voiceCallController);
