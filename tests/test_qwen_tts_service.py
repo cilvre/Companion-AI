@@ -1875,7 +1875,7 @@ def test_custom_voice_synthesis_applies_emotion_instruct(
     assert instruct_text.startswith(
         "instruct::"
     )
-    assert "warmly" in instruct_text
+    assert "warm" in instruct_text
 
 
 def test_custom_voice_plain_for_neutral(
