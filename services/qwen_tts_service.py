@@ -126,43 +126,46 @@ OPTIONAL_REQUEST_FIELDS = frozenset(
 # characterized voice and only earns its cost when the label implies
 # an actual delivery shift.
 EMOTION_INSTRUCT_MAP = {
-    # Tempo policy (measured on the Dell, fixed 31-word sentence):
-    # unguided delivery lands ~146 wpm, which listeners read as slow.
-    # Fast-band instructs target ~168 wpm; the two emotions where a
-    # slower delivery is expressive target ~155 wpm, never 146.
+    # Tempo policy (measured on the Dell): unguided delivery lands
+    # ~146 wpm, which listeners read as slow. Fast-band instructs
+    # target ~168 wpm; sad/concerned target ~155 wpm, never 146.
+    # The pace clause is front-loaded because trailing pace wording
+    # lost to tone words in measurement (e.g. "gently" dragged warm
+    # down to 134 wpm).
     "warm": (
-        "Speak warmly and gently, close and"
-        " comforting, at a brisk, lively pace."
+        "Speak at a brisk, lively pace, warmly and"
+        " gently, close and comforting."
     ),
     "affectionate": (
-        "Speak affectionately and warmly, close"
-        " and fond, at a brisk, lively pace."
+        "Speak at a brisk, lively pace,"
+        " affectionately and warmly, close and fond."
     ),
     "concerned": (
-        "Speak in a low, steady, caring tone,"
-        " at a relaxed, slightly slower pace."
+        "Speak at a relaxed, steady pace - a little"
+        " slower than brisk but still moving"
+        " naturally - in a low, caring tone."
     ),
     "sad": (
-        "Speak quietly and tenderly, with gentle"
-        " sadness, at a relaxed, slightly slower"
-        " pace."
+        "Speak at a relaxed, steady pace - slower"
+        " than brisk but not dragging - quietly and"
+        " tenderly, with gentle sadness."
     ),
     "playful": (
-        "Speak playfully and brightly, with a smile"
-        " in your voice, at a brisk, lively pace."
+        "Speak at a brisk, lively pace, playfully"
+        " and brightly, with a smile in your voice."
     ),
     "excited": (
-        "Speak with bright energy and excitement,"
-        " at a brisk, lively pace."
+        "Speak at a brisk, lively pace, with bright"
+        " energy and excitement."
     ),
     "teasing": (
-        "Speak playfully and teasingly, amused, with"
-        " a lilt, at a brisk, lively pace."
+        "Speak at a brisk, lively pace, playfully"
+        " and teasingly, amused, with a lilt."
     ),
     "laughing": (
         "Begin with a short, genuine laugh, then"
-        " speak warmly and amused at a brisk, lively"
-        " pace."
+        " speak at a brisk, lively pace, warmly and"
+        " amused."
     ),
     "brisk": (
         "Speak at a brisk, lively pace, a little"
