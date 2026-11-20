@@ -137,3 +137,21 @@ def test_transcript_initial_settle_is_wired():
     assert "beginInitialScrollSettle()" in source
     assert "cancelInitialSettle" in source
     assert "initialSettleActive" in source
+
+
+def test_emotion_words_never_reach_speech():
+    # The roleplay model emits emotion labels as asterisk stage
+    # directions (*curious*, *teasing*); they are delivery cues and
+    # must be stripped from TTS input while ordinary emphasis stays.
+    from app.speech_text import prepare_text_for_speech
+
+    leaked = (
+        "*laughs* Oh, the usual suspects! *smirking playfully* "
+        "I'm glad. *curious* What tools? *interested* *smiles* "
+        "*teasing* *excited* *thoughtful*"
+    )
+    spoken = prepare_text_for_speech(leaked)
+    for word in ("curious", "interested", "teasing", "excited", "thoughtful"):
+        assert word not in spoken
+    assert "usual suspects" in spoken
+    assert prepare_text_for_speech("I *really* mean that.") == "I really mean that."

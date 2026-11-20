@@ -1,5 +1,15 @@
 import re
 
+from app.emotion import EMOTION_ALIASES, EMOTION_VOCABULARY
+
+# Emotion words the model may emit as asterisk stage directions
+# (*curious*, *teasing*). They are delivery cues, not emphasized
+# speech, so they must never reach TTS.
+_EMOTION_WORDS = frozenset(
+    {word.lower() for word in EMOTION_VOCABULARY}
+    | {word.lower() for word in EMOTION_ALIASES}
+)
+
 
 _ASTERISK_SPAN = re.compile(
     r"(?P<marker>\*{1,2})"
@@ -121,7 +131,7 @@ def _looks_like_stage_direction(text):
         return False
 
     return any(
-        word in _STAGE_DIRECTION_WORDS
+        word in _STAGE_DIRECTION_WORDS or word in _EMOTION_WORDS
         for word in words
     )
 

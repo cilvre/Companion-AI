@@ -2606,16 +2606,23 @@ textarea.creator-text-answer {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  padding: 8px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   color: var(--text-soft);
   cursor: pointer;
   transition:
     color 120ms ease,
+    background 120ms ease,
     opacity 120ms ease;
 }
 
 .voice-call-button:hover:not(:disabled),
 .voice-call-control:hover:not(:disabled) {
   color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .voice-call-listening { color: #6fd39a; animation: voice-call-pulse 1.6s ease-in-out infinite; }
