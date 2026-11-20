@@ -126,13 +126,19 @@ OPTIONAL_REQUEST_FIELDS = frozenset(
 # characterized voice and only earns its cost when the label implies
 # an actual delivery shift.
 EMOTION_INSTRUCT_MAP = {
-    # Tempo policy (measured on the Dell): unguided delivery lands
-    # ~146 wpm, which listeners read as slow. Fast-band instructs
-    # target ~168 wpm; sad/concerned target ~155 wpm. Findings:
-    # pace clause must be front-loaded (trailing pace lost to tone
-    # words), and soft tone words ("gently", "softly", "relaxed")
-    # drag tempo below the clause - removed from the fast band, and
-    # the slow band avoids "relaxed" which undershot to ~142.
+    # Tempo policy (measured on the Dell, medians of repeated runs):
+    # unguided delivery lands ~146 wpm, which listeners read as slow.
+    # Fast band targets ~168 wpm; sad/concerned target ~155 wpm.
+    # Empirical findings from six tuning rounds:
+    # - The pace clause must be front-loaded; trailing pace wording
+    #   loses to tone words ("gently" dragged warm to 134 wpm).
+    # - Soft/slow tone words ("gently", "softly", "low", "quietly")
+    #   drag tempo below any pace clause; keep them out of the fast
+    #   band.
+    # - The word "slower" overshoots (slow band fell to ~133 wpm);
+    #   anchoring to a softened "brisk" instead lands ~152-155.
+    # - Per-run variance is large (+/-20 wpm); judge by medians of
+    #   >=3 runs, silence-trimmed.
     "warm": (
         "Speak at a noticeably brisk pace, warm"
         " and caring, close and present."
@@ -160,7 +166,7 @@ EMOTION_INSTRUCT_MAP = {
         " energy and excitement."
     ),
     "teasing": (
-        "Speak at a brisk, lively pace, teasing and"
+        "Speak at a brisk, bouncy pace, teasing and"
         " amused, with a playful lilt."
     ),
     "laughing": (
