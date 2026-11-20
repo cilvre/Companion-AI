@@ -115,3 +115,12 @@ def test_voice_mode_js_is_served(chat_client):
     body = response.text
     assert "VoiceCallController" in body
     assert "VOICE_TRANSITIONS_JSON" in body
+
+
+def test_transcript_initial_scroll_is_instant():
+    # Reopening a chat must land at the newest message: the forced
+    # scroll-to-bottom has to bypass CSS smooth behavior, or the
+    # animated jump fires near-top scroll events that load older
+    # messages and strand the view above the newest content.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'transcript.style.scrollBehavior = "auto"' in source

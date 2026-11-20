@@ -200,6 +200,19 @@ function scrollTranscript({ force = false } = {}) {
     return;
   }
 
+  if (force) {
+    // Jump instantly. The container's CSS smooth behavior would
+    // animate long jumps (initial load of a restored conversation)
+    // and fire intermediate scroll events near the top, which the
+    // scroll listener mistakes for the user reading history and
+    // answers by loading older messages mid-animation, stranding
+    // the view above the newest content.
+    transcript.style.scrollBehavior = "auto";
+    transcript.scrollTop = transcript.scrollHeight;
+    transcript.style.scrollBehavior = "";
+    return;
+  }
+
   transcript.scrollTop = transcript.scrollHeight;
 }
 
@@ -1065,10 +1078,14 @@ async function loadOlderMessages() {
     }
 
     // Keep the previously visible messages stationary while older
-    // content is inserted above them.
+    // content is inserted above them. The reposition must be
+    // instant: an animated anchor drifts and re-triggers the
+    // near-top scroll listener.
+    transcript.style.scrollBehavior = "auto";
     transcript.scrollTop = (
       transcript.scrollHeight - previousHeight
     );
+    transcript.style.scrollBehavior = "";
 
     oldestMessageId = (
       payload.entries[0].message_id
