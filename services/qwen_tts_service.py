@@ -134,22 +134,21 @@ EMOTION_INSTRUCT_MAP = {
     # drag tempo below the clause - removed from the fast band, and
     # the slow band avoids "relaxed" which undershot to ~142.
     "warm": (
-        "Speak at a brisk, lively pace, warmly and"
-        " comfortingly, close and caring."
+        "Speak at a noticeably brisk pace, warm"
+        " and caring, close and present."
     ),
     "affectionate": (
         "Speak at a brisk, lively pace,"
         " affectionate and fond, warm and close."
     ),
     "concerned": (
-        "Speak in a low, caring tone at a calm,"
-        " measured pace, unhurried but still moving"
-        " naturally."
+        "Speak in a low, caring tone, just a touch"
+        " slower than brisk, steady and natural."
     ),
     "sad": (
-        "Speak at a calm, measured pace - unhurried"
-        " but not slow - quietly and tenderly, with"
-        " gentle sadness."
+        "Speak quietly and tenderly with gentle"
+        " sadness, just a touch slower than brisk,"
+        " steady and natural."
     ),
     "playful": (
         "Speak at a brisk, lively pace, playfully"
