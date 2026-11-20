@@ -486,7 +486,14 @@ class VoiceCallController {
       this.speakingSinceMs = performance.now();
     }
     audio.addEventListener("ended", function () {
-      if (self.state === "speaking") {
+      // Streaming delivery plays chunk N fully before chunk N+1, so
+      // a chunk ending with more chunks queued is not the end of
+      // speech: stay in speaking until the queue drains.
+      if (
+        self.state === "speaking" &&
+        !(typeof window.speechChunksPending === "function" &&
+          window.speechChunksPending())
+      ) {
         self.transition("listening");
       }
     });
@@ -511,7 +518,17 @@ class VoiceCallController {
     if (typeof stopCompanionSpeech === "function") {
       stopCompanionSpeech();
     }
-    this.deps.cancelSpeech().catch(function () {});
+    this.deps.cancelSpeech()
+      .then(function (body) {
+        if (
+          body &&
+          typeof body.generation === "number" &&
+          typeof window.markSpeechStale === "function"
+        ) {
+          window.markSpeechStale(body.generation);
+        }
+      })
+      .catch(function () {});
     this.transition("interrupted");
     this.transition("listening");
   }

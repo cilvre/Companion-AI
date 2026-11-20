@@ -2,10 +2,11 @@
 
 Background threads (TTS attach, photo fulfillment) and request handlers
 publish named wake-up events; SSE subscribers on the asyncio loop receive
-them and re-read the authoritative state (transcript entries). The hub
-never carries payload data — events are signals, the transcript is the
-source of truth, so a missed event degrades to the next poll/reconnect
-rather than to lost content.
+them and re-read the authoritative state (transcript entries). Events
+are signals first: a missed signal degrades to the next poll/reconnect
+rather than to lost content. One event (speech_chunk) carries an
+optional payload string for streaming delivery; every other publisher
+stays signal-only.
 """
 
 import asyncio
@@ -24,8 +25,14 @@ def register_loop(loop):
         _loop = loop
 
 
-def publish(name):
-    """Signal an event from any thread. No-op when nothing listens."""
+def publish(name, data=None):
+    """Signal an event from any thread. No-op when nothing listens.
+
+    ``data`` is an optional payload string carried to subscribers
+    (used by streaming speech chunks). The signal-only contract
+    still holds for every other event: subscribers must never treat
+    a payload as the source of truth.
+    """
     with _loop_lock:
         loop = _loop
     if loop is None:
@@ -38,7 +45,7 @@ def publish(name):
     def deliver():
         for queue in targets:
             try:
-                queue.put_nowait(name)
+                queue.put_nowait((name, data))
             except asyncio.QueueFull:
                 # Subscriber is slow; it re-reads state on its next
                 # event anyway, so dropping a duplicate signal is safe.
@@ -52,7 +59,7 @@ def publish(name):
 
 
 def subscribe():
-    """Return an asyncio.Queue receiving event names."""
+    """Return an asyncio.Queue receiving (name, data) tuples."""
     queue = asyncio.Queue(maxsize=64)
     with _subscribers_lock:
         _subscribers.add(queue)

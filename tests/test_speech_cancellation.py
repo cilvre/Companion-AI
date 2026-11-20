@@ -48,7 +48,7 @@ class RecordingOutput:
     def __init__(self):
         self.calls = []
 
-    def speak(self, text, *, presentation=None, emotion=None, on_artifact):
+    def speak(self, text, *, presentation=None, emotion=None, on_chunk=None, on_artifact):
         self.calls.append(text)
         on_artifact("artifact-1")
 
@@ -102,7 +102,7 @@ def test_artifact_dropped_when_turn_supersedes_midflight(monkeypatch):
     )
 
     class SlowOutput:
-        def speak(self, text, *, presentation=None, emotion=None, on_artifact):
+        def speak(self, text, *, presentation=None, emotion=None, on_chunk=None, on_artifact):
             # A newer turn arrives while synthesis is still running.
             web_server.cancel_speech()
             on_artifact("artifact-late")
@@ -123,3 +123,56 @@ def test_cancel_route_bumps_generation(server):
     assert status == 200
     assert payload["ok"] is True
     assert payload["generation"] == before + 1
+
+
+def test_browser_chunk_publisher_streams_current_generation(tmp_path):
+    """Browser-playback refactor: a live turn's chunk is base64-published
+    over SSE and the callback claims ownership (True) so the provider
+    never falls back to stitched server-side playback."""
+    import base64
+
+    from app import events as event_hub
+
+    wav = tmp_path / "chunk.wav"
+    wav.write_bytes(b"RIFFfake-wav-bytes")
+
+    published = []
+    monkey = event_hub.publish
+    event_hub.publish = lambda name, data=None: published.append((name, data))
+    try:
+        generation = web_server._current_speech_generation()
+        publish_chunk = web_server.make_browser_chunk_publisher(generation)
+        assert publish_chunk(str(wav)) is True
+    finally:
+        event_hub.publish = monkey
+
+    assert len(published) == 1
+    name, payload = published[0]
+    assert name == "speech_chunk"
+    body = json.loads(payload)
+    assert body["seq"] == 1
+    assert body["generation"] == generation
+    assert base64.b64decode(body["audio_b64"]) == b"RIFFfake-wav-bytes"
+
+
+def test_browser_chunk_publisher_drops_stale_generation(tmp_path):
+    """A superseded turn claims its chunks (no fallback playback) but
+    publishes nothing to the browser."""
+    from app import events as event_hub
+
+    wav = tmp_path / "chunk.wav"
+    wav.write_bytes(b"RIFFstale")
+
+    stale = web_server._current_speech_generation()
+    web_server.cancel_speech()  # newer turn arrives
+
+    published = []
+    monkey = event_hub.publish
+    event_hub.publish = lambda name, data=None: published.append((name, data))
+    try:
+        publish_chunk = web_server.make_browser_chunk_publisher(stale)
+        assert publish_chunk(str(wav)) is True
+    finally:
+        event_hub.publish = monkey
+
+    assert published == []

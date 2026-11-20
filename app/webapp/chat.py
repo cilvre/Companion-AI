@@ -362,13 +362,16 @@ def create_chat_app():
                     if await request.is_disconnected():
                         break
                     try:
-                        name = await asyncio.wait_for(
+                        name, data = await asyncio.wait_for(
                             queue.get(), timeout=15
                         )
                     except asyncio.TimeoutError:
                         yield ": keep-alive\n\n"
                         continue
-                    yield f"event: {name}\ndata: tick\n\n"
+                    # Payload-carrying events (speech_chunk) ship their
+                    # data inline; signal-only events keep the tick.
+                    payload = data if data is not None else "tick"
+                    yield f"event: {name}\ndata: {payload}\n\n"
             finally:
                 event_hub.unsubscribe(queue)
 

@@ -31,6 +31,14 @@ function trackSpeechAudio(audio) {
 }
 
 function stopCompanionSpeech() {
+  // Drop chunks that were streamed but not yet handed to an Audio
+  // element, and freeze the current generation so in-flight SSE
+  // chunks from this turn are discarded on arrival too.
+  speechChunkQueue.length = 0;
+  speechStaleGeneration = Math.max(
+    speechStaleGeneration,
+    speechLatestGeneration
+  );
   for (const audio of activeSpeechAudios) {
     try {
       audio.pause();
@@ -40,6 +48,77 @@ function stopCompanionSpeech() {
     }
   }
   activeSpeechAudios.clear();
+}
+
+// Browser-played streaming speech (milestone 7 refactor): the server
+// delivers each synthesized chunk as a base64 WAV over SSE instead of
+// playing it on the host, so stop/cancel and barge-in act on the same
+// client-side Audio handles as play-from-history.
+let speechChunkQueue = [];
+let speechActiveChunk = null;
+let speechLatestGeneration = 0;
+let speechStaleGeneration = 0;
+
+function speechChunksPending() {
+  return speechChunkQueue.length > 0;
+}
+
+function markSpeechStale(generation) {
+  // Freeze delivery up to `generation` so chunks still in flight over
+  // SSE from a cancelled turn are discarded on arrival.
+  if (generation > speechStaleGeneration) {
+    speechStaleGeneration = generation;
+  }
+  speechChunkQueue.length = 0;
+}
+
+function handleSpeechChunkEvent(payload) {
+  let chunk;
+  try {
+    chunk = JSON.parse(payload);
+  } catch (error) {
+    return;
+  }
+  if (!chunk || typeof chunk.audio_b64 !== "string") {
+    return;
+  }
+  const generation = Number(chunk.generation) || 0;
+  if (generation <= speechStaleGeneration) {
+    // Superseded turn (barge-in or new message): drop the chunk.
+    return;
+  }
+  speechLatestGeneration = generation;
+  speechChunkQueue.push(chunk);
+  playNextSpeechChunk();
+}
+
+function playNextSpeechChunk() {
+  if (speechActiveChunk || speechChunkQueue.length === 0) {
+    return;
+  }
+  const chunk = speechChunkQueue.shift();
+  const audio = trackSpeechAudio(
+    new Audio("data:audio/wav;base64," + chunk.audio_b64)
+  );
+  const sliderValue = Number(volumeSlider.value);
+  if (Number.isFinite(sliderValue)) {
+    audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
+  }
+  speechActiveChunk = audio;
+  audio.addEventListener("ended", () => {
+    if (speechActiveChunk === audio) {
+      speechActiveChunk = null;
+    }
+    playNextSpeechChunk();
+  });
+  audio.play().catch(() => {
+    // Autoplay blocked or element died: skip this chunk and keep
+    // the queue moving rather than stalling the reply.
+    if (speechActiveChunk === audio) {
+      speechActiveChunk = null;
+    }
+    playNextSpeechChunk();
+  });
 }
 
 // Server-sent events (milestone 7, increment 2): the stream pushes
@@ -52,7 +131,11 @@ let eventStreamConnected = false;
 let eventStreamAbort = null;
 let eventStreamStopped = false;
 
-function handleServerEvent() {
+function handleServerEvent(name, data) {
+  if (name === "speech_chunk") {
+    handleSpeechChunkEvent(data);
+    return;
+  }
   syncTranscript();
 }
 
@@ -90,10 +173,19 @@ async function startEventStream() {
           if (frame.startsWith(":")) {
             continue;
           }
-          if (frame.includes("event: hello")) {
+          let eventName = "";
+          let eventData = "";
+          for (const line of frame.split("\n")) {
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              eventData = line.slice(5).trim();
+            }
+          }
+          if (!eventName || eventName === "hello") {
             continue;
           }
-          handleServerEvent();
+          handleServerEvent(eventName, eventData);
         }
       }
     } catch (error) {

@@ -1,4 +1,5 @@
 from dataclasses import asdict
+import base64
 import json
 import mimetypes
 from pathlib import Path
@@ -333,6 +334,52 @@ def cancel_speech():
     return _next_speech_generation()
 
 
+def make_browser_chunk_publisher(generation):
+    """Build an on_chunk callback that streams each WAV to the browser.
+
+    Milestone 7 browser-playback refactor: companion speech is played
+    by the browser (not by pw-play on the server), so stop/cancel and
+    barge-in work through the same client-side handle as every other
+    audio element. Each finished chunk is base64-encoded into a
+    speech_chunk SSE event carrying its generation, so the client can
+    drop chunks from superseded turns.
+
+    The callback claims ownership of every chunk — even a stale one —
+    so the provider never falls back to stitched server-side playback
+    for a cancelled turn.
+    """
+    seq = [0]
+
+    def publish_chunk(path):
+        if generation is not None and (
+            generation != _current_speech_generation()
+        ):
+            # Stale turn: claim the chunk (no fallback playback) but
+            # deliver nothing.
+            return True
+        try:
+            raw = Path(path).read_bytes()
+        except OSError as exc:
+            print(f"Speech chunk delivery skipped: {exc}")
+            return True
+        seq[0] += 1
+        event_hub.publish(
+            "speech_chunk",
+            json.dumps(
+                {
+                    "seq": seq[0],
+                    "generation": generation,
+                    "audio_b64": base64.b64encode(raw).decode(
+                        "ascii"
+                    ),
+                }
+            ),
+        )
+        return True
+
+    return publish_chunk
+
+
 def _speak_background_worker(
     text,
     presentation=None,
@@ -361,6 +408,7 @@ def _speak_background_worker(
             text,
             presentation=presentation,
             emotion=emotion,
+            on_chunk=make_browser_chunk_publisher(generation),
             on_artifact=retain_if_current,
         )
     except Exception as exc:
