@@ -180,3 +180,32 @@ def test_laugh_emote_maps_to_laughing_instruct():
     assert speech_emotion("*giggles* There you are.", "playful") == "laughing"
     assert speech_emotion("*smiles* There you are.", "playful") == "playful"
     assert speech_emotion("Plain sentence.", None) is None
+
+
+def test_unmapped_emotion_falls_back_to_brisk_delivery():
+    # Ava's unguided tempo measured ~146 wpm and listeners read it
+    # as slow; unmapped/emotionless turns must use the brisk instruct,
+    # while mapped emotions keep their own delivery.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "qwen_tts_service",
+        Path(__file__).resolve().parent.parent
+        / "services"
+        / "qwen_tts_service.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.DEFAULT_DELIVERY_EMOTION == "brisk"
+    assert "brisk" in module.EMOTION_INSTRUCT_MAP
+    assert module.EMOTION_INSTRUCT_MAP["laughing"] != (
+        module.EMOTION_INSTRUCT_MAP["brisk"]
+    )
+    # The synthesis path must actually default the lookup.
+    service_src = (
+        Path(__file__).resolve().parent.parent
+        / "services"
+        / "qwen_tts_service.py"
+    ).read_text(encoding="utf-8")
+    assert "or EMOTION_INSTRUCT_MAP[DEFAULT_DELIVERY_EMOTION]" in service_src

@@ -1900,12 +1900,17 @@ def test_custom_voice_plain_for_neutral(
 
     value.synthesize(payload)
 
+    # Unmapped emotion labels fall back to the brisk default
+    # delivery (unguided tempo measured too slow for listeners).
     assert (
         model.generate_calls[-1][
             "instruct_ids"
         ]
-        is None
+        is not None
     )
+    instruct_text = model.tokenize_calls[-1][0]
+    assert instruct_text.startswith("instruct::")
+    assert "brisk" in instruct_text
 
 
 def test_custom_voice_requires_stored_embedding(

@@ -156,7 +156,16 @@ EMOTION_INSTRUCT_MAP = {
         "Begin with a short, genuine laugh, then"
         " speak warmly and amused."
     ),
+    "brisk": (
+        "Speak at a brisk, lively pace, a little"
+        " quicker than your usual relaxed tempo."
+    ),
 }
+
+# Delivery used when a turn carries no mapped emotion. Ava's
+# unguided tempo measured ~146 wpm, which listeners read as slow;
+# the brisk instruct lands ~170 wpm while staying natural.
+DEFAULT_DELIVERY_EMOTION = "brisk"
 
 RUNTIME_FIELDS = frozenset(
     {
@@ -2338,7 +2347,7 @@ class QwenRuntimeService:
 
         instruct = EMOTION_INSTRUCT_MAP.get(
             request["emotion"] or ""
-        )
+        ) or EMOTION_INSTRUCT_MAP[DEFAULT_DELIVERY_EMOTION]
 
         instruct_ids = None
 
