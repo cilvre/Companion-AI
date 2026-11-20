@@ -152,6 +152,10 @@ EMOTION_INSTRUCT_MAP = {
         "Speak playfully and teasingly, amused, with"
         " a lilt."
     ),
+    "laughing": (
+        "Begin with a short, genuine laugh, then"
+        " speak warmly and amused."
+    ),
 }
 
 RUNTIME_FIELDS = frozenset(

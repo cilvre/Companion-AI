@@ -109,6 +109,26 @@ _STAGE_DIRECTION_WORDS = {
 }
 
 
+# Asterisk emotes that describe audible laughter. When one is present
+# the delivery should actually laugh, so the TTS emotion is overridden
+# to the service's "laughing" instruct regardless of the tagged emotion.
+_LAUGH_EMOTE = re.compile(
+    r"\*[^*\n]{0,20}(?:laugh|chuckle|giggle|cackle|snort)[^*\n]{0,20}\*",
+    re.IGNORECASE,
+)
+
+
+def has_laugh_emote(text):
+    return bool(text) and bool(_LAUGH_EMOTE.search(text))
+
+
+def speech_emotion(text, emotion):
+    """Delivery emotion for TTS: audible-laugh emotes win."""
+    if has_laugh_emote(text):
+        return "laughing"
+    return emotion
+
+
 def _words(text):
     return re.findall(
         r"[A-Za-z]+(?:'[A-Za-z]+)?",

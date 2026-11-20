@@ -127,6 +127,10 @@ def speak_companion(
         )
     )
 
+    from app.speech_text import speech_emotion
+
+    emotion = speech_emotion(text, emotion)
+
     request = SpeechSynthesisRequest(
         text=spoken_text,
         companion_id=ACTIVE_COMPANION.id,

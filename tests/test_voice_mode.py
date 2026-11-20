@@ -168,3 +168,15 @@ def test_transcribe_endpoint_gates_silence_before_whisper():
         / "app" / "webapp" / "chat.py"
     ).read_text(encoding="utf-8")
     assert "has_speech_signal" in source
+
+
+def test_laugh_emote_maps_to_laughing_instruct():
+    from app.speech_text import has_laugh_emote, speech_emotion
+
+    assert has_laugh_emote("*laughs* Oh, that was rich.")
+    assert has_laugh_emote("Well *chuckles softly*, there you are.")
+    assert not has_laugh_emote("I laughed so hard yesterday.")
+    assert not has_laugh_emote("*smiles* warmly.")
+    assert speech_emotion("*giggles* There you are.", "playful") == "laughing"
+    assert speech_emotion("*smiles* There you are.", "playful") == "playful"
+    assert speech_emotion("Plain sentence.", None) is None
