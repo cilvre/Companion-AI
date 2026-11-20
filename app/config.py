@@ -92,11 +92,16 @@ MAX_RECORD_SECONDS = 30
 
 MAX_HISTORY_MESSAGES = 6
 
-# Upper bound on durable exchanges the web path feeds to the model as
-# recent history. The token budget alone lets a large-context model
-# keep the entire stored history in scope indefinitely, which keeps
-# stale cross-model sentences imitable forever. This bounds the sliding
-# window independently of the loaded model's context window.
+# Default upper bound on durable exchanges the web path feeds to the
+# model as recent history. The token budget alone lets a large-context
+# model keep the entire stored history in scope indefinitely, which
+# keeps stale cross-model sentences imitable forever. This bounds the
+# sliding window independently of the loaded model's context window.
+# Runtime value comes from application settings
+# (context_max_history_exchanges); this constant is the default and
+# fallback. The right size is model-dependent (context window and
+# long-context quality), so per-model recommendations are a bakeoff
+# deliverable.
 WEB_CONTEXT_MAX_HISTORY_EXCHANGES = 12
 
 

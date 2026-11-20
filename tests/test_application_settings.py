@@ -247,6 +247,7 @@ def test_persisted_shape_is_plain_json(
 
     assert payload == {
         "chat_model": None,
+        "context_max_history_exchanges": 12,
         "creator_compute_resource_id": None,
         "creator_model": None,
         "default_companion_id": None,
@@ -1136,3 +1137,34 @@ def test_legacy_qwen_installation_update_is_accepted_and_ignored(
         "qwen_voice_design_installation"
         not in payload
     )
+
+
+def test_context_max_history_exchanges_round_trip(tmp_path):
+    """The history cap is a runtime-tunable setting (per-model tuning
+    is a bakeoff deliverable), so it must persist and reload."""
+    path = tmp_path / "settings.json"
+    store = ApplicationSettingsStore(path)
+
+    state = store.update(
+        context_max_history_exchanges=20
+    )
+
+    assert state.context_max_history_exchanges == 20
+    assert (
+        ApplicationSettingsStore(path)
+        .state()
+        .context_max_history_exchanges
+        == 20
+    )
+
+
+def test_context_max_history_exchanges_rejects_bad_values(tmp_path):
+    store = ApplicationSettingsStore(
+        tmp_path / "settings.json"
+    )
+
+    for bad in (-1, "ten", 3.5, True):
+        with pytest.raises(ValueError):
+            store.update(
+                context_max_history_exchanges=bad
+            )

@@ -51,6 +51,7 @@ SETTING_FIELDS = frozenset(
         "image_lora",
         "image_strength",
         "retained_speech_cap",
+        "context_max_history_exchanges",
     }
 )
 
@@ -86,6 +87,7 @@ class ApplicationSettings:
     image_lora: str = "vlnry_v5b_ship.safetensors"
     image_strength: float = 0.9
     retained_speech_cap: int = 100
+    context_max_history_exchanges: int = 12
 
 
 def _validate_optional_string(
@@ -313,6 +315,20 @@ def _settings_from_mapping(
             "retained_speech_cap must be a non-negative integer"
         )
 
+    context_max_history_exchanges = values.get(
+        "context_max_history_exchanges",
+        12,
+    )
+    if (
+        isinstance(context_max_history_exchanges, bool)
+        or not isinstance(context_max_history_exchanges, int)
+        or context_max_history_exchanges < 0
+    ):
+        raise ValueError(
+            "context_max_history_exchanges must be a "
+            "non-negative integer"
+        )
+
     remember_last_companion = values.get(
         "remember_last_companion",
         False,
@@ -349,6 +365,9 @@ def _settings_from_mapping(
         image_lora=image_lora,
         image_strength=image_strength,
         retained_speech_cap=retained_speech_cap,
+        context_max_history_exchanges=(
+            context_max_history_exchanges
+        ),
     )
 
 
