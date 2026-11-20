@@ -154,11 +154,60 @@ const DEFAULT_DEPS = Object.freeze({
   },
 });
 
+// Automatic barge-in: while the companion is speaking, sustained
+// speech energy on the (echo-cancelled) mic interrupts playback.
+// The gate is stricter than the utterance VAD - a higher multiplier
+// and a longer run-in - because the mic may still carry residual
+// playback, and a grace window after playback starts covers AEC
+// convergence and initial playback transients.
+const BARGE_CONFIG = Object.freeze({
+  floorMultiplier: 4,
+  absoluteFloor: 0.012,
+  startFrames: 4,
+  graceMs: 600,
+});
+
+class BargeInDetector {
+  constructor(config) {
+    this.config = Object.freeze(
+      Object.assign({}, BARGE_CONFIG, config || {})
+    );
+    this.reset();
+  }
+
+  reset() {
+    this.noiseFloor = this.config.absoluteFloor;
+    this.startRun = 0;
+  }
+
+  // Feed one frame during the speaking state. Returns true once
+  // speech is sustained past the run-in requirement.
+  push(frame, frameMs, elapsedMs) {
+    if (elapsedMs < this.config.graceMs) {
+      return false;
+    }
+    const rms = frameRms(frame);
+    const gate = Math.max(
+      this.noiseFloor * this.config.floorMultiplier,
+      this.config.absoluteFloor
+    );
+    if (rms < gate) {
+      this.noiseFloor = this.noiseFloor * 0.9 + rms * 0.1;
+      this.startRun = 0;
+      return false;
+    }
+    this.startRun += 1;
+    return this.startRun >= this.config.startFrames;
+  }
+}
+
 class VoiceCallController {
   constructor(deps) {
     this.deps = Object.assign({}, DEFAULT_DEPS, deps || {});
     this.state = "off";
     this.vad = new UtteranceVad();
+    this.barge = new BargeInDetector();
+    this.speakingSinceMs = 0;
     this.audioContext = null;
     this.mediaStream = null;
     this.sourceNode = null;
@@ -217,10 +266,19 @@ class VoiceCallController {
       const frameMs = (4096 / this.audioContext.sampleRate) * 1000;
       this.debug = { frames: 0, lastRms: 0, gate: 0, utterances: 0 };
       this.processorNode.onaudioprocess = function (event) {
+        const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+        if (self.state === "speaking") {
+          // Automatic barge-in: sustained user speech interrupts
+          // playback instead of being discarded.
+          if (self.barge.push(frame, frameMs,
+              performance.now() - self.speakingSinceMs)) {
+            self.interrupt();
+          }
+          return;
+        }
         if (self.state !== "listening") {
           return;
         }
-        const frame = new Float32Array(event.inputBuffer.getChannelData(0));
         const utterance = self.vad.push(frame, frameMs);
         if (self.debug) {
           self.debug.frames += 1;
@@ -421,6 +479,12 @@ class VoiceCallController {
     if (this.state === "thinking" || this.state === "interrupted") {
       this.transition("speaking");
     }
+    if (this.state === "speaking") {
+      // Restart the grace window on every new playback so AEC has
+      // time to settle before barge-in can fire.
+      this.barge.reset();
+      this.speakingSinceMs = performance.now();
+    }
     audio.addEventListener("ended", function () {
       if (self.state === "speaking") {
         self.transition("listening");
@@ -443,6 +507,7 @@ class VoiceCallController {
     if (this.state !== "speaking") {
       return;
     }
+    this.barge.reset();
     if (typeof stopCompanionSpeech === "function") {
       stopCompanionSpeech();
     }

@@ -182,6 +182,62 @@ def test_laugh_emote_maps_to_laughing_instruct():
     assert speech_emotion("Plain sentence.", None) is None
 
 
+def test_barge_in_detector_is_stricter_than_vad():
+    # Barge-in fires during playback, so its gate must be stricter
+    # than the utterance VAD's or residual speaker output would
+    # trigger false interrupts.
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    def _const(name):
+        block = re.search(
+            rf"const {name} = Object\.freeze\((.*?)\);",
+            source,
+            flags=re.DOTALL,
+        )
+        assert block, f"{name} constant not found"
+        return {
+            m.group(1): float(m.group(2))
+            for m in re.finditer(
+                r"(\w+):\s*([0-9.]+)", block.group(1)
+            )
+        }
+
+    barge = _const("BARGE_CONFIG")
+    vad = _const("VAD_CONFIG")
+    assert barge["floorMultiplier"] > vad["floorMultiplier"]
+    assert barge["absoluteFloor"] > vad["absoluteFloor"]
+    assert barge["startFrames"] > vad["startFrames"]
+    assert barge["graceMs"] > 0
+
+
+def test_barge_in_wired_into_speaking_state():
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    # The audio callback must feed the detector while speaking and
+    # route a trigger through the same interrupt() path the call-bar
+    # button uses (stop playback + server cancel + state change).
+    assert "class BargeInDetector" in source
+    callback = source[
+        source.index("onaudioprocess"):source.index("handleUtterance(utterance)")
+    ]
+    assert 'self.state === "speaking"' in callback
+    assert "self.barge.push(" in callback
+    assert "self.interrupt()" in callback
+
+    # Grace window re-arms on every playback start so AEC settles
+    # before barge-in can fire, and disarms on interrupt so the
+    # stopped playback tail cannot retrigger.
+    speech_start = source[
+        source.index("onSpeechStart(audio)"):source.index("// Manual interrupt")
+    ]
+    assert "this.barge.reset()" in speech_start
+    assert "this.speakingSinceMs = performance.now()" in speech_start
+    interrupt = source[
+        source.index("interrupt() {"):source.index("toggleMute()")
+    ]
+    assert "this.barge.reset()" in interrupt
+
+
 def test_unmapped_emotion_falls_back_to_brisk_delivery():
     # Ava's unguided tempo measured ~146 wpm and listeners read it
     # as slow; unmapped/emotionless turns must use the brisk instruct,
