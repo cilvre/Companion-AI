@@ -128,27 +128,28 @@ OPTIONAL_REQUEST_FIELDS = frozenset(
 EMOTION_INSTRUCT_MAP = {
     # Tempo policy (measured on the Dell): unguided delivery lands
     # ~146 wpm, which listeners read as slow. Fast-band instructs
-    # target ~168 wpm; sad/concerned target ~155 wpm, never 146.
-    # The pace clause is front-loaded because trailing pace wording
-    # lost to tone words in measurement (e.g. "gently" dragged warm
-    # down to 134 wpm).
+    # target ~168 wpm; sad/concerned target ~155 wpm. Findings:
+    # pace clause must be front-loaded (trailing pace lost to tone
+    # words), and soft tone words ("gently", "softly", "relaxed")
+    # drag tempo below the clause - removed from the fast band, and
+    # the slow band avoids "relaxed" which undershot to ~142.
     "warm": (
         "Speak at a brisk, lively pace, warmly and"
-        " gently, close and comforting."
+        " comfortingly, close and caring."
     ),
     "affectionate": (
         "Speak at a brisk, lively pace,"
-        " affectionately and warmly, close and fond."
+        " affectionate and fond, warm and close."
     ),
     "concerned": (
-        "Speak at a relaxed, steady pace - a little"
-        " slower than brisk but still moving"
-        " naturally - in a low, caring tone."
+        "Speak in a low, caring tone at a calm,"
+        " measured pace, unhurried but still moving"
+        " naturally."
     ),
     "sad": (
-        "Speak at a relaxed, steady pace - slower"
-        " than brisk but not dragging - quietly and"
-        " tenderly, with gentle sadness."
+        "Speak at a calm, measured pace - unhurried"
+        " but not slow - quietly and tenderly, with"
+        " gentle sadness."
     ),
     "playful": (
         "Speak at a brisk, lively pace, playfully"
@@ -159,8 +160,8 @@ EMOTION_INSTRUCT_MAP = {
         " energy and excitement."
     ),
     "teasing": (
-        "Speak at a brisk, lively pace, playfully"
-        " and teasingly, amused, with a lilt."
+        "Speak at a brisk, lively pace, teasing and"
+        " amused, with a playful lilt."
     ),
     "laughing": (
         "Begin with a short, genuine laugh, then"
