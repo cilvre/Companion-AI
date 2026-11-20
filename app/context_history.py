@@ -2,6 +2,9 @@ from app.context_builder import (
     ContextHistoryExchange,
     ContextHistoryMessage,
 )
+from app.speech_text import (
+    sanitize_text_for_model_history,
+)
 from app.runtime_conversation import (
     ConversationExchangeRecord,
     RuntimeConversationStore,
@@ -121,7 +124,12 @@ def _adapt_conversation_exchange(
             "Conversation message ids must be distinct."
         )
 
-    companion_content = companion_message.text
+    # The model must not see its own emotes: history imitation
+    # amplifies them turn over turn. Display keeps the original;
+    # only this model-facing view is sanitized.
+    companion_content = sanitize_text_for_model_history(
+        companion_message.text
+    )
 
     if companion_message.message_id in photo_message_ids:
         marker = reconstruct_photo_marker(

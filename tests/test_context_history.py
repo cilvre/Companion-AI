@@ -476,3 +476,53 @@ def test_load_context_history_rejects_negative_cap(tmp_path):
 
     with pytest.raises(ValueError):
         load_context_history(store, max_exchanges=-1)
+
+
+def test_context_history_strips_emotes_from_model_view(tmp_path):
+    """The model must not see its own emotes: history imitation
+    amplifies them turn over turn. Display keeps the original text;
+    only the model-facing history view is sanitized."""
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    store.save_completed_exchange(
+        "How are you?",
+        "Hey there! *smiles* How's your day going? *warm* *curious*",
+    )
+
+    history = load_context_history(store)
+
+    user_message, companion_message = history[0].messages
+    assert user_message.content == "How are you?"
+    assert companion_message.content == (
+        "Hey there! How's your day going?"
+    )
+
+
+def test_context_history_keeps_markdown_emphasis(tmp_path):
+    """Ordinary Markdown emphasis is meaning, not emote: it survives
+    sanitization (asterisks removed, words kept)."""
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    store.save_completed_exchange(
+        "Really?",
+        "I *really* mean it.",
+    )
+
+    history = load_context_history(store)
+
+    assert history[0].messages[1].content == "I really mean it."
+
+
+def test_context_history_keeps_emote_only_reply(tmp_path):
+    """An emote-only reply would sanitize to empty; keeping the
+    original is better than an empty history turn."""
+    store = RuntimeConversationStore(tmp_path / "runtime.db")
+
+    store.save_completed_exchange(
+        "*waves*",
+        "*giggles*",
+    )
+
+    history = load_context_history(store)
+
+    assert history[0].messages[1].content == "*giggles*"

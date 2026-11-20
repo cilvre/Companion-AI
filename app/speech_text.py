@@ -156,6 +156,54 @@ def _looks_like_stage_direction(text):
     )
 
 
+def sanitize_text_for_model_history(text):
+    """
+    Return companion text as the model should see it in history.
+
+    Models imitate their own conversation history: emotes the model
+    emitted come back amplified on the next turn, so stage directions
+    are stripped from the history the model is sent. The durable
+    transcript keeps the original text for display; only the
+    model-facing view is sanitized.
+
+    Same span rules as speech: stage directions are removed, ordinary
+    Markdown emphasis keeps its words. If stripping would empty the
+    message (a reply that was nothing but emotes), the original text
+    is kept - an empty history turn is worse than one echoed emote.
+
+    Deterministic and append-only safe: the same stored text always
+    produces the same sanitized output, so LM Studio's prefix cache
+    keeps hitting across turns.
+    """
+    if not text or not text.strip():
+        return text or ""
+
+    # Fast path: no asterisk markup means byte-identical passthrough,
+    # so ordinary history is never rewritten at all.
+    if "*" not in text:
+        return text
+
+    def replace_span(match):
+        body = match.group("body").strip()
+        if _looks_like_stage_direction(body):
+            return ""
+        return body
+
+    sanitized = _ASTERISK_SPAN.sub(replace_span, text)
+
+    # Same whitespace repair as the speech path.
+    sanitized = re.sub(r"[ \t]+", " ", sanitized)
+    sanitized = re.sub(r" +([,.!?;:])", r"\1", sanitized)
+    sanitized = re.sub(r"\n[ \t]+", "\n", sanitized)
+    sanitized = re.sub(r"\n{3,}", "\n\n", sanitized)
+    sanitized = sanitized.strip()
+
+    if not sanitized:
+        return text
+
+    return sanitized
+
+
 def prepare_text_for_speech(text):
     """
     Return companion text suitable for TTS.
