@@ -30,7 +30,12 @@ do_stop() {
         sleep 0.5
         [ -z "$(pid_on_port)" ] && { echo "stopped pid=$pid"; return 0; }
     done
-    echo "still running after TERM: pid=$pid" >&2
+    # TERM was ignored or graceful shutdown wedged (e.g. uvicorn waiting
+    # on an open SSE stream); escalate to KILL as last resort.
+    kill -9 "$pid" 2>/dev/null
+    sleep 1
+    [ -z "$(pid_on_port)" ] && { echo "killed pid=$pid"; return 0; }
+    echo "still running after KILL: pid=$pid" >&2
     return 1
 }
 
