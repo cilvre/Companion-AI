@@ -126,35 +126,43 @@ OPTIONAL_REQUEST_FIELDS = frozenset(
 # characterized voice and only earns its cost when the label implies
 # an actual delivery shift.
 EMOTION_INSTRUCT_MAP = {
+    # Tempo policy (measured on the Dell, fixed 31-word sentence):
+    # unguided delivery lands ~146 wpm, which listeners read as slow.
+    # Fast-band instructs target ~168 wpm; the two emotions where a
+    # slower delivery is expressive target ~155 wpm, never 146.
     "warm": (
         "Speak warmly and gently, close and"
-        " comforting."
+        " comforting, at a brisk, lively pace."
     ),
     "affectionate": (
-        "Speak softly and affectionately, warm and"
-        " close."
+        "Speak affectionately and warmly, close"
+        " and fond, at a brisk, lively pace."
     ),
     "concerned": (
-        "Speak in a low, steady, caring tone."
+        "Speak in a low, steady, caring tone,"
+        " at a relaxed, slightly slower pace."
     ),
     "sad": (
         "Speak quietly and tenderly, with gentle"
-        " sadness."
+        " sadness, at a relaxed, slightly slower"
+        " pace."
     ),
     "playful": (
         "Speak playfully and brightly, with a smile"
-        " in your voice."
+        " in your voice, at a brisk, lively pace."
     ),
     "excited": (
-        "Speak with bright energy and excitement."
+        "Speak with bright energy and excitement,"
+        " at a brisk, lively pace."
     ),
     "teasing": (
         "Speak playfully and teasingly, amused, with"
-        " a lilt."
+        " a lilt, at a brisk, lively pace."
     ),
     "laughing": (
         "Begin with a short, genuine laugh, then"
-        " speak warmly and amused."
+        " speak warmly and amused at a brisk, lively"
+        " pace."
     ),
     "brisk": (
         "Speak at a brisk, lively pace, a little"
