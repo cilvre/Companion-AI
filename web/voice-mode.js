@@ -206,19 +206,31 @@ class VoiceCallController {
       });
       const AudioCtor = window.AudioContext || window.webkitAudioContext;
       this.audioContext = new AudioCtor();
+      if (this.audioContext.state === "suspended") {
+        await this.audioContext.resume();
+      }
       this.sourceNode = this.audioContext.createMediaStreamSource(
         this.mediaStream
       );
       this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
       const self = this;
       const frameMs = (4096 / this.audioContext.sampleRate) * 1000;
+      this.debug = { frames: 0, lastRms: 0, gate: 0, utterances: 0 };
       this.processorNode.onaudioprocess = function (event) {
         if (self.state !== "listening") {
           return;
         }
         const frame = new Float32Array(event.inputBuffer.getChannelData(0));
         const utterance = self.vad.push(frame, frameMs);
+        if (self.debug) {
+          self.debug.frames += 1;
+          self.debug.lastRms = frameRms(frame);
+          self.debug.gate = self.vad.threshold();
+        }
         if (utterance) {
+          if (self.debug) {
+            self.debug.utterances += 1;
+          }
           self.handleUtterance(utterance);
         }
       };
@@ -513,7 +525,9 @@ function buildVoiceCallControls(controller) {
   callButton.className = "control-button voice-call-button";
   callButton.type = "button";
   callButton.title = "Start voice call";
-  callButton.innerHTML = '<span aria-hidden="true">📞</span>';
+  callButton.innerHTML =
+    '<span aria-hidden="true">📞</span>' +
+    '<span id="voice-call-label">Call</span>';
   callButton.addEventListener("click", function () {
     if (controller.state === "off") {
       controller.start();
@@ -536,6 +550,9 @@ function buildVoiceCallControls(controller) {
   callControl.className = "control-button voice-call-control";
   callControl.type = "button";
   callControl.hidden = true;
+  callControl.innerHTML =
+    '<span id="voice-call-control-icon" aria-hidden="true"></span>' +
+    '<span id="voice-call-control-label"></span>';
   callControl.addEventListener("click", function () {
     if (controller.state === "speaking") {
       controller.interrupt();
@@ -548,6 +565,14 @@ function buildVoiceCallControls(controller) {
   } else {
     strip.appendChild(callControl);
   }
+
+  const statusLine = document.createElement("div");
+  statusLine.id = "voice-call-status";
+  statusLine.className = "audio-status";
+  statusLine.setAttribute("role", "status");
+  statusLine.setAttribute("aria-live", "polite");
+  statusLine.hidden = true;
+  strip.parentNode.insertBefore(statusLine, strip.nextSibling);
 }
 
 function updateVoiceCallBar(controller) {
@@ -557,7 +582,10 @@ function updateVoiceCallBar(controller) {
   }
   const micButton = document.getElementById("microphone-button");
   const callControl = document.getElementById("voice-call-control");
-  const status = document.getElementById("audio-status");
+  const status = document.getElementById("voice-call-status");
+  const callLabel = document.getElementById("voice-call-label");
+  const controlIcon = document.getElementById("voice-call-control-icon");
+  const controlLabel = document.getElementById("voice-call-control-label");
   const state = controller.state;
   const active = state !== "off";
 
@@ -568,22 +596,27 @@ function updateVoiceCallBar(controller) {
   if (micButton) {
     micButton.hidden = active;
   }
+  if (callLabel) {
+    callLabel.textContent =
+      state === "off" ? "Call" : state === "error" ? "Retry" : "End";
+  }
   if (callControl) {
     callControl.hidden = !active;
+    callControl.disabled = false;
     if (state === "speaking") {
-      callControl.innerHTML = '<span aria-hidden="true">✋</span>';
+      controlIcon.textContent = "✋";
+      controlLabel.textContent = "Interrupt";
       callControl.title = "Interrupt";
-      callControl.disabled = false;
     } else if (state === "muted") {
-      callControl.innerHTML = '<span aria-hidden="true">🎤</span>';
+      controlIcon.textContent = "🎤";
+      controlLabel.textContent = "Unmute";
       callControl.title = "Unmute";
-      callControl.disabled = false;
     } else if (state === "error") {
       callControl.hidden = true;
     } else {
-      callControl.innerHTML = '<span aria-hidden="true">🔇</span>';
+      controlIcon.textContent = "🔇";
+      controlLabel.textContent = "Mute";
       callControl.title = "Mute";
-      callControl.disabled = false;
     }
   }
 
