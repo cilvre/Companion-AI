@@ -222,9 +222,9 @@ def test_barge_in_wired_into_speaking_state():
     ]
     assert 'self.state === "speaking"' in callback
     assert "self.barge.push(" in callback
-    # The trigger hands the detector's run-in frames to interrupt()
+    # The trigger hands the detector's pre-roll ring to interrupt()
     # so the first syllable survives (barge-in pre-roll).
-    assert "self.interrupt(self.barge.takeRunFrames())" in callback
+    assert "self.interrupt(self.barge.takePreRoll())" in callback
 
     # Grace window re-arms on every playback start so AEC settles
     # before barge-in can fire, and disarms on interrupt so the
@@ -275,12 +275,14 @@ def test_barge_in_preroll_preserves_first_syllable():
     the interrupted utterance instead of being discarded."""
     source = VOICE_MODE_JS.read_text(encoding="utf-8")
 
-    # Detector keeps its gate-crossing run and hands it over once.
-    assert "this.runFrames.push(frame)" in source
-    assert "takeRunFrames()" in source
+    # Detector keeps a recent-frame ring (gate-crossing run plus the
+    # sub-gate onset ramp ahead of it) and hands it over once.
+    assert "this.recentFrames.push(frame)" in source
+    assert "takePreRoll()" in source
+    assert "preRollFrames: 3" in source
 
-    # Trigger path passes the run into interrupt().
-    assert "self.interrupt(self.barge.takeRunFrames())" in source
+    # Trigger path passes the ring into interrupt().
+    assert "self.interrupt(self.barge.takePreRoll())" in source
 
     # interrupt() seeds the VAD after reaching listening, and the VAD
     # accepts a seeded utterance head.

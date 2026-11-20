@@ -180,6 +180,10 @@ const BARGE_CONFIG = Object.freeze({
   absoluteFloor: 0.012,
   startFrames: 4,
   graceMs: 600,
+  // Onset ramp kept ahead of the gate-crossing run: a word's first
+  // frames (soft consonant attack) sit below the strict gate, so the
+  // ring of recent frames is what actually reaches the STT head.
+  preRollFrames: 3,
 });
 
 class BargeInDetector {
@@ -193,15 +197,17 @@ class BargeInDetector {
   reset() {
     this.noiseFloor = this.config.absoluteFloor;
     this.startRun = 0;
-    this.runFrames = [];
+    this.recentFrames = [];
   }
 
-  // Hand back (and clear) the gate-crossing frames that produced the
-  // last trigger, so the caller can pre-roll the user's utterance
-  // instead of losing the first syllable to the run-in window.
-  takeRunFrames() {
-    const frames = this.runFrames;
-    this.runFrames = [];
+  // Hand back (and clear) the recent-frame ring: the gate-crossing
+  // run plus the onset frames ahead of it. The head may carry faint
+  // residual playback (echoCancellation has already removed most of
+  // it); that trade is deliberate - a clipped first word is worse
+  // for STT than a few hundred ms of quiet bleed.
+  takePreRoll() {
+    const frames = this.recentFrames;
+    this.recentFrames = [];
     return frames;
   }
 
@@ -211,6 +217,14 @@ class BargeInDetector {
     if (elapsedMs < this.config.graceMs) {
       return false;
     }
+    // The ring fills from every post-grace frame, sub-gate included:
+    // a word's onset ramp lives below the strict gate.
+    this.recentFrames.push(frame);
+    const ringCap =
+      this.config.startFrames + this.config.preRollFrames;
+    if (this.recentFrames.length > ringCap) {
+      this.recentFrames.shift();
+    }
     const rms = frameRms(frame);
     const gate = Math.max(
       this.noiseFloor * this.config.floorMultiplier,
@@ -219,14 +233,9 @@ class BargeInDetector {
     if (rms < gate) {
       this.noiseFloor = this.noiseFloor * 0.9 + rms * 0.1;
       this.startRun = 0;
-      this.runFrames = [];
       return false;
     }
     this.startRun += 1;
-    this.runFrames.push(frame);
-    if (this.runFrames.length > this.config.startFrames) {
-      this.runFrames.shift();
-    }
     return this.startRun >= this.config.startFrames;
   }
 }
@@ -303,7 +312,7 @@ class VoiceCallController {
           // playback instead of being discarded.
           if (self.barge.push(frame, frameMs,
               performance.now() - self.speakingSinceMs)) {
-            self.interrupt(self.barge.takeRunFrames());
+            self.interrupt(self.barge.takePreRoll());
           }
           return;
         }
