@@ -81,6 +81,21 @@ class UtteranceVad {
     );
   }
 
+  // Start an in-progress utterance from frames captured elsewhere
+  // (barge-in pre-roll): the barge detector's run-in frames are user
+  // speech by construction - residual playback sits below its gate -
+  // so they belong at the head of the interrupted utterance.
+  seed(frames, frameMs) {
+    if (!frames || frames.length === 0) {
+      return;
+    }
+    this.speaking = true;
+    this.utterance = frames.slice();
+    this.utteranceMs = frameMs * this.utterance.length;
+    this.silenceMs = 0;
+    this.preRoll = [];
+  }
+
   // Feed one input frame. Returns the utterance's frames when the
   // utterance ends (endpoint or cap), otherwise null.
   push(frame, frameMs) {
@@ -178,6 +193,16 @@ class BargeInDetector {
   reset() {
     this.noiseFloor = this.config.absoluteFloor;
     this.startRun = 0;
+    this.runFrames = [];
+  }
+
+  // Hand back (and clear) the gate-crossing frames that produced the
+  // last trigger, so the caller can pre-roll the user's utterance
+  // instead of losing the first syllable to the run-in window.
+  takeRunFrames() {
+    const frames = this.runFrames;
+    this.runFrames = [];
+    return frames;
   }
 
   // Feed one frame during the speaking state. Returns true once
@@ -194,9 +219,14 @@ class BargeInDetector {
     if (rms < gate) {
       this.noiseFloor = this.noiseFloor * 0.9 + rms * 0.1;
       this.startRun = 0;
+      this.runFrames = [];
       return false;
     }
     this.startRun += 1;
+    this.runFrames.push(frame);
+    if (this.runFrames.length > this.config.startFrames) {
+      this.runFrames.shift();
+    }
     return this.startRun >= this.config.startFrames;
   }
 }
@@ -264,6 +294,7 @@ class VoiceCallController {
       this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
       const self = this;
       const frameMs = (4096 / this.audioContext.sampleRate) * 1000;
+      this.frameMs = frameMs;
       this.debug = { frames: 0, lastRms: 0, gate: 0, utterances: 0 };
       this.processorNode.onaudioprocess = function (event) {
         const frame = new Float32Array(event.inputBuffer.getChannelData(0));
@@ -272,7 +303,7 @@ class VoiceCallController {
           // playback instead of being discarded.
           if (self.barge.push(frame, frameMs,
               performance.now() - self.speakingSinceMs)) {
-            self.interrupt();
+            self.interrupt(self.barge.takeRunFrames());
           }
           return;
         }
@@ -510,10 +541,11 @@ class VoiceCallController {
   // Manual interrupt: stop local playback and ask the server to
   // discard the in-flight generation. Automatic barge-in is
   // increment 4; this is the call-bar button path.
-  interrupt() {
+  interrupt(preRollFrames) {
     if (this.state !== "speaking") {
       return;
     }
+    const runFrames = preRollFrames || [];
     this.barge.reset();
     if (typeof stopCompanionSpeech === "function") {
       stopCompanionSpeech();
@@ -531,6 +563,10 @@ class VoiceCallController {
       .catch(function () {});
     this.transition("interrupted");
     this.transition("listening");
+    // The run-in frames the detector needed to trigger (~340 ms) are
+    // the head of what the user said: seed the VAD so the first
+    // syllable survives into the transcribed utterance.
+    this.vad.seed(runFrames, this.frameMs || 85);
   }
 
   toggleMute() {

@@ -222,7 +222,9 @@ def test_barge_in_wired_into_speaking_state():
     ]
     assert 'self.state === "speaking"' in callback
     assert "self.barge.push(" in callback
-    assert "self.interrupt()" in callback
+    # The trigger hands the detector's run-in frames to interrupt()
+    # so the first syllable survives (barge-in pre-roll).
+    assert "self.interrupt(self.barge.takeRunFrames())" in callback
 
     # Grace window re-arms on every playback start so AEC settles
     # before barge-in can fire, and disarms on interrupt so the
@@ -233,7 +235,7 @@ def test_barge_in_wired_into_speaking_state():
     assert "this.barge.reset()" in speech_start
     assert "this.speakingSinceMs = performance.now()" in speech_start
     interrupt = source[
-        source.index("interrupt() {"):source.index("toggleMute()")
+        source.index("interrupt(preRollFrames) {"):source.index("toggleMute()")
     ]
     assert "this.barge.reset()" in interrupt
 
@@ -265,3 +267,30 @@ def test_unmapped_emotion_falls_back_to_brisk_delivery():
         / "qwen_tts_service.py"
     ).read_text(encoding="utf-8")
     assert "or EMOTION_INSTRUCT_MAP[DEFAULT_DELIVERY_EMOTION]" in service_src
+
+
+def test_barge_in_preroll_preserves_first_syllable():
+    """The detector's run-in frames are user speech by construction
+    (residual playback sits below its gate), so they must flow into
+    the interrupted utterance instead of being discarded."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    # Detector keeps its gate-crossing run and hands it over once.
+    assert "this.runFrames.push(frame)" in source
+    assert "takeRunFrames()" in source
+
+    # Trigger path passes the run into interrupt().
+    assert "self.interrupt(self.barge.takeRunFrames())" in source
+
+    # interrupt() seeds the VAD after reaching listening, and the VAD
+    # accepts a seeded utterance head.
+    interrupt_body = source.split("interrupt(preRollFrames)", 1)[1]
+    interrupt_body = interrupt_body.split("\n  toggleMute", 1)[0]
+    assert "this.vad.seed(runFrames" in interrupt_body
+    assert "seed(frames, frameMs)" in source
+
+    # Seeding order: transitions happen before the seed so the VAD
+    # starts its endpoint timer from listening state.
+    assert interrupt_body.index('transition("listening")') < interrupt_body.index(
+        "this.vad.seed("
+    )
