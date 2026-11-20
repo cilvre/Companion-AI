@@ -124,3 +124,16 @@ def test_transcript_initial_scroll_is_instant():
     # messages and strand the view above the newest content.
     source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
     assert 'transcript.style.scrollBehavior = "auto"' in source
+
+
+def test_transcript_initial_settle_is_wired():
+    # Reopening a chat must pin to the newest message even when late
+    # layout growth or scroll restoration would strand the view: the
+    # first render starts a settle window that re-pins to the bottom,
+    # holds off the older-history trigger, and yields to real user
+    # scrolling.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'window.history.scrollRestoration = "manual"' in source
+    assert "beginInitialScrollSettle()" in source
+    assert "cancelInitialSettle" in source
+    assert "initialSettleActive" in source

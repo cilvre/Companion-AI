@@ -1,5 +1,12 @@
 "use strict";
 
+// The app owns transcript scroll positioning (initial load pins to
+// the newest message), so the browser must not restore a stale offset
+// on reload or history navigation.
+if ("scrollRestoration" in window.history) {
+  window.history.scrollRestoration = "manual";
+}
+
 let lastEntryId = 0;
 let companionName = "Companion";
 let submitting = false;
@@ -10,6 +17,7 @@ let submitting = false;
 let oldestMessageId = null;
 let olderAvailable = false;
 let loadingOlder = false;
+let isFirstRender = true;
 
 // Barge-in (milestone 7, increment 1): every companion speech element
 // registers here so a new user turn can stop local playback. The server
@@ -216,6 +224,39 @@ function scrollTranscript({ force = false } = {}) {
   transcript.scrollTop = transcript.scrollHeight;
 }
 
+
+// Initial-load settle. After the first transcript render, late
+// layout growth (lazy images, scroll anchoring, entries arriving on
+// later polls) can strand the view above the newest message, and any
+// drift near the top can even trigger the load-older anchor. For a
+// short window after first paint we re-pin to the bottom and hold off
+// the older-history trigger. A real user scroll cancels the settle
+// immediately so reading history is never fought.
+let initialSettleActive = false;
+
+function cancelInitialSettle() {
+  initialSettleActive = false;
+}
+
+function beginInitialScrollSettle() {
+  initialSettleActive = true;
+  const pin = () => {
+    if (!initialSettleActive) {
+      return;
+    }
+    scrollTranscript({ force: true });
+  };
+  window.requestAnimationFrame(pin);
+  window.setTimeout(pin, 250);
+  window.setTimeout(pin, 700);
+  window.setTimeout(cancelInitialSettle, 1000);
+}
+
+["wheel", "touchmove", "keydown"].forEach(function (kind) {
+  transcript.addEventListener(kind, cancelInitialSettle, {
+    passive: true,
+  });
+});
 
 function setThinking(enabled) {
   thinkingName.textContent = companionName;
@@ -1036,6 +1077,11 @@ async function syncTranscript() {
 
     emptyState.hidden = true;
     scrollTranscript({ force: followBottom });
+
+    if (isFirstRender) {
+      isFirstRender = false;
+      beginInitialScrollSettle();
+    }
   } catch (error) {
     showError(error.message);
   }
@@ -1047,6 +1093,7 @@ async function loadOlderMessages() {
     loadingOlder
     || !olderAvailable
     || oldestMessageId === null
+    || initialSettleActive
   ) {
     return;
   }
@@ -1104,6 +1151,10 @@ async function loadOlderMessages() {
 transcript.addEventListener(
   "scroll",
   () => {
+    if (initialSettleActive) {
+      return;
+    }
+
     if (transcript.scrollTop > 40) {
       return;
     }
