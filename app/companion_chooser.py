@@ -5890,6 +5890,18 @@ class CompanionChooserState:
                 companion_id
             )
 
+        # A cold readiness cache means no /api/model/check has run
+        # since this chooser started. The browser page warms it on
+        # load; programmatic selects do not, so probing once here
+        # avoids rejecting a healthy model. The network-backed check
+        # runs outside the selection lock, matching the creator
+        # paths above.
+        with self._lock:
+            readiness_cold = self._model_readiness is None
+
+        if readiness_cold:
+            self.refresh_model_readiness()
+
         if not self.model_ready():
             raise CompanionModelUnavailable(
                 "Companion AI model is not ready"

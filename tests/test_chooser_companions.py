@@ -270,11 +270,7 @@ def test_model_status_exposes_safe_ready_configuration(
 
 
 
-def test_selection_requires_successful_model_check(
-    tmp_path,
-):
-    backend = FakeCreatorSynthesisBackend()
-
+def _cold_cache_server(tmp_path, backend):
     server = (
         chooser.create_companion_chooser_server(
             [
@@ -304,6 +300,51 @@ def test_selection_requires_successful_model_check(
 
     thread.start()
 
+    return server, thread
+
+
+def test_cold_cache_select_self_heals_for_ready_model(
+    tmp_path,
+):
+    # A programmatic select without a prior /api/model/check must
+    # not fail on the cold readiness cache when the model is
+    # actually ready (the browser page warms the cache on load;
+    # scripts do not).
+    backend = FakeCreatorSynthesisBackend(ready=True)
+
+    server, thread = _cold_cache_server(tmp_path, backend)
+
+    try:
+        payload = post_json(
+            server,
+            "/api/select",
+            {
+                "companion_id": "rowan",
+            },
+        )
+
+        assert payload[
+            "selected"
+        ][
+            "id"
+        ] == "rowan"
+        assert backend.readiness_calls >= 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_selection_fails_closed_when_model_not_ready(
+    tmp_path,
+):
+    # The self-heal probe must not paper over a genuinely
+    # unavailable model: select still fails 503, and a warm
+    # not-ready cache keeps failing without extra probes.
+    backend = FakeCreatorSynthesisBackend(ready=False)
+
+    server, thread = _cold_cache_server(tmp_path, backend)
+
     try:
         with pytest.raises(
             HTTPError,
@@ -319,32 +360,33 @@ def test_selection_requires_successful_model_check(
         error = exc_info.value
 
         try:
-
             assert error.code == 503
-
         finally:
-
             error.close()
 
-        post_json(
-            server,
-            "/api/model/check",
-            {},
-        )
+        # Cache is now warm (not ready); a second select fails
+        # without re-probing.
+        probes_after_first = backend.readiness_calls
 
-        payload = post_json(
-            server,
-            "/api/select",
-            {
-                "companion_id": "rowan",
-            },
-        )
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/select",
+                {
+                    "companion_id": "rowan",
+                },
+            )
 
-        assert payload[
-            "selected"
-        ][
-            "id"
-        ] == "rowan"
+        error = exc_info.value
+
+        try:
+            assert error.code == 503
+        finally:
+            error.close()
+
+        assert backend.readiness_calls == probes_after_first
     finally:
         server.shutdown()
         server.server_close()
