@@ -343,7 +343,9 @@ def test_send_follows_transcript_to_bottom_for_reply():
     ]
     assert "followNextSync = false;" in settle
 
-    assert source.count("followNextSync = true;") == 2
+    # Punch #30 removed the push-to-talk auto-send, so only the text
+    # send site arms the follow flag in app.js now.
+    assert source.count("followNextSync = true;") == 1
 
 
 def test_speech_playback_single_active_and_gated():
@@ -410,3 +412,22 @@ def test_mic_denial_shows_plain_language():
     voice = (WEB_DIR / "voice-mode.js").read_text(encoding="utf-8")
     assert "continue in text above." in voice
     assert "continue in text below." not in voice
+
+
+def test_push_to_talk_drafts_into_composer():
+    # Punch #30 (decision: default behavior, no setting): the
+    # transcription must land in the composer as an editable draft
+    # instead of auto-sending, so imperfect transcription gets a
+    # correction pass. The voice call remains the hands-free path.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "function insertComposerDraft(text)" in source
+    assert "insertComposerDraft(text);" in source
+
+    stop = source[
+        source.index("async function stopMicrophoneRecording()"):
+        source.index("microphoneButton.addEventListener(")
+    ]
+    assert "/api/message" not in stop
+    assert "addTemporaryUserMessage(text)" not in stop
+    assert "drafted = true;" in stop

@@ -259,6 +259,28 @@ const messageForm = document.querySelector(
   "#message-form"
 );
 
+function insertComposerDraft(text) {
+  // Punch #30: push-to-talk transcripts land here as an editable
+  // draft instead of sending instantly, so imperfect transcription
+  // (accuracy, punctuation) can be corrected before it reaches the
+  // companion. Existing draft text is kept; the cursor lands at the
+  // end of the inserted text.
+  const existing = messageInput.value;
+  const draft = (
+    existing.trim()
+      ? existing.replace(/\s+$/, "") + " " + text
+      : text
+  );
+
+  messageInput.value = draft;
+  messageInput.focus();
+  messageInput.setSelectionRange(
+    messageInput.value.length,
+    messageInput.value.length
+  );
+}
+
+
 const messageInput = document.querySelector(
   "#message-input"
 );
@@ -1585,6 +1607,10 @@ async function stopMicrophoneRecording() {
 
   microphoneRecording = false;
 
+  // Set once the transcript lands in the composer: focus follows the
+  // draft instead of returning to the mic button.
+  let drafted = false;
+
   microphoneButton.classList.remove(
     "recording"
   );
@@ -1649,51 +1675,12 @@ async function stopMicrophoneRecording() {
 
     clearError();
 
-    submitting = true;
-
-    messageInput.disabled = true;
-    sendButton.disabled = true;
-
-    stopCompanionSpeech();
-    addTemporaryUserMessage(text);
-    setThinking(true);
-    followNextSync = true;
-
-    try {
-      await fetchJSON(
-        "/api/message",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            text,
-            source: "voice",
-          }),
-        }
-      );
-
-      clearTemporaryMessages();
-      setThinking(false);
-
-      submitting = false;
-
-      await syncTranscript();
-
-    } catch (error) {
-      clearTemporaryMessages();
-      showError(error.message);
-      submitting = false;
-
-    } finally {
-      setThinking(false);
-
-      messageInput.disabled = false;
-      sendButton.disabled = false;
-
-      await loadState();
-    }
+    // Punch #30: the transcript is an editable draft, not a sent
+    // message. Imperfect transcription (accuracy, punctuation) gets a
+    // correction pass in the composer before it reaches the
+    // companion; the voice call stays the hands-free option.
+    insertComposerDraft(text);
+    drafted = true;
 
   } catch (error) {
     showError(
@@ -1710,7 +1697,10 @@ async function stopMicrophoneRecording() {
 
     updateMicrophoneIdlePresentation();
 
-    if (microphoneMode === "push_to_talk") {
+    if (
+      microphoneMode === "push_to_talk"
+      && !drafted
+    ) {
       microphoneButton.focus({
         preventScroll: true,
       });
