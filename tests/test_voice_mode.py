@@ -377,3 +377,15 @@ def test_speech_playback_single_active_and_gated():
     slider = slider[: slider.index("volumeSlider.addEventListener(\n  \"change\"")]
     assert "audio.volume = volume;" in slider
     assert "speechActiveChunk.volume = volume;" in slider
+
+
+def test_volume_slider_drag_survives_polls():
+    # The state poll writes the server volume into the slider; mid-drag
+    # that write yanked the thumb back to the last committed value.
+    # Poll writes must skip while the slider is being interacted with.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "let volumeSliderActive = false;" in source
+    assert source.count("if (!volumeSliderActive) {") == 2
+    assert 'volumeSlider.addEventListener("pointerdown"' in source
+    assert 'volumeSlider.addEventListener("change"' in source

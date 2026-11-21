@@ -411,6 +411,36 @@ function updateVolumePresentation() {
   volumeSlider.disabled = !voiceToggle.checked;
 }
 
+// The state poll writes the server volume back into the slider; while
+// the user is mid-drag that write yanks the thumb back to the last
+// committed value. Interaction marks the slider busy; the commit
+// (change) or release clears it.
+let volumeSliderActive = false;
+
+volumeSlider.addEventListener("pointerdown", () => {
+  volumeSliderActive = true;
+});
+
+volumeSlider.addEventListener("input", () => {
+  volumeSliderActive = true;
+});
+
+volumeSlider.addEventListener("change", () => {
+  volumeSliderActive = false;
+});
+
+volumeSlider.addEventListener("pointerup", () => {
+  volumeSliderActive = false;
+});
+
+volumeSlider.addEventListener("pointercancel", () => {
+  volumeSliderActive = false;
+});
+
+volumeSlider.addEventListener("blur", () => {
+  volumeSliderActive = false;
+});
+
 
 function updateAudioPlaybackPresentation(
   audio
@@ -1071,11 +1101,13 @@ async function loadState() {
       state.audio.voice_enabled
     );
 
-    volumeSlider.value = String(
-      Math.round(
-        state.audio.volume * 100
-      )
-    );
+    if (!volumeSliderActive) {
+      volumeSlider.value = String(
+        Math.round(
+          state.audio.volume * 100
+        )
+      );
+    }
 
     updateVolumePresentation();
 
@@ -1352,11 +1384,13 @@ async function updateAudio(update) {
     payload.audio.voice_enabled
   );
 
-  volumeSlider.value = String(
-    Math.round(
-      payload.audio.volume * 100
-    )
-  );
+  if (!volumeSliderActive) {
+    volumeSlider.value = String(
+      Math.round(
+        payload.audio.volume * 100
+      )
+    );
+  }
 
   updateVolumePresentation();
 }
