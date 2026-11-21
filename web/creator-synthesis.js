@@ -222,6 +222,112 @@ function renderSynthesisStatus(
 }
 
 
+function renderSynthesisCompleteStatus() {
+  // Completion screen variant of renderSynthesisStatus: creation only
+  // becomes possible once every persona section is ready, so the panel
+  // renders the same rows in their finished state instead of vanishing
+  // (an empty bordered box reads as a broken panel).
+  synthesisStatusRoot.replaceChildren();
+
+  const heading = document.createElement(
+    "div"
+  );
+
+  heading.className = (
+    "creator-synthesis-heading"
+  );
+
+  const title = document.createElement(
+    "h2"
+  );
+
+  title.textContent = "Persona generation";
+
+  const summary = document.createElement(
+    "p"
+  );
+
+  summary.textContent = (
+    "Every persona section is ready."
+  );
+
+  heading.append(
+    title,
+    summary
+  );
+
+  synthesisStatusRoot.appendChild(
+    heading
+  );
+
+  const list = document.createElement(
+    "div"
+  );
+
+  list.className = (
+    "creator-synthesis-list"
+  );
+
+  for (
+    const output
+    of synthesisOutputOrder
+  ) {
+    const row = document.createElement(
+      "div"
+    );
+
+    row.className = (
+      "creator-synthesis-row"
+    );
+
+    row.dataset.status = (
+      "ready"
+    );
+
+    const copy = document.createElement(
+      "div"
+    );
+
+    const label = document.createElement(
+      "strong"
+    );
+
+    label.textContent = (
+      synthesisOutputLabels[output]
+    );
+
+    const state = document.createElement(
+      "span"
+    );
+
+    state.className = (
+      "creator-synthesis-state"
+    );
+
+    state.textContent = (
+      synthesisStatusLabels.ready
+    );
+
+    copy.append(
+      label,
+      state
+    );
+
+    row.appendChild(
+      copy
+    );
+
+    list.appendChild(
+      row
+    );
+  }
+
+  synthesisStatusRoot.appendChild(
+    list
+  );
+}
+
+
 function renderSynthesisAlert(
   creator
 ) {

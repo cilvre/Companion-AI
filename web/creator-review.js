@@ -135,7 +135,7 @@ function renderCreatorCompletion(
     `${completion.created.display_name} is ready.`
   );
 
-  synthesisStatusRoot.replaceChildren();
+  renderSynthesisCompleteStatus();
   synthesisAlertRoot.replaceChildren();
   synthesisAlertRoot.hidden = true;
 

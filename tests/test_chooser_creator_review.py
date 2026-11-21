@@ -2518,3 +2518,44 @@ def test_voice_delivery_render_offers_retry_for_not_started(
     )
 
     assert retry_button > not_started
+
+
+def test_completion_screen_renders_completed_synthesis_panel(
+    chooser_server,
+):
+    # the operator 2026-11-21: the completion screen emptied the persona
+    # generation panel but left the styled section visible, so the
+    # right column showed a single empty box. The completion render
+    # must now paint the finished-state panel instead of clearing it.
+    javascript = creator_javascript(chooser_server)
+
+    start = javascript.index(
+        "function renderCreatorCompletion("
+    )
+
+    end = javascript.index(
+        "async function loadCreatorCompletion(",
+        start,
+    )
+
+    render = javascript[start:end]
+
+    assert "renderSynthesisCompleteStatus();" in render
+    assert (
+        "synthesisStatusRoot.replaceChildren();" not in render
+    )
+
+    complete_start = javascript.index(
+        "function renderSynthesisCompleteStatus("
+    )
+
+    complete_end = javascript.index(
+        "function renderSynthesisAlert(",
+        complete_start,
+    )
+
+    complete = javascript[complete_start:complete_end]
+
+    assert "Every persona section is ready." in complete
+    assert "synthesisOutputOrder" in complete
+    assert 'row.dataset.status' in complete
