@@ -2482,3 +2482,39 @@ def test_browser_creator_deferred_voice_endpoint_rejects_fields(
         .voice_selection
         is None
     )
+
+
+def test_voice_delivery_render_offers_retry_for_not_started(
+    chooser_server,
+):
+    # Punch #21: the "Voice accepted / delivery has not started" state
+    # used to render no affordance at all, stranding the creator (finish
+    # stays disabled and re-entry never re-checks). The retry button is
+    # now shared by every startable state (not_started, failed,
+    # interrupted) and only suppressed for provisioning and ready.
+    javascript = creator_javascript(chooser_server)
+
+    start = javascript.index(
+        "function buildVoiceDeliveryStatus("
+    )
+
+    end = javascript.index(
+        "function renderVoiceSetup(",
+        start,
+    )
+
+    render = javascript[start:end]
+
+    assert 'delivery.status !== "provisioning"' in render
+    assert 'delivery.status !== "ready"' in render
+
+    not_started = render.index(
+        "Runtime voice delivery has not started."
+    )
+
+    retry_button = render.index(
+        '"Retry voice setup"',
+        not_started,
+    )
+
+    assert retry_button > not_started

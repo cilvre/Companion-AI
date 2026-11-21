@@ -1615,6 +1615,21 @@ function buildVoiceDeliveryStatus(
       )
     );
 
+  } else {
+    heading.textContent = (
+      "Voice accepted"
+    );
+
+    status.textContent = (
+      "Their canonical voice is accepted. "
+      + "Runtime voice delivery has not started."
+    );
+  }
+
+  if (
+    delivery.status !== "provisioning"
+    && delivery.status !== "ready"
+  ) {
     const retryButton = document.createElement(
       "button"
     );
@@ -1643,15 +1658,6 @@ function buildVoiceDeliveryStatus(
     );
 
     return section;
-  } else {
-    heading.textContent = (
-      "Voice accepted"
-    );
-
-    status.textContent = (
-      "Their canonical voice is accepted. "
-      + "Runtime voice delivery has not started."
-    );
   }
 
   section.append(
