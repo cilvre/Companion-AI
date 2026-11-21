@@ -2559,3 +2559,57 @@ def test_completion_screen_renders_completed_synthesis_panel(
     assert "Every persona section is ready." in complete
     assert "synthesisOutputOrder" in complete
     assert 'row.dataset.status' in complete
+
+
+def test_completion_screen_offers_direct_chat_entry(
+    chooser_server,
+):
+    # the operator 2026-11-21: after creation the only exit was "Back to
+    # companions", forcing a chooser round-trip. The completion screen
+    # must offer a direct "Start chatting" entry that selects the new
+    # companion and waits for the runtime handoff, and the button must
+    # stay hidden on every questionnaire stage.
+    javascript = creator_javascript(chooser_server)
+
+    start = javascript.index(
+        "function renderCreatorCompletion("
+    )
+
+    end = javascript.index(
+        "async function loadCreatorCompletion(",
+        start,
+    )
+
+    render = javascript[start:end]
+
+    assert "enterChatButton.hidden = false;" in render
+    assert "Start chatting with" in render
+    assert "startChatWithCreatedCompanion(" in render
+
+    handler_start = javascript.index(
+        "async function startChatWithCreatedCompanion("
+    )
+    handler_end = javascript.index(
+        "function renderCreatorCompletion(",
+        handler_start,
+    )
+    handler = javascript[handler_start:handler_end]
+
+    assert '"/api/select"' in handler
+    assert 'companion_id: companionId' in handler
+    assert '"/api/state"' in handler
+    assert 'window.location.replace("/")' in handler
+
+    stop_update = javascript[
+        javascript.index("function updateStopForNow("):
+        javascript.index("function stopForNow(")
+    ]
+    assert "enterChatButton.hidden = true;" in stop_update
+
+    with open(
+        "web/creator.html",
+        encoding="utf-8",
+    ) as handle:
+        html = handle.read()
+
+    assert 'id="creator-enter-chat-button"' in html

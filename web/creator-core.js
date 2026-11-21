@@ -30,6 +30,10 @@ const stopForNowButton = document.querySelector(
   "#creator-stop-button"
 );
 
+const enterChatButton = document.querySelector(
+  "#creator-enter-chat-button"
+);
+
 const stopForNowNote = document.querySelector(
   "#creator-stop-note"
 );

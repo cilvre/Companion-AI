@@ -126,6 +126,10 @@ async function initializeCreatorPage() {
 function updateStopForNow(
   creator
 ) {
+  if (enterChatButton) {
+    enterChatButton.hidden = true;
+  }
+
   const durablySaved = (
     creator.draft
     && creator.draft.saved === true

@@ -98,6 +98,93 @@ async function saveReviewChanges(
 }
 
 
+function creatorWait(ms) {
+  return new Promise(
+    (resolve) => setTimeout(resolve, ms)
+  );
+}
+
+
+async function startChatWithCreatedCompanion(
+  companionId,
+  button,
+  status
+) {
+  // Same handoff the chooser performs on select: POST /api/select
+  // stops the bootstrap chooser and the companion runtime binds the
+  // same address, so poll /api/state until it answers, then load it.
+  button.disabled = true;
+
+  status.textContent = (
+    "Starting the conversation…"
+  );
+
+  try {
+    const response = await fetch(
+      "/api/select",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          companion_id: companionId,
+        }),
+      }
+    );
+
+    const payload = await response.json().catch(
+      () => null
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        (
+          payload
+          && payload.error
+        )
+          ? payload.error
+          : "Could not start the conversation."
+      );
+    }
+
+    for (
+      let attempt = 0;
+      attempt < 60;
+      attempt += 1
+    ) {
+      await creatorWait(150);
+
+      try {
+        const state = await fetch(
+          "/api/state",
+          {
+            cache: "no-store",
+          }
+        );
+
+        if (state.ok) {
+          window.location.replace("/");
+          return;
+        }
+      } catch (_error) {
+        // Expected while the chooser socket is replaced.
+      }
+    }
+
+    throw new Error(
+      "The companion runtime did not become ready."
+    );
+  } catch (error) {
+    status.textContent = (
+      error.message
+      || "Could not start the conversation."
+    );
+    button.disabled = false;
+  }
+}
+
+
 function renderCreatorCompletion(
   completion,
   {
@@ -282,6 +369,39 @@ function renderCreatorCompletion(
   );
 
   stopForNowButton.disabled = false;
+
+  if (enterChatButton) {
+    enterChatButton.hidden = false;
+    enterChatButton.disabled = false;
+    enterChatButton.textContent = (
+      `Start chatting with ${completion.created.display_name}`
+    );
+
+    const enterStatus = document.createElement(
+      "p"
+    );
+
+    enterStatus.className = (
+      "creator-review-saved"
+    );
+
+    enterChatButton.onclick = () => {
+      startChatWithCreatedCompanion(
+        completion.created.id,
+        enterChatButton,
+        enterStatus
+      );
+    };
+
+    if (
+      enterChatButton.parentElement
+      && !enterStatus.isConnected
+    ) {
+      enterChatButton.parentElement.appendChild(
+        enterStatus
+      );
+    }
+  }
 
   stopForNowNote.textContent = (
     "Choose this companion from the companion list "
