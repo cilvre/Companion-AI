@@ -141,6 +141,12 @@ class CompanionAudioOutput:
         speech seed). The bare ``emotion=`` keyword remains as a
         transition shim for callers that have not adopted the state yet;
         when both are given, the state wins.
+
+        ``voice_enabled`` gates delivery, never generation: when the
+        toggle is off the reply is still synthesized and retained (the
+        transcript message keeps its speech artifact so ▶ replay works
+        after the toggle returns), but no chunk is delivered to a
+        player and local playback is suppressed.
         """
 
         if not text or not text.strip():
@@ -150,10 +156,13 @@ class CompanionAudioOutput:
             enabled = self._voice_enabled
             volume = self._volume
 
-        if not enabled:
-            return False
-
         state = presentation or neutral_presentation_state()
+
+        if not enabled:
+            # Claim every streamed chunk without delivering it: the
+            # browser must not receive audio for a muted turn, and the
+            # provider must not fall back to stitched playback.
+            on_chunk = lambda path: True
 
         with self._speech_lock:
             result = speak_companion(
@@ -163,6 +172,7 @@ class CompanionAudioOutput:
                 speech_seed=state.speech_seed,
                 on_chunk=on_chunk,
                 on_artifact=on_artifact,
+                deliver=enabled,
             )
 
         if result is not None:

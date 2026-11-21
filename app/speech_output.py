@@ -82,9 +82,17 @@ def speak_companion(
     speech_seed: int | None = None,
     on_chunk=None,
     on_artifact=None,
+    deliver: bool = True,
 ):
     """
     Synthesize and play one companion reply.
+
+    ``deliver=False`` keeps the whole synthesis-and-retain pipeline but
+    suppresses every playback path: streamed chunks are claimed (so no
+    stitched fallback plays) without reaching a player, and the
+    blocking contract skips ``play_audio``. The artifact is still
+    retained, so the transcript message keeps its speech link and ▶
+    replay works once voice output is re-enabled.
 
     When the resolved provider supports streaming synthesis, the
     reply is played chunk-by-chunk as audio becomes ready
@@ -158,7 +166,16 @@ def speak_companion(
         retained_chunks.append(path)
         return chunk_callback(path)
 
-    if chunk_callback is None and supports_streaming:
+    if chunk_callback is None and not deliver:
+        # Voice output is off: claim every chunk (returns True, so the
+        # provider never falls back to stitched playback) but deliver
+        # nothing to a player.
+        chunk_callback = lambda path: True
+
+    if (
+        chunk_callback is None
+        and supports_streaming
+    ):
         player = ChunkedAudioPlayer(
             volume=volume,
             output_device_id=(
@@ -207,13 +224,16 @@ def speak_companion(
         if host_output:
             # The callback never took ownership; play the stitched
             # fallback like the blocking contract does.
-            result = play_audio(
-                host_output,
-                volume=volume,
-                output_device_id=(
-                    settings.output_device_id
-                ),
-            )
+            if deliver:
+                result = play_audio(
+                    host_output,
+                    volume=volume,
+                    output_device_id=(
+                        settings.output_device_id
+                    ),
+                )
+            else:
+                result = None
             if on_artifact is not None:
                 artifact_id = _retain_speech(
                     [],
@@ -251,13 +271,16 @@ def speak_companion(
         print("TTS skipped: empty response.")
         return None
 
-    result = play_audio(
-        host_output,
-        volume=volume,
-        output_device_id=(
-            settings.output_device_id
-        ),
-    )
+    if deliver:
+        result = play_audio(
+            host_output,
+            volume=volume,
+            output_device_id=(
+                settings.output_device_id
+            ),
+        )
+    else:
+        result = None
 
     if on_artifact is not None:
         artifact_id = _retain_speech(

@@ -56,9 +56,12 @@ def test_play_audio_rejects_invalid_volume(
         )
 
 
-def test_voice_output_can_be_disabled(
+def test_voice_output_disabled_still_generates_without_delivery(
     monkeypatch,
 ):
+    # Punch #31: the toggle gates playback, never generation. A muted
+    # turn must still synthesize + retain so the message keeps its
+    # speech artifact for replay, but nothing may be delivered.
     controller = output.CompanionAudioOutput(
         voice_enabled=False,
         volume=0.75,
@@ -69,13 +72,13 @@ def test_voice_output_can_be_disabled(
     monkeypatch.setattr(
         output,
         "speak_companion",
-        lambda text, volume: spoken.append(
-            (text, volume)
+        lambda text, volume, emotion=None, on_chunk=None, speech_seed=None, on_artifact=None, deliver=True: spoken.append(
+            (text, volume, deliver)
         ),
     )
 
-    assert controller.speak("Hello") is False
-    assert spoken == []
+    assert controller.speak("Hello") is True
+    assert spoken == [("Hello", 0.75, False)]
 
 
 def test_voice_output_can_be_enabled_for_any_text(
@@ -91,7 +94,7 @@ def test_voice_output_can_be_enabled_for_any_text(
     monkeypatch.setattr(
         output,
         "speak_companion",
-        lambda text, volume, emotion=None, on_chunk=None, speech_seed=None, on_artifact=None: spoken.append(
+        lambda text, volume, emotion=None, on_chunk=None, speech_seed=None, on_artifact=None, deliver=True: spoken.append(
             (text, volume, emotion)
         ),
     )

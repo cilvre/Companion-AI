@@ -326,8 +326,15 @@ function scrollTranscript({ force = false } = {}) {
 // immediately so reading history is never fought.
 let initialSettleActive = false;
 
+// Punch #27: after a send, the sync that lands the reply must follow
+// to the bottom even if the shrink-then-append dance misjudges the
+// near-bottom threshold. Set at send time; a real scroll-up during
+// generation clears it so reading history is never interrupted.
+let followNextSync = false;
+
 function cancelInitialSettle() {
   initialSettleActive = false;
+  followNextSync = false;
 }
 
 function beginInitialScrollSettle() {
@@ -356,7 +363,12 @@ function setThinking(enabled) {
 
   if (enabled) {
     emptyState.hidden = true;
-    scrollTranscript();
+    // Punch #27: the thinking row appears below the fold after the
+    // send's forced scroll, and its height can exceed the near-bottom
+    // threshold — a non-forced scroll then no-ops, and the same
+    // misjudgement strands the arriving reply too. The user just
+    // sent a message, so pin to the bottom outright.
+    scrollTranscript({ force: true });
   }
 }
 
@@ -1113,7 +1125,10 @@ async function syncTranscript() {
   // transcript) immediately before this runs, and freshly appended
   // bubbles routinely exceed the near-bottom threshold, so re-checking
   // after the append would strand the view above the newest content.
-  const followBottom = isTranscriptNearBottom();
+  const followBottom = (
+    isTranscriptNearBottom() || followNextSync
+  );
+  followNextSync = false;
 
   try {
     const since = Math.max(1, lastEntryId - 2);
@@ -1517,6 +1532,7 @@ async function stopMicrophoneRecording() {
     stopCompanionSpeech();
     addTemporaryUserMessage(text);
     setThinking(true);
+    followNextSync = true;
 
     try {
       await fetchJSON(
@@ -1721,6 +1737,7 @@ messageForm.addEventListener(
     stopCompanionSpeech();
     addTemporaryUserMessage(text);
     setThinking(true);
+    followNextSync = true;
 
     try {
       await fetchJSON(

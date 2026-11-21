@@ -296,3 +296,51 @@ def test_barge_in_preroll_preserves_first_syllable():
     assert interrupt_body.index('transition("listening")') < interrupt_body.index(
         "this.vad.seed("
     )
+
+
+def test_thinking_row_pins_transcript_to_bottom():
+    # Punch #27: the thinking row appeared below the fold (its height
+    # exceeded the near-bottom threshold), so the non-forced follow
+    # no-oped and the arriving reply was stranded off-screen too.
+    # Showing the thinking indicator must pin the transcript to the
+    # bottom with a forced scroll.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    start = source.index("function setThinking(enabled) {")
+    end = source.index("\n}", start)
+    body = source[start:end]
+
+    assert "scrollTranscript({ force: true });" in body
+
+
+def test_voice_toggle_gates_delivery_not_generation():
+    # Punch #31: toggling voice off used to skip TTS entirely, so
+    # messages sent while muted could never gain audio. The controller
+    # must still synthesize + retain (deliver=False) and suppress
+    # delivery instead.
+    source = (Path(__file__).resolve().parents[1] / "app" / "output.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "deliver=enabled" in source
+    assert "if not enabled:\n            return False" not in source
+
+
+def test_send_follows_transcript_to_bottom_for_reply():
+    # Punch #27: the sync that lands the reply must follow to the
+    # bottom even when the shrink-then-append dance leaves the view
+    # just outside the near-bottom threshold. A send arms the follow
+    # flag; a real user scroll cancels it.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "let followNextSync = false;" in source
+    assert "isTranscriptNearBottom() || followNextSync" in source
+    assert "followNextSync = false;" in source
+
+    settle = source[
+        source.index("function cancelInitialSettle()"):
+        source.index("function beginInitialScrollSettle()")
+    ]
+    assert "followNextSync = false;" in settle
+
+    assert source.count("followNextSync = true;") == 2
