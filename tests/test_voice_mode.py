@@ -401,3 +401,12 @@ def test_mic_denial_shows_plain_language():
     assert 'error.name === "NotAllowedError"' in source
     assert "Microphone access was blocked." in source
     assert "site settings" in source
+
+    # The error banner renders below the composer, so the copy must
+    # point at the text box as "above".
+    assert "type your message above." in source
+    assert "type your message below." not in source
+
+    voice = (WEB_DIR / "voice-mode.js").read_text(encoding="utf-8")
+    assert "continue in text above." in voice
+    assert "continue in text below." not in voice

@@ -1521,7 +1521,7 @@ async function startMicrophoneRecording() {
       showError(
         "Microphone access was blocked. Allow the microphone for "
         + "this site in your browser's site settings, then try "
-        + "again — or type your message below."
+        + "again — or type your message above."
       );
     } else if (
       error

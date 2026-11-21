@@ -335,7 +335,7 @@ class VoiceCallController {
       this.sourceNode.connect(this.processorNode);
       this.processorNode.connect(this.audioContext.destination);
     } catch (err) {
-      this.lastError = "Microphone unavailable — continue in text below.";
+      this.lastError = "Microphone unavailable — continue in text above.";
       this.cleanupAudio();
       this.transition("error");
       return;
@@ -369,7 +369,7 @@ class VoiceCallController {
         this.transition("listening");
         return;
       }
-      this.lastError = "Transcription failed — continue in text below.";
+      this.lastError = "Transcription failed — continue in text above.";
       this.transition("error");
       return;
     }
@@ -389,7 +389,7 @@ class VoiceCallController {
       .sendMessage(text)
       .catch(function (err) {
         self.turnPending = false;
-        self.lastError = "Message could not be sent — continue in text below.";
+        self.lastError = "Message could not be sent — continue in text above.";
         if (self.state === "thinking") {
           self.transition("error");
         }
