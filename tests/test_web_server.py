@@ -1249,3 +1249,90 @@ def test_transcript_entries_include_linked_images(
     assert status == 200
     assert payload["entries"][0]["message_id"] == "msg-1"
     assert payload["entries"][0]["images"] == ["artifact-9"]
+
+
+def test_runtime_state_tracks_photo_progress():
+    # Punch #35: the browser learns a photo is in flight (and whether
+    # the batch failed) from the state poll's photo counters.
+    state = web_server.CompanionRuntimeState()
+
+    assert state.photo_status() == {"pending": 0, "failed": 0}
+
+    state.begin_photos(2)
+    assert state.photo_status() == {"pending": 2, "failed": 0}
+
+    state.end_photo()
+    assert state.photo_status() == {"pending": 1, "failed": 0}
+
+    state.end_photo(failed=True)
+    assert state.photo_status() == {"pending": 0, "failed": 1}
+
+    # A stray end can never drive the counter negative.
+    state.end_photo()
+    assert state.photo_status() == {"pending": 0, "failed": 1}
+
+    # A new batch resets the failure flag so the placeholder can
+    # report the next batch truthfully.
+    state.begin_photos(1)
+    assert state.photo_status() == {"pending": 1, "failed": 0}
+
+
+def test_state_endpoint_exposes_photo_status(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(server, "GET", "/api/state")
+
+    assert status == 200
+    assert payload["photos"] == {"pending": 0, "failed": 0}
+
+
+def test_transcript_page_carries_photo_placeholder(web_app):
+    # Punch #35: the placeholder markup ships with the page, and the
+    # served script drives it from the state poll.
+    server, _, _, _ = web_app
+
+    status, _, content = request(server, "GET", "/")
+    assert status == 200
+    html = content.decode("utf-8")
+
+    assert 'id="photo-row"' in html
+    assert "Receiving image…" in html
+    assert 'href="/gallery"' in html
+
+    status, _, content = request(server, "GET", "/app.js")
+    assert status == 200
+    javascript = content.decode("utf-8")
+
+    assert "updatePhotoPresentation" in javascript
+    assert "The photo didn't come out." in javascript
+
+
+def test_gallery_page_is_served(web_app):
+    # Punch #36: the camera roll surface over the existing gallery API.
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(server, "GET", "/gallery")
+
+    assert status == 200
+    assert content_type.startswith("text/html")
+
+    html = content.decode("utf-8")
+
+    assert "Camera roll" in html
+    assert 'id="gallery-grid"' in html
+    assert "/gallery.js" in html
+
+
+def test_gallery_javascript_is_served(web_app):
+    server, _, _, _ = web_app
+
+    status, content_type, content = request(server, "GET", "/gallery.js")
+
+    assert status == 200
+    assert content_type.startswith("application/javascript")
+
+    javascript = content.decode("utf-8")
+
+    assert "/api/gallery" in javascript
+    assert "/api/gallery/delete" in javascript
+    assert "download" in javascript

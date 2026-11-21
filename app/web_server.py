@@ -67,6 +67,13 @@ class CompanionRuntimeState:
     def __init__(self):
         self._lock = RLock()
         self._active_turns = 0
+        # Punch #35: photo renders run on a background thread after
+        # the reply is sent, so the browser needs its own signal that
+        # a photo is still on the way. The counter is the number of
+        # renders in flight; failures are counted so the placeholder
+        # can say "didn't come out" instead of vanishing silently.
+        self._pending_photos = 0
+        self._photo_failures = 0
 
     def begin_turn(self):
         with self._lock:
@@ -85,6 +92,27 @@ class CompanionRuntimeState:
                 return "thinking"
 
             return "ready"
+
+    def begin_photos(self, count):
+        with self._lock:
+            self._pending_photos = max(0, int(count))
+            self._photo_failures = 0
+
+    def end_photo(self, failed=False):
+        with self._lock:
+            self._pending_photos = max(
+                0,
+                self._pending_photos - 1,
+            )
+            if failed:
+                self._photo_failures += 1
+
+    def photo_status(self):
+        with self._lock:
+            return {
+                "pending": self._pending_photos,
+                "failed": self._photo_failures,
+            }
 
 
 RUNTIME_STATE = CompanionRuntimeState()
@@ -176,20 +204,33 @@ def _fulfill_turn_photos(turn):
     """
 
     for description in getattr(turn, "photo_requests", ()):
-        result = _generate_photo(description)
+        failed = True
+        try:
+            result = _generate_photo(description)
 
-        if result.get("ok"):
-            try:
-                ACTIVE_SESSION.attach_last_image_to_message(
-                    result["artifact"]["artifact_id"],
-                    caption=description,
-                )
-                event_hub.publish("media_attached")
-            except Exception:
-                pass
+            if result.get("ok"):
+                try:
+                    attached = ACTIVE_SESSION.attach_last_image_to_message(
+                        result["artifact"]["artifact_id"],
+                        caption=description,
+                    )
+                    if attached:
+                        event_hub.publish("media_attached")
+                        failed = False
+                except Exception:
+                    pass
+        finally:
+            # Punch #35: every render clears the placeholder whether
+            # it landed, failed, or threw — the counter can never leak.
+            RUNTIME_STATE.end_photo(failed=failed)
 
 
 def _start_photos_background(turn):
+    # Punch #35: register the pending count before the thread starts
+    # so the browser's next /api/state poll already sees it.
+    RUNTIME_STATE.begin_photos(
+        len(getattr(turn, "photo_requests", ()))
+    )
     thread = Thread(
         target=_fulfill_turn_photos,
         args=(turn,),

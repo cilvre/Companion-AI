@@ -268,6 +268,17 @@ def create_chat_app():
             content_type="application/javascript",
         )
 
+    @app.get("/gallery")
+    async def _gallery_page():
+        return _serve_file(web_server.WEB_ROOT / "gallery.html")
+
+    @app.get("/gallery.js")
+    async def _gallery_js():
+        return _serve_file(
+            web_server.WEB_ROOT / "gallery.js",
+            content_type="application/javascript",
+        )
+
     # ---- JSON GET ----
     @app.get("/api/memory/pending")
     async def _memory_pending():
@@ -284,6 +295,9 @@ def create_chat_app():
             {
                 "online": True,
                 "status": web_server.RUNTIME_STATE.status(),
+                # Punch #35: photo renders outlive the turn, so the
+                # state poll carries their progress.
+                "photos": web_server.RUNTIME_STATE.photo_status(),
                 "companion": {
                     "id": web_server.ACTIVE_COMPANION.id,
                     "display_name": (

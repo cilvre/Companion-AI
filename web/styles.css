@@ -2646,3 +2646,83 @@ textarea.creator-text-answer {
   width: auto;
   accent-color: var(--accent-color, #6c8cff);
 }
+
+
+/* Punch #35: in-transcript photo placeholder bubble. */
+.photo-bubble {
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.photo-row.photo-failed .photo-bubble {
+  color: #f0a7ad;
+}
+
+/* Punch #36: camera roll page. */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.gallery-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.gallery-image {
+  width: 100%;
+  height: auto;
+  display: block;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+}
+
+.gallery-caption {
+  padding: 0 12px;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.gallery-when {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.gallery-prompt {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gallery-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.gallery-actions .secondary-button {
+  text-decoration: none;
+  text-align: center;
+  flex: 1;
+}
+
+.gallery-delete {
+  color: #f0a7ad;
+}
+
+.gallery-empty {
+  margin-top: 12px;
+  opacity: 0.7;
+  font-style: italic;
+}

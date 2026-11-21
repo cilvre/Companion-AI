@@ -251,6 +251,14 @@ const thinkingRow = document.querySelector(
   "#thinking-row"
 );
 
+const photoRow = document.querySelector(
+  "#photo-row"
+);
+
+const photoStatus = document.querySelector(
+  "#photo-status"
+);
+
 const thinkingName = document.querySelector(
   "#thinking-name"
 );
@@ -408,6 +416,71 @@ function beginInitialScrollSettle() {
     passive: true,
   });
 });
+
+let photoFailureShown = false;
+let photoFailureTimer = null;
+
+function updatePhotoPresentation(photos) {
+  // Punch #35: photo renders outlive the turn, so the state poll
+  // carries their progress. The placeholder sits at the transcript
+  // bottom while renders are in flight; when they finish with none
+  // attached, it says so truthfully for a moment instead of vanishing
+  // silently. photoFailureShown makes the failure copy display once
+  // per batch — the server counter stays raised until the next batch.
+  const pending = (photos && photos.pending) || 0;
+  const failed = (photos && photos.failed) || 0;
+
+  if (pending > 0) {
+    if (photoFailureTimer) {
+      window.clearTimeout(photoFailureTimer);
+      photoFailureTimer = null;
+    }
+
+    photoFailureShown = false;
+    photoRow.classList.remove("photo-failed");
+    photoStatus.textContent = (
+      pending > 1
+        ? `Receiving ${pending} images…`
+        : "Receiving image…"
+    );
+
+    if (photoRow.hidden) {
+      photoRow.hidden = false;
+      emptyState.hidden = true;
+      scrollTranscript({ force: true });
+    }
+
+    return;
+  }
+
+  if (failed > 0 && !photoFailureShown) {
+    photoFailureShown = true;
+    photoRow.classList.add("photo-failed");
+    photoStatus.textContent = "The photo didn't come out.";
+
+    if (photoRow.hidden) {
+      photoRow.hidden = false;
+      scrollTranscript({ force: true });
+    }
+
+    photoFailureTimer = window.setTimeout(() => {
+      photoRow.hidden = true;
+      photoRow.classList.remove("photo-failed");
+      photoFailureTimer = null;
+    }, 6000);
+
+    return;
+  }
+
+  if (photoFailureTimer) {
+    window.clearTimeout(photoFailureTimer);
+    photoFailureTimer = null;
+  }
+
+  photoRow.hidden = true;
+  photoRow.classList.remove("photo-failed");
+}
+
 
 function setThinking(enabled) {
   thinkingName.textContent = companionName;
@@ -1061,6 +1134,8 @@ async function loadState() {
     const state = await fetchJSON(
       "/api/state"
     );
+
+    updatePhotoPresentation(state.photos);
 
     onlineDot.classList.remove(
       "offline"

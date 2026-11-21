@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+  <title>Photos · Companion AI</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body class="settings-body">
+  <main class="settings-page">
+    <header class="settings-header">
+      <a
+        href="/"
+        class="settings-link settings-back-link"
+      >
+        ← Conversation
+      </a>
+
+      <div class="settings-heading">
+        <h1>Photos</h1>
+        <p>
+          Every photo your companion has taken.
+          Downloads and deletions are yours to
+          decide — chat cleanup never touches
+          these.
+        </p>
+      </div>
+    </header>
+
+    <div id="gallery-error" class="ui-error" hidden></div>
+
+    <section class="settings-card">
+      <div class="settings-card-heading">
+        <div>
+          <h2>Camera roll</h2>
+          <p id="gallery-count">Loading…</p>
+        </div>
+
+        <button
+          type="button"
+          id="gallery-refresh"
+          class="secondary-button"
+        >
+          Refresh
+        </button>
+      </div>
+
+      <div
+        id="gallery-grid"
+        class="gallery-grid"
+      ></div>
+
+      <p
+        id="gallery-empty"
+        class="gallery-empty"
+        hidden
+      >
+        No photos yet. Ask your companion for one.
+      </p>
+    </section>
+  </main>
+
+  <script src="/gallery.js"></script>
+</body>
+</html>

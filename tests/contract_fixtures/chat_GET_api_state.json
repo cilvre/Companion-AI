@@ -3,7 +3,7 @@
   "path": "/api/state",
   "payload": null,
   "response": {
-    "body_len": 685,
+    "body_len": 716,
     "content_type": "application/json",
     "json": {
       "audio": {
@@ -35,7 +35,11 @@
         "retained_speech_cap": 100,
         "startup_companion_mode": "choose"
       },
-      "status": "ready"
+      "status": "ready",
+      "photos": {
+        "pending": 0,
+        "failed": 0
+      }
     },
     "status": 200
   },
