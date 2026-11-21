@@ -30,6 +30,35 @@ function trackSpeechAudio(audio) {
   return audio;
 }
 
+function stopOtherSpeechExcept(keep) {
+  // Punch #34: one active playback at a time. Starting any playback
+  // (streamed chunk or history replay) pauses every other tracked
+  // element so takes never overlap or steal each other's controls.
+  for (const audio of activeSpeechAudios) {
+    if (audio === keep) {
+      continue;
+    }
+    try {
+      audio.pause();
+    } catch (error) {
+      // Detached element: nothing to do.
+    }
+  }
+
+  if (keep !== speechActiveChunk) {
+    speechChunkQueue.length = 0;
+
+    if (speechActiveChunk) {
+      try {
+        speechActiveChunk.pause();
+      } catch (error) {
+        // Already stopped.
+      }
+      speechActiveChunk = null;
+    }
+  }
+}
+
 function stopCompanionSpeech() {
   // Drop chunks that were streamed but not yet handed to an Audio
   // element, and freeze the current generation so in-flight SSE
@@ -100,6 +129,7 @@ function playNextSpeechChunk() {
   const audio = trackSpeechAudio(
     new Audio("data:audio/wav;base64," + chunk.audio_b64)
   );
+  stopOtherSpeechExcept(audio);
   const sliderValue = Number(volumeSlider.value);
   if (Number.isFinite(sliderValue)) {
     audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
@@ -497,6 +527,7 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
   // (new seed) that replaces this message's stored speech.
   const wrap = document.createElement("div");
   wrap.className = "message-speech";
+  wrap.dataset.artifactId = String(artifactId);
 
   const audio = new Audio(
     "/api/speech?artifact_id=" + encodeURIComponent(artifactId)
@@ -511,6 +542,16 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
   play.title = "Play this message";
   play.addEventListener("click", () => {
     if (audio.paused) {
+      // Punch #32: replay obeys the voice toggle (playback gate) and
+      // the volume slider, same as live streamed speech.
+      if (!voiceToggle.checked) {
+        return;
+      }
+      const sliderValue = Number(volumeSlider.value);
+      if (Number.isFinite(sliderValue)) {
+        audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
+      }
+      stopOtherSpeechExcept(audio);
       audio.currentTime = 0;
       audio.play();
     } else {
@@ -554,13 +595,25 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
         const body = await response.json();
         const newId = body?.speech?.artifact_id;
 
-        if (newId) {
-          trackSpeechAudio(
+        if (
+          newId
+          && voiceToggle.checked
+        ) {
+          const take = trackSpeechAudio(
             new Audio(
               "/api/speech?artifact_id="
               + encodeURIComponent(newId)
             )
-          ).play().catch(() => {});
+          );
+          const sliderValue = Number(volumeSlider.value);
+          if (Number.isFinite(sliderValue)) {
+            take.volume = Math.min(
+              Math.max(sliderValue / 100, 0),
+              1
+            );
+          }
+          stopOtherSpeechExcept(take);
+          take.play().catch(() => {});
         }
 
         // The transcript poll picks up the replaced speech link
@@ -592,6 +645,18 @@ function applyEntrySpeech(row, entry, isLatest) {
   }
 
   const existing = column.querySelector(".message-speech");
+
+  if (
+    existing
+    && entry.speech
+    && existing.dataset.artifactId === String(entry.speech)
+  ) {
+    // Punch #34: polls re-deliver recent entries; rebuilding the
+    // control of a row whose audio is playing orphaned the playing
+    // element (pause reverted to ▶ within a poll) and let a second ▶
+    // loop the same take over itself. Same artifact = keep the control.
+    return;
+  }
 
   if (existing) {
     existing.remove();
@@ -1826,7 +1891,29 @@ voiceToggle.addEventListener(
 
 volumeSlider.addEventListener(
   "input",
-  updateVolumePresentation
+  () => {
+    updateVolumePresentation();
+
+    // Punch #32: the slider claims live control, so in-flight speech
+    // (streamed chunks and history replays) follows it immediately.
+    const sliderValue = Number(volumeSlider.value);
+
+    if (!Number.isFinite(sliderValue)) {
+      return;
+    }
+
+    const volume = Math.min(Math.max(sliderValue / 100, 0), 1);
+
+    for (const audio of activeSpeechAudios) {
+      if (!audio.paused) {
+        audio.volume = volume;
+      }
+    }
+
+    if (speechActiveChunk) {
+      speechActiveChunk.volume = volume;
+    }
+  }
 );
 
 

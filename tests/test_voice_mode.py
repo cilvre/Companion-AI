@@ -344,3 +344,36 @@ def test_send_follows_transcript_to_bottom_for_reply():
     assert "followNextSync = false;" in settle
 
     assert source.count("followNextSync = true;") == 2
+
+
+def test_speech_playback_single_active_and_gated():
+    # Punches #32/#34: one playback at a time, replay obeys the voice
+    # toggle and volume slider, the slider live-scales in-flight audio,
+    # and polls must not rebuild the speech control of the same
+    # artifact (that orphaned the playing element, reverting pause to
+    # ▶ and letting one take loop over itself).
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "function stopOtherSpeechExcept(keep)" in source
+    assert "stopOtherSpeechExcept(audio);" in source
+    assert "stopOtherSpeechExcept(take);" in source
+
+    control = source[
+        source.index("function buildSpeechControl("):
+        source.index("function applyEntrySpeech(")
+    ]
+    assert "if (!voiceToggle.checked)" in control
+    assert "audio.volume = Math.min" in control
+    assert "wrap.dataset.artifactId = String(artifactId);" in control
+
+    apply = source[
+        source.index("function applyEntrySpeech("):
+        source.index("function applyEntryImages(")
+    ]
+    assert "existing.dataset.artifactId === String(entry.speech)" in apply
+
+    assert source.count('volumeSlider.addEventListener(\n  "input"') == 1
+    slider = source[source.index('volumeSlider.addEventListener(\n  "input"'):]
+    slider = slider[: slider.index("volumeSlider.addEventListener(\n  \"change\"")]
+    assert "audio.volume = volume;" in slider
+    assert "speechActiveChunk.volume = volume;" in slider
