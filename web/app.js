@@ -1508,10 +1508,36 @@ async function startMicrophoneRecording() {
     }
 
   } catch (error) {
-    showError(
-      error.message
-      || "Microphone access failed."
-    );
+    // Punch #29: the raw platform string ("The request is not allowed
+    // by the user agent or the platform in the current context...")
+    // tells the user nothing. Name the problem and the next step.
+    if (
+      error
+      && (
+        error.name === "NotAllowedError"
+        || error.name === "SecurityError"
+      )
+    ) {
+      showError(
+        "Microphone access was blocked. Allow the microphone for "
+        + "this site in your browser's site settings, then try "
+        + "again — or type your message below."
+      );
+    } else if (
+      error
+      && error.name === "NotFoundError"
+      && microphoneDeviceId
+    ) {
+      showError(
+        "The selected microphone is no longer available. Pick a "
+        + "different one in Settings, then try again."
+      );
+    } else {
+      showError(
+        error.message
+        || "Microphone access failed."
+      );
+    }
 
     await cleanupMicrophone();
   }

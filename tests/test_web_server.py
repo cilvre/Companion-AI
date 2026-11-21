@@ -760,7 +760,11 @@ def test_active_settings_page_excludes_preflight_infrastructure(
     assert "Microphone device" in html
     assert "Voice output" in html
     assert "Memory review" in html
-    assert "Companion startup" in html
+
+    # Punch #37: the menu-level startup preference made the settings
+    # page's companion-startup form dead weight; it must stay gone.
+    assert "Companion startup" not in html
+    assert "startup_companion_mode" not in html
 
 
 def test_active_settings_javascript_excludes_preflight_model_controls(
@@ -791,7 +795,9 @@ def test_active_settings_javascript_excludes_preflight_model_controls(
     assert "/api/memory/pending" in javascript
     assert "microphone_mode" in javascript
     assert "output_device_id" in javascript
-    assert "startup_companion_mode" in javascript
+
+    # Punch #37: the dead startup control's wiring is gone with it.
+    assert "startup_companion_mode" not in javascript
 
 
 def test_active_companion_server_does_not_expose_preflight_discovery(

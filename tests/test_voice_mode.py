@@ -389,3 +389,15 @@ def test_volume_slider_drag_survives_polls():
     assert source.count("if (!volumeSliderActive) {") == 2
     assert 'volumeSlider.addEventListener("pointerdown"' in source
     assert 'volumeSlider.addEventListener("change"' in source
+
+
+def test_mic_denial_shows_plain_language():
+    # Punch #29: a blocked microphone used to surface the raw platform
+    # string ("The request is not allowed by the user agent...").
+    # NotAllowedError/SecurityError must map to plain copy naming the
+    # next step; other errors keep their message fallback.
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert 'error.name === "NotAllowedError"' in source
+    assert "Microphone access was blocked." in source
+    assert "site settings" in source
