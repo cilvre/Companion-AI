@@ -1376,8 +1376,7 @@ function buildReadyGreetingStatus(
     );
 
     status.textContent = (
-      "Writing their first message. "
-      + "You can leave this page and resume later."
+      "Writing their first message."
     );
   } else if (
     generation.status === "ready"
@@ -1579,7 +1578,6 @@ function buildVoiceDeliveryStatus(
       )
       + " This usually takes about "
       + VOICE_PREPARATION_EXPECTED_NOTE
-      + " You can leave this page and resume later."
     );
   } else if (
     delivery.status === "ready"
