@@ -20,9 +20,12 @@ class ContextHistoryError(RuntimeError):
 def _eligible_conversation(
     exchange,
 ):
+    # A photo-only exchange (the companion answered with nothing but
+    # photo markers) is real dialogue: the model must see it, or it
+    # learns nothing from its own successful photo turns.
     return (
         exchange.state == "complete"
-        and exchange.kind == "conversation"
+        and exchange.kind in {"conversation", "photo"}
     )
 
 
@@ -43,29 +46,9 @@ PHOTO_EVENT_ANNOTATION = (
 )
 
 
-def reconstruct_photo_marker(caption):
-    """
-    Rebuild the literal photo marker the companion originally wrote.
-
-    The marker is stripped from stored text at parse time, so durable
-    history shows the companion claiming a photo without the syntax
-    that made it real. Models imitate their own history: they copy the
-    claim and skip the mechanism. Restoring the marker in model-facing
-    history teaches the cause, not just the outcome.
-
-    Returns None for a missing or blank caption so callers can fall
-    back to the outcome-only annotation.
-    """
-
-    if not isinstance(caption, str):
-        return None
-
-    caption = caption.strip()
-
-    if not caption:
-        return None
-
-    return f"[photo: {caption}]"
+# The marker helper lives with the marker parser; re-exported here so
+# existing importers keep working.
+from app.photo_markers import reconstruct_photo_marker  # noqa: E402
 
 
 def _adapt_conversation_exchange(
@@ -141,8 +124,11 @@ def _adapt_conversation_exchange(
         if marker is not None:
             # The restored marker is self-evident in history, so the
             # outcome-only note is deliberately not added on top: it
-            # would contradict the marker it describes.
-            companion_content += marker
+            # would contradict the marker it describes. A photo-only
+            # message already stores the marker as its text, so only
+            # append when it is not already present.
+            if marker not in companion_content:
+                companion_content += marker
         else:
             # Legacy link (pre-v4) or no marker provenance.
             companion_content += PHOTO_EVENT_ANNOTATION

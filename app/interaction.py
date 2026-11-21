@@ -238,6 +238,25 @@ def process_companion_turn(
     answer, photo_requests = extract_photo_markers(answer)
 
     if not answer:
+        # A reply that was nothing but photo markers is not "no
+        # response": the companion did answer, with pictures. It
+        # completes as a photo turn so the durable store creates a
+        # companion message for the images to live on (the session
+        # supplies the reconstructed marker as that message's text).
+        # Without this the photos render into the gallery with no
+        # message to attach to and the turn looks like it vanished.
+        if photo_requests:
+            return CompanionTurn(
+                user_text=text,
+                response_text=None,
+                source=source,
+                kind="photo",
+                photo_requests=photo_requests,
+                presentation=build_presentation_state(
+                    None, photo_requests
+                ),
+            )
+
         return CompanionTurn(
             user_text=text,
             response_text=None,

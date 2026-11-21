@@ -919,3 +919,52 @@ def test_rejected_memory_candidate_never_saves_or_clarifies(
         interaction.USER_MEMORY_CLARIFICATIONS.peek()
         is None
     )
+
+
+def test_photo_only_response_is_a_photo_turn(monkeypatch):
+    # A reply that is nothing but a photo marker is an answer, not a
+    # no-response: it must complete as a photo turn so the images get
+    # a durable message to live on.
+    disable_commands(monkeypatch)
+    disable_extraction(monkeypatch)
+
+    monkeypatch.setattr(
+        interaction,
+        "ask_companion",
+        lambda user_text: (
+            "[photo: selfie photo, close-up, warm smile]"
+        ),
+    )
+
+    turn = interaction.process_companion_turn(
+        "send me a photo",
+        source="text",
+    )
+
+    assert turn.kind == "photo"
+    assert turn.response_text is None
+    assert list(turn.photo_requests) == [
+        "selfie photo, close-up, warm smile",
+    ]
+
+
+def test_photo_with_text_stays_conversation(monkeypatch):
+    disable_commands(monkeypatch)
+    disable_extraction(monkeypatch)
+
+    monkeypatch.setattr(
+        interaction,
+        "ask_companion",
+        lambda user_text: (
+            "here you go![photo: selfie photo, close-up]"
+        ),
+    )
+
+    turn = interaction.process_companion_turn(
+        "send me a photo",
+        source="text",
+    )
+
+    assert turn.kind == "conversation"
+    assert turn.response_text == "here you go!"
+    assert list(turn.photo_requests) == ["selfie photo, close-up"]

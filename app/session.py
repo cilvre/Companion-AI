@@ -10,6 +10,9 @@ from app.interaction import (
     CompanionTurn,
     process_companion_turn,
 )
+from app.photo_markers import (
+    reconstruct_photo_marker,
+)
 from app.runtime_conversation import (
     RuntimeConversationStore,
 )
@@ -469,16 +472,39 @@ class CompanionSession:
                 and turn.kind
                 in {
                     "conversation",
+                    "photo",
                     "no_response",
                 }
             ):
                 self._restored_temporal_pending = False
 
+            companion_text = turn.response_text
+
+            if (
+                companion_text is None
+                and turn.kind == "photo"
+                and turn.photo_requests
+            ):
+                # A photo-only turn has no prose, but the images need
+                # a companion message to live on. The reconstructed
+                # markers become that message's durable text: the web
+                # strips them for display, model-facing history shows
+                # the mechanism verbatim, and the photo thread finally
+                # has something to attach to.
+                companion_text = "\n".join(
+                    marker
+                    for marker in (
+                        reconstruct_photo_marker(description)
+                        for description in turn.photo_requests
+                    )
+                    if marker is not None
+                ) or None
+
             completed = (
                 self._runtime_store
                 .complete_exchange(
                     begun.exchange_id,
-                    turn.response_text,
+                    companion_text,
                     kind=turn.kind,
                 )
             )

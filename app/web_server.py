@@ -204,11 +204,13 @@ def _fulfill_turn_photos(turn):
     """
 
     for description in getattr(turn, "photo_requests", ()):
-        failed = True
+        rendered = False
+        attached = False
         try:
             result = _generate_photo(description)
 
             if result.get("ok"):
+                rendered = True
                 try:
                     attached = ACTIVE_SESSION.attach_last_image_to_message(
                         result["artifact"]["artifact_id"],
@@ -216,13 +218,28 @@ def _fulfill_turn_photos(turn):
                     )
                     if attached:
                         event_hub.publish("media_attached")
-                        failed = False
-                except Exception:
-                    pass
+                except Exception as exc:
+                    print(f"Photo attach failed: {exc}")
+
+                if not attached:
+                    # A rendered photo with no message to host it is
+                    # an orphan, not a failed render: the file is in
+                    # the gallery and the user should not be told the
+                    # photo "didn't come out". A photo-only turn (the
+                    # companion wrote only a marker) produces no
+                    # companion message, so there is nothing to attach
+                    # to. Logged loudly because it is a real defect.
+                    print(
+                        "Photo rendered but could not attach to a "
+                        f"message (orphaned in gallery): "
+                        f"{result['artifact']['artifact_id']}"
+                    )
         finally:
             # Punch #35: every render clears the placeholder whether
             # it landed, failed, or threw — the counter can never leak.
-            RUNTIME_STATE.end_photo(failed=failed)
+            # Only a render that never produced a file counts as a
+            # failure; an orphaned success is not one.
+            RUNTIME_STATE.end_photo(failed=not rendered)
 
 
 def _start_photos_background(turn):

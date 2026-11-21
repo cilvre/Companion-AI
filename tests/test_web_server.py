@@ -1322,6 +1322,11 @@ def test_gallery_page_is_served(web_app):
     assert 'id="gallery-grid"' in html
     assert "/gallery.js" in html
 
+    # Click-to-enlarge preview ships with the page.
+    assert 'id="lightbox"' in html
+    assert 'id="lightbox-image"' in html
+    assert 'role="dialog"' in html
+
 
 def test_gallery_javascript_is_served(web_app):
     server, _, _, _ = web_app

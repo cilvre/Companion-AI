@@ -164,3 +164,17 @@ def test_prose_mentioning_note_is_preserved():
 
     assert clean == text
     assert descriptions == []
+
+
+def test_reconstruct_photo_marker():
+    from app.photo_markers import reconstruct_photo_marker
+
+    assert (
+        reconstruct_photo_marker("selfie photo, close-up")
+        == "[photo: selfie photo, close-up]"
+    )
+    assert reconstruct_photo_marker("  padded  ") == "[photo: padded]"
+    assert reconstruct_photo_marker("") is None
+    assert reconstruct_photo_marker("   ") is None
+    assert reconstruct_photo_marker(None) is None
+    assert reconstruct_photo_marker(123) is None

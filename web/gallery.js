@@ -25,6 +25,68 @@ const refreshButton = document.querySelector(
   "#gallery-refresh"
 );
 
+const lightbox = document.querySelector(
+  "#lightbox"
+);
+
+const lightboxImage = document.querySelector(
+  "#lightbox-image"
+);
+
+const lightboxCaption = document.querySelector(
+  "#lightbox-caption"
+);
+
+const lightboxClose = document.querySelector(
+  "#lightbox-close"
+);
+
+
+function openLightbox(image) {
+  lightboxImage.src = image.url;
+  lightboxImage.alt = image.prompt || "Companion photo";
+  lightboxCaption.textContent = (
+    formatPhotoDate(image.created_at)
+    + (image.prompt ? " — " + image.prompt : "")
+  );
+  lightbox.hidden = false;
+  document.body.classList.add("lightbox-open");
+  lightboxClose.focus();
+}
+
+
+function closeLightbox() {
+  lightbox.hidden = true;
+  lightboxImage.removeAttribute("src");
+  document.body.classList.remove("lightbox-open");
+}
+
+
+lightboxClose.addEventListener(
+  "click",
+  closeLightbox
+);
+
+// Click anywhere on the backdrop to dismiss; clicks on the photo
+// itself pass through to nothing (the figure is inert).
+lightbox.addEventListener(
+  "click",
+  (event) => {
+    if (event.target === lightbox) {
+      closeLightbox();
+    }
+  }
+);
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && !lightbox.hidden) {
+      closeLightbox();
+    }
+  }
+);
+
 
 function showGalleryError(message) {
   galleryError.textContent = message;
@@ -64,6 +126,28 @@ function buildPhotoCard(image) {
   img.src = image.url;
   img.alt = image.prompt || "Companion photo";
   img.loading = "lazy";
+  img.title = "Click to preview";
+
+  // Click-to-enlarge: the thumbnail opens a full-size preview so a
+  // grid of squares is not the only way to actually see a photo.
+  img.tabIndex = 0;
+  img.setAttribute("role", "button");
+
+  img.addEventListener(
+    "click",
+    () => openLightbox(image)
+  );
+
+  img.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openLightbox(image);
+      }
+    }
+  );
+
   card.appendChild(img);
 
   const caption = document.createElement("figcaption");

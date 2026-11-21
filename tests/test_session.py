@@ -2116,3 +2116,122 @@ def test_message_images_map_without_durable_store():
     assert companion_session.message_images_map(
         ["msg-1"]
     ) == {}
+
+
+def test_photo_only_turn_creates_companion_message(
+    monkeypatch,
+    tmp_path,
+):
+    # A photo-only turn must create a durable companion message so
+    # the rendered image has something to attach to; otherwise the
+    # photo is orphaned in the gallery and the turn looks lost.
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+    RuntimeConversationStore(db)
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text", runtime_store=None,
+        include_temporal_context=False, current_at=None: CompanionTurn(
+            user_text=user_text,
+            response_text=None,
+            source=source,
+            kind="photo",
+            photo_requests=("selfie photo, close-up",),
+        ),
+    )
+
+    turn = companion_session.submit("send me a photo")
+
+    assert turn.kind == "photo"
+
+    entries = companion_session.transcript()
+
+    companion_entries = [
+        entry
+        for entry in entries
+        if entry.role == "companion"
+    ]
+
+    assert len(companion_entries) == 1
+    assert companion_entries[0].text == (
+        "[photo: selfie photo, close-up]"
+    )
+    assert companion_entries[0].kind == "photo"
+
+    # The photo thread can now find a message to attach to.
+    assert companion_session.attach_last_image_to_message(
+        "artifact-1",
+        caption="selfie photo, close-up",
+    )
+
+    images = companion_session.message_images_map(
+        [
+            entry.message_id
+            for entry in companion_entries
+        ]
+    )
+
+    assert images == {
+        companion_entries[0].message_id: ("artifact-1",),
+    }
+
+
+def test_photo_only_turn_history_shows_marker_once(
+    monkeypatch,
+    tmp_path,
+):
+    # Model-facing history must show the marker exactly once: the
+    # photo-only message already stores it verbatim, so the
+    # annotation path must not append a second copy.
+    from app.context_history import load_context_history
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+    store = RuntimeConversationStore(db)
+
+    companion_session = session.CompanionSession(
+        runtime_db=db
+    )
+
+    monkeypatch.setattr(
+        session,
+        "process_companion_turn",
+        lambda user_text, source="text", runtime_store=None,
+        include_temporal_context=False, current_at=None: CompanionTurn(
+            user_text=user_text,
+            response_text=None,
+            source=source,
+            kind="photo",
+            photo_requests=("selfie photo, close-up",),
+        ),
+    )
+
+    companion_session.submit("send me a photo")
+
+    # Attach the image so the caption provenance exists.
+    companion_session.attach_last_image_to_message(
+        "artifact-1",
+        caption="selfie photo, close-up",
+    )
+
+    history = load_context_history(store)
+
+    assert len(history) == 1
+
+    assistant_content = history[0].messages[1].content
+
+    assert assistant_content.count("[photo:") == 1
+    assert assistant_content == (
+        "[photo: selfie photo, close-up]"
+    )

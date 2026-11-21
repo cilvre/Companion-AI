@@ -624,6 +624,17 @@ function updateMicrophoneIdlePresentation() {
 }
 
 
+function stripPhotoMarkers(text) {
+  // Mirror of app/photo_markers.py: the marker is machine-readable
+  // intent, not prose. A photo-only message stores the reconstructed
+  // marker as its durable text so the image has a message to live
+  // on; the user sees the photo, never the syntax.
+  return text
+    .replace(/\[\s*photo\s*:[^\]\n]*\]\s*/gi, "")
+    .trim();
+}
+
+
 function buildMessageImages(artifactIds) {
   const images = document.createElement("div");
   images.className = "message-images";
@@ -825,6 +836,22 @@ function applyEntryImages(row, entry) {
     column.appendChild(
       buildMessageImages(entry.images)
     );
+
+    // Images can land after the bubble first rendered (a photo-only
+    // turn's marker text strips to nothing). Re-strip the marker;
+    // the photo itself is the content and renders in its own
+    // container below. A row hidden as empty stays hidden only while
+    // it has neither text nor images — this branch has images, so
+    // reveal it.
+    const bubble = column.querySelector(".message-bubble");
+
+    if (bubble) {
+      bubble.textContent = stripPhotoMarkers(
+        bubble.textContent
+      );
+    }
+
+    row.classList.remove("message-row-empty");
   }
 }
 
@@ -854,12 +881,32 @@ function createMessageEntry(entry) {
       : "user-bubble",
   ].join(" ");
 
-  bubble.textContent = entry.text;
+  const hasImages = (
+    Array.isArray(entry.images)
+    && entry.images.length > 0
+  );
+
+  // A photo-only message's stored text is the marker itself; the
+  // user sees the photo, never the syntax. If rendering failed and
+  // no image arrived, the stripped bubble is empty, so hide it: the
+  // photo-status placeholder already tells the user the photo did
+  // not come out, and an empty bubble would just be a blank box.
+  const displayText = stripPhotoMarkers(entry.text);
+
+  bubble.textContent = displayText;
+
+  if (!displayText && !hasImages) {
+    // Nothing to show at all (photo-only turn whose render failed):
+    // hide the whole row, not just the bubble, so no orphan name tag
+    // is left behind. The photo-status placeholder reports the
+    // failure instead.
+    row.classList.add("message-row-empty");
+  }
 
   column.appendChild(name);
   column.appendChild(bubble);
 
-  if (Array.isArray(entry.images) && entry.images.length) {
+  if (hasImages) {
     column.appendChild(
       buildMessageImages(entry.images)
     );

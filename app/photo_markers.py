@@ -64,3 +64,28 @@ def extract_photo_markers(text):
     clean = re.sub(r"\n{3,}", "\n\n", clean)
 
     return (clean.strip(), descriptions)
+
+
+def reconstruct_photo_marker(caption):
+    """
+    Rebuild the literal photo marker the companion originally wrote.
+
+    The marker is stripped from stored text at parse time, so durable
+    history shows the companion claiming a photo without the syntax
+    that made it real. Models imitate their own history: they copy the
+    claim and skip the mechanism. Restoring the marker in model-facing
+    history teaches the cause, not just the outcome.
+
+    Returns None for a missing or blank caption so callers can fall
+    back to the outcome-only annotation.
+    """
+
+    if not isinstance(caption, str):
+        return None
+
+    caption = caption.strip()
+
+    if not caption:
+        return None
+
+    return f"[photo: {caption}]"
