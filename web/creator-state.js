@@ -3,6 +3,12 @@
 // classic scripts by creator.html; shared global scope by design).
 
 
+// Signature of the creator payload from the last full render. Polls
+// that return an identical payload skip the rebuild entirely instead
+// of replacing the stage and flickering (UX checklist #24).
+let lastRenderedCreatorSignature = null;
+
+
 async function transitionCreatorState(
   creator,
   direction
@@ -168,6 +174,10 @@ function renderCreatorState(
     preserveError = false,
   } = {}
 ) {
+  lastRenderedCreatorSignature = JSON.stringify(
+    creator
+  );
+
   if (!preserveError) {
     clearCreatorError();
   }
@@ -388,6 +398,7 @@ async function loadCreatorState(
   {
     preserveError = false,
     preserveQuestionForm = false,
+    isPoll = false,
   } = {}
 ) {
   const pollOriginStage = (
@@ -512,6 +523,20 @@ async function loadCreatorState(
 
         return;
       }
+    }
+
+    if (
+      isPoll
+      && JSON.stringify(payload.creator)
+        === lastRenderedCreatorSignature
+    ) {
+      // Nothing changed since the last full render; rebuilding the
+      // stage would only flicker it. Keep polling instead.
+      scheduleSynthesisPoll(
+        payload.creator
+      );
+
+      return;
     }
 
     // The authoritative stage/question actually changed, such as the

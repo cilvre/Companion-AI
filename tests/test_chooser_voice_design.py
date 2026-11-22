@@ -3684,6 +3684,37 @@ def test_browser_creator_voice_candidate_discard_route(
         thread.join(timeout=2)
 
 
+def test_poll_skips_rebuild_when_state_unchanged():
+    # UX checklist #24: the 700ms poll rebuilt the whole stage every
+    # tick, making the page stutter. Identical poll payloads now skip
+    # the rebuild and just reschedule the poll.
+    javascript = creator_javascript_from_disk()
+
+    assert "lastRenderedCreatorSignature" in javascript
+    assert "isPoll" in javascript
+    assert "isPoll: true" in javascript
+
+    state_start = javascript.index(
+        "async function loadCreatorState("
+    )
+    state_body = javascript[state_start:]
+
+    skip = state_body.index(
+        "=== lastRenderedCreatorSignature"
+    )
+    full_render = state_body.index(
+        "renderCreatorState(\n      payload.creator,"
+    )
+    assert skip < full_render
+
+    # The skip path keeps polling so changes are still picked up.
+    reschedule = state_body.index(
+        "scheduleSynthesisPoll(",
+        skip,
+    )
+    assert reschedule < full_render
+
+
 def test_clone_hub_option_communicates_coming_soon():
     # UX checklist #19: cloning is intentionally not in this build,
     # so the hub button and subflow say "coming soon" instead of

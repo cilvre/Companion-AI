@@ -515,6 +515,7 @@ function scheduleSynthesisPoll(
       loadCreatorState({
         preserveError: true,
         preserveQuestionForm,
+        isPoll: true,
       });
     },
     700
