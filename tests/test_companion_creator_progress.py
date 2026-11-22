@@ -38,12 +38,12 @@ def test_section_and_overall_progress_are_separate():
 
     assert progress.section_percent == 50
 
-    # Basics contributes 8% and halfway through the 14% personality
+    # Basics contributes 6% and halfway through the 14% personality
     # stage contributes another 7%.
-    assert progress.overall_percent == 15
+    assert progress.overall_percent == 13
 
     assert progress.stage_number == 2
-    assert progress.stage_count == 11
+    assert progress.stage_count == 12
 
 
 def test_completed_section_is_full_when_revisited():
@@ -61,7 +61,10 @@ def test_completed_section_is_full_when_revisited():
 
     assert progress.section_percent == 100
 
-    assert progress.overall_percent == 32
+    # Basics 6 + personality 14 + conversation 10. The revisited
+    # personality stage counts complete, so its section fraction
+    # adds nothing further.
+    assert progress.overall_percent == 30
 
 
 def test_overall_floor_prevents_backwards_jump():

@@ -478,6 +478,47 @@ def resolve_current_creator_section(
 
 
 
+def confirm_basics_and_naming(
+    server,
+):
+    """Confirm basics, then jump to naming and confirm it.
+
+    Identity synthesis needs revisions from both stages since the
+    display_name question moved to its own naming stage (Nov 7
+    reorder). Returns the naming continue payload; the session lands
+    on starting_context afterwards.
+    """
+    resolve_current_creator_section(
+        server
+    )
+
+    post_json(
+        server,
+        "/api/creator/continue",
+        {},
+    )
+
+    creator_state = (
+        server
+        .chooser_state
+        .creator_state()
+    )
+
+    creator_state.session().go_to_question(
+        "display_name"
+    )
+
+    resolve_current_creator_section(
+        server
+    )
+
+    return post_json(
+        server,
+        "/api/creator/continue",
+        {},
+    )
+
+
 def wait_for_synthesis_status(
     creator_state,
     output,

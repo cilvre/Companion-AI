@@ -441,7 +441,7 @@ def test_cli_records_failed_output_and_returns_nonzero(
         nonlocal calls
         calls += 1
 
-        if calls == 1:
+        if output_from_payload(json) == "identity":
             return FakeResponse(
                 content="not valid json"
             )

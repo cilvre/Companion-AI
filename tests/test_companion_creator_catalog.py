@@ -2,6 +2,7 @@ from app.creator.catalog import (
     BASICS_QUESTIONS,
     CONVERSATION_QUESTIONS,
     DEFAULT_CREATOR_QUESTIONNAIRE,
+    NAMING_QUESTIONS,
     OWN_LIFE_QUESTIONS,
     PERSONALITY_QUESTIONS,
     RELATIONSHIP_QUESTIONS,
@@ -23,16 +24,33 @@ def question(
 
 
 def test_basics_have_expected_question_order():
+    # The flow opens on low-friction structured picks; the freeform
+    # identity question lands after them (Nov 7 review, G2).
     assert [
         item.id
         for item in BASICS_QUESTIONS
     ] == [
-        "display_name",
-        "identity_concept",
         "overall_presence",
         "overall_presence_other",
+        "identity_concept",
         "essential_identity_detail",
     ]
+
+
+def test_naming_stage_holds_only_display_name():
+    # The name is asked late (G1/G3): after every persona section and
+    # just before starting context, where names can be referenced.
+    assert [
+        item.id
+        for item in NAMING_QUESTIONS
+    ] == [
+        "display_name",
+    ]
+
+    assert all(
+        item.stage_id == "naming"
+        for item in NAMING_QUESTIONS
+    )
 
 
 def test_creator_does_not_ask_for_technical_id():
@@ -306,6 +324,7 @@ def test_catalog_contains_all_questionnaire_sections():
         "relationship",
         "own_life",
         "voice_presentation",
+        "naming",
         "starting_context",
     }
 
@@ -320,6 +339,7 @@ def test_default_catalog_is_accepted_by_questionnaire_model():
             + RELATIONSHIP_QUESTIONS
             + OWN_LIFE_QUESTIONS
             + VOICE_PRESENTATION_QUESTIONS
+            + NAMING_QUESTIONS
             + STARTING_CONTEXT_QUESTIONS
         )
     )

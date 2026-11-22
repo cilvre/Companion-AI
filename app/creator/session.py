@@ -843,10 +843,52 @@ class CreationSession:
             or len(completed)
             < stage_index
         ):
-            raise ValueError(
-                "restored completed stages do not "
-                "match the current creation stage"
+            # A questionnaire reorder can insert new stages into a
+            # durable draft's completed prefix. An inserted stage
+            # counts as completed when every visible question is
+            # already resolved (forward progress only advances past
+            # fully answered sections), then the prefix rule is
+            # re-checked before accepting the resume.
+            repaired = [
+                stage_id
+                for stage_id
+                in completed
+            ]
+
+            for stage_id in stage_order[:stage_index]:
+                if stage_id in repaired:
+                    continue
+
+                if (
+                    stage_id
+                    in QUESTIONNAIRE_STAGE_IDS
+                    and session.section_progress(
+                        stage_id
+                    ).complete
+                ):
+                    repaired.append(
+                        stage_id
+                    )
+
+            completed = tuple(
+                stage_id
+                for stage_id
+                in stage_order
+                if stage_id in repaired
             )
+
+            if (
+                completed
+                != stage_order[
+                    :len(completed)
+                ]
+                or len(completed)
+                < stage_index
+            ):
+                raise ValueError(
+                    "restored completed stages do not "
+                    "match the current creation stage"
+                )
 
         session._completed_stages = set(
             completed
@@ -891,14 +933,29 @@ class CreationSession:
                     current_question_id
                     not in visible_ids
                 ):
-                    raise ValueError(
-                        "restored current question is "
-                        "not visible in the current stage"
-                    )
+                    if (
+                        current_question_id
+                        is not None
+                        and current_question_id
+                        not in known_question_ids
+                    ):
+                        raise ValueError(
+                            "restored current question "
+                            "is unknown: "
+                            f"{current_question_id!r}"
+                        )
 
-                session._current_question_id = (
-                    current_question_id
-                )
+                    # A questionnaire reorder can strand a durable
+                    # cursor on a question that now belongs to a
+                    # different stage. Repair to the first unresolved
+                    # question of the stored stage instead of failing
+                    # the resume; answers themselves are re-validated
+                    # above and remain authoritative.
+                    session._repair_current_question()
+                else:
+                    session._current_question_id = (
+                        current_question_id
+                    )
 
             else:
                 if current_question_id is not None:

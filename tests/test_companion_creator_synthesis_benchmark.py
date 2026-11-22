@@ -520,7 +520,7 @@ def test_presentation_canary_reaches_only_presentation_request():
 
 
 def test_benchmark_continues_after_contract_failure():
-    calls = 0
+    poisoned = [False]
 
     def fake_post(
         url,
@@ -528,10 +528,12 @@ def test_benchmark_continues_after_contract_failure():
         json,
         timeout,
     ):
-        nonlocal calls
-        calls += 1
-
-        if calls == 1:
+        if (
+            output_from_payload(json)
+            == "identity"
+            and not poisoned[0]
+        ):
+            poisoned[0] = True
             return response(
                 "not json"
             )
@@ -606,7 +608,7 @@ def test_truncation_metadata_is_preserved_on_failure():
         nonlocal calls
         calls += 1
 
-        if calls == 1:
+        if output_from_payload(json) == "identity":
             output = output_from_payload(
                 json
             )
@@ -840,7 +842,7 @@ def test_benchmark_preserves_raw_contract_failure_content():
         nonlocal calls
         calls += 1
 
-        if calls == 1:
+        if output_from_payload(json) == "identity":
             return response(
                 raw_content
             )

@@ -31,10 +31,6 @@ def identity_provenance(
                 revision_number=revision_number,
                 bindings=(
                     SemanticBinding(
-                        "identity.display_name",
-                        "Mara",
-                    ),
-                    SemanticBinding(
                         "persona.identity_summary",
                         (
                             "Quiet and "
@@ -44,6 +40,16 @@ def identity_provenance(
                     SemanticBinding(
                         "persona.identity_notes",
                         identity_notes,
+                    ),
+                ),
+            ),
+            StageInputProjection(
+                stage_id="naming",
+                revision_number=revision_number,
+                bindings=(
+                    SemanticBinding(
+                        "identity.display_name",
+                        "Mara",
                     ),
                 ),
             ),

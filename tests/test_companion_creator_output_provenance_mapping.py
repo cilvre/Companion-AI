@@ -496,12 +496,12 @@ def test_missing_required_revision_fails_closed():
 def test_revision_key_must_match_revision_stage():
     answers = resolved_answers()
 
-    basics = revisions_for_output(
+    revisions = revisions_for_output(
         SynthesisOutput.IDENTITY,
         answers,
-    )[
-        "basics"
-    ]
+    )
+
+    basics = revisions["basics"]
 
     wrong = SectionRevision(
         number=basics.number,
@@ -520,6 +520,7 @@ def test_revision_key_must_match_revision_stage():
             SynthesisOutput.IDENTITY,
             {
                 "basics": wrong,
+                "naming": revisions["naming"],
             },
         )
 

@@ -261,8 +261,14 @@ def _ready_basics_and_personality(
         answers,
     )
 
+    naming = _revision(
+        "naming",
+        answers,
+    )
+
     revisions = {
         "basics": basics,
+        "naming": naming,
     }
 
     state = SectionSynthesisState.empty()
@@ -334,8 +340,14 @@ def test_basics_generates_identity_before_personality_is_available():
         answers,
     )
 
+    naming = _revision(
+        "naming",
+        answers,
+    )
+
     revisions = {
         "basics": basics,
+        "naming": naming,
     }
 
     plan = plan_confirmed_section(
@@ -507,7 +519,7 @@ def test_identity_only_basics_edit_does_not_regenerate_personality():
         _answers,
         basics,
         personality,
-        _revisions,
+        prior_revisions,
         state,
     ) = _ready_basics_and_personality()
 
@@ -526,8 +538,8 @@ def test_identity_only_basics_edit_does_not_regenerate_personality():
     )
 
     revisions = {
+        **prior_revisions,
         "basics": changed_basics,
-        "personality": personality,
     }
 
     plan = plan_confirmed_section(
@@ -551,7 +563,7 @@ def test_presence_edit_regenerates_personality_not_identity():
         _answers,
         basics,
         personality,
-        _revisions,
+        prior_revisions,
         state,
     ) = _ready_basics_and_personality(
         overrides={
@@ -576,8 +588,8 @@ def test_presence_edit_regenerates_personality_not_identity():
     )
 
     revisions = {
+        **prior_revisions,
         "basics": changed_basics,
-        "personality": personality,
     }
 
     plan = plan_confirmed_section(
@@ -604,8 +616,14 @@ def test_failed_generation_waits_for_explicit_retry():
         answers,
     )
 
+    naming = _revision(
+        "naming",
+        answers,
+    )
+
     revisions = {
         "basics": basics,
+        "naming": naming,
     }
 
     plan = plan_confirmed_section(
@@ -810,8 +828,14 @@ def test_late_result_cannot_replace_new_attempt():
         first_answers,
     )
 
+    naming = _revision(
+        "naming",
+        first_answers,
+    )
+
     first_revisions = {
         "basics": first_revision,
+        "naming": naming,
     }
 
     first_plan = plan_confirmed_section(
@@ -839,6 +863,7 @@ def test_late_result_cannot_replace_new_attempt():
 
     second_revisions = {
         "basics": second_revision,
+        "naming": naming,
     }
 
     second_plan = plan_confirmed_section(
@@ -887,6 +912,7 @@ def _ready_all_outputs():
         "relationship",
         "own_life",
         "voice_presentation",
+        "naming",
     ):
         revision = _revision(
             stage_id,

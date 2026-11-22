@@ -9,7 +9,8 @@ from tests.chooser_support import (
     DEFAULT_CREATOR_QUESTIONNAIRE, Event, FakeCreatorResourceLifecycle,
     FakeCreatorSynthesisBackend, HTTPError, Request, SectionSynthesisState,
     Thread, chooser, chooser_server, complete_browser_creator_to_review,
-    complete_browser_creator_with_voice, creator_answer_for, json,
+    complete_browser_creator_with_voice, confirm_basics_and_naming,
+    creator_answer_for, json,
     make_profile, post_json, read_json, redirect_browser_creation_storage,
     resolve_current_creator_section, server_url, urlopen,
     wait_for_synthesis_status
@@ -253,7 +254,7 @@ def test_creator_state_exposes_current_questionnaire_section(
 
     assert creator[
         "current_question_id"
-    ] == "display_name"
+    ] == "overall_presence"
 
     assert creator[
         "section_progress"
@@ -281,11 +282,11 @@ def test_creator_state_exposes_current_questionnaire_section(
 
     assert first[
         "id"
-    ] == "display_name"
+    ] == "overall_presence"
 
     assert first[
         "kind"
-    ] == "short_text"
+    ] == "multi_choice"
 
     assert first[
         "required"
@@ -352,12 +353,21 @@ def test_creator_answer_normalizes_and_advances_within_section(
         {},
     )
 
+    post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": "overall_presence",
+            "answer": ["quiet"],
+        },
+    )
+
     payload = post_json(
         chooser_server,
         "/api/creator/answer",
         {
-            "question_id": "display_name",
-            "answer": "  Rowan   Vale  ",
+            "question_id": "identity_concept",
+            "answer": "A thoughtful person.   ",
         },
     )
 
@@ -373,14 +383,14 @@ def test_creator_answer_normalizes_and_advances_within_section(
 
     assert creator[
         "current_question_id"
-    ] != "display_name"
+    ] != "identity_concept"
 
     first = next(
         question
         for question
         in creator["questions"]
         if question["id"]
-        == "display_name"
+        == "identity_concept"
     )
 
     assert first[
@@ -389,7 +399,7 @@ def test_creator_answer_normalizes_and_advances_within_section(
 
     assert first[
         "answer"
-    ] == "Rowan Vale"
+    ] == "A thoughtful person."
 
     # Answering alone does not confirm/complete the section.
     assert "basics" not in creator[
@@ -419,8 +429,8 @@ def test_creator_rejects_stale_question_submission(
         chooser_server,
         "/api/creator/answer",
         {
-            "question_id": "display_name",
-            "answer": "Rowan",
+            "question_id": "overall_presence",
+            "answer": ["quiet"],
         },
     )
 
@@ -431,8 +441,8 @@ def test_creator_rejects_stale_question_submission(
             chooser_server,
             "/api/creator/answer",
             {
-                "question_id": "display_name",
-                "answer": "Ember",
+                "question_id": "overall_presence",
+                "answer": ["gentle"],
             },
         )
 
@@ -464,7 +474,7 @@ def test_creator_answer_uses_domain_validation(
             chooser_server,
             "/api/creator/answer",
             {
-                "question_id": "display_name",
+                "question_id": "overall_presence",
                 "answer": 123,
             },
         )
@@ -556,7 +566,7 @@ def test_creator_cannot_skip_required_question(
             chooser_server,
             "/api/creator/skip",
             {
-                "question_id": "display_name",
+                "question_id": "overall_presence",
             },
         )
 
@@ -678,10 +688,33 @@ def test_creator_continue_confirms_revision_and_advances(
     assert (
         revision.snapshot
         .answer_mapping()[
-            "display_name"
+            "identity_concept"
         ]
-        == "Rowan Vale"
+        == "A concrete creator answer."
     )
+
+    # Identity synthesis waits for the naming stage, which now owns
+    # display_name. Jump ahead, resolve it, and confirm.
+    creator_state.session().go_to_question(
+        "display_name"
+    )
+
+    resolve_current_creator_section(
+        chooser_server
+    )
+
+    payload = post_json(
+        chooser_server,
+        "/api/creator/continue",
+        {},
+    )
+
+    assert payload[
+        "confirmed_revision"
+    ] == {
+        "stage_id": "naming",
+        "number": 1,
+    }
 
     identity = (
         creator_state
@@ -746,7 +779,7 @@ def test_creator_reconfirm_unchanged_section_preserves_revision(
     )
 
     creator_state.session().go_to_question(
-        "display_name"
+        "identity_concept"
     )
 
     payload = post_json(
@@ -798,12 +831,12 @@ def test_creator_changed_section_creates_next_revision(
     )
 
     creator_state.session().go_to_question(
-        "display_name"
+        "identity_concept"
     )
 
     creator_state.answer_current(
-        "display_name",
-        "Ember Vale",
+        "identity_concept",
+        "A warm, wry, deliberate person.",
     )
 
     payload = post_json(
@@ -824,9 +857,9 @@ def test_creator_changed_section_creates_next_revision(
     assert (
         revision.snapshot
         .answer_mapping()[
-            "display_name"
+            "identity_concept"
         ]
-        == "Ember Vale"
+        == "A warm, wry, deliberate person."
     )
 
     assert payload[
@@ -1163,14 +1196,8 @@ def test_creator_continue_returns_while_synthesis_is_running(
             {},
         )
 
-        resolve_current_creator_section(
+        payload = confirm_basics_and_naming(
             server
-        )
-
-        payload = post_json(
-            server,
-            "/api/creator/continue",
-            {},
         )
 
         assert backend.synthesis_started.wait(
@@ -1183,7 +1210,7 @@ def test_creator_continue_returns_while_synthesis_is_running(
             "stage"
         ][
             "id"
-        ] == "personality"
+        ] == "starting_context"
 
         assert payload[
             "creator"
@@ -1279,14 +1306,8 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             {},
         )
 
-        resolve_current_creator_section(
+        payload = confirm_basics_and_naming(
             server
-        )
-
-        payload = post_json(
-            server,
-            "/api/creator/continue",
-            {},
         )
 
         assert payload[
@@ -1295,7 +1316,7 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             "stage"
         ][
             "id"
-        ] == "personality"
+        ] == "starting_context"
 
         creator_state = (
             server
@@ -1337,7 +1358,7 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             "stage"
         ][
             "id"
-        ] == "personality"
+        ] == "starting_context"
 
         assert current[
             "synthesis"
@@ -1402,14 +1423,8 @@ def test_successful_retry_clears_synthesis_failure_streak(
             {},
         )
 
-        resolve_current_creator_section(
+        confirm_basics_and_naming(
             server
-        )
-
-        post_json(
-            server,
-            "/api/creator/continue",
-            {},
         )
 
         creator_state = (
@@ -1511,14 +1526,8 @@ def test_three_consecutive_synthesis_failures_block_progression(
             {},
         )
 
-        resolve_current_creator_section(
+        confirm_basics_and_naming(
             server
-        )
-
-        post_json(
-            server,
-            "/api/creator/continue",
-            {},
         )
 
         creator_state = (
@@ -1593,7 +1602,7 @@ def test_three_consecutive_synthesis_failures_block_progression(
             "stage"
         ][
             "id"
-        ] == "personality"
+        ] == "starting_context"
 
         assert payload[
             "creator"
@@ -1632,7 +1641,7 @@ def test_three_consecutive_synthesis_failures_block_progression(
             "stage"
         ][
             "id"
-        ] == "conversation"
+        ] == "persona_synthesis"
     finally:
         server.shutdown()
         server.server_close()
@@ -1805,14 +1814,8 @@ def test_confirmed_creator_section_autosaves_generation_checkpoint(
         .creator_state()
     )
 
-    resolve_current_creator_section(
+    payload = confirm_basics_and_naming(
         chooser_server
-    )
-
-    payload = post_json(
-        chooser_server,
-        "/api/creator/continue",
-        {},
     )
 
     draft_id = payload[
@@ -1822,6 +1825,14 @@ def test_confirmed_creator_section_autosaves_generation_checkpoint(
     ][
         "id"
     ]
+
+    wait_for_synthesis_status(
+        chooser_server
+        .chooser_state
+        .creator_state(),
+        "identity",
+        "ready",
+    )
 
     draft = (
         chooser_server
@@ -2129,17 +2140,18 @@ def test_resumed_stale_synthesis_can_be_retried(
 
     session = original.start()
 
-    while not session.section_progress().complete:
-        question = session.current_question()
+    def resolve_section():
+        while not session.section_progress().complete:
+            question = session.current_question()
 
-        assert question is not None
+            assert question is not None
 
-        original.answer_current(
-            question.id,
-            creator_answer_for(
-                question
-            ),
-        )
+            original.answer_current(
+                question.id,
+                creator_answer_for(
+                    question
+                ),
+            )
 
     monkeypatch.setattr(
         original,
@@ -2147,7 +2159,15 @@ def test_resumed_stale_synthesis_can_be_retried(
         lambda tasks, session_token: None,
     )
 
-    original.confirm_current_section()
+    # Confirm every questionnaire section in order so identity has
+    # both its basics and naming revisions while launches stay
+    # suppressed, leaving stale generations in the draft.
+    while (
+        session.current_stage.id
+        in chooser.QUESTIONNAIRE_STAGE_IDS
+    ):
+        resolve_section()
+        original.confirm_current_section()
 
     draft_id = original.draft_id()
 
@@ -2234,13 +2254,26 @@ def test_creator_drafts_api_exposes_only_resume_metadata(
         .current_question()
     )
 
-    assert question.id == "display_name"
+    assert question.id == "overall_presence"
 
     post_json(
         chooser_server,
         "/api/creator/answer",
         {
             "question_id": question.id,
+            "answer": ["quiet"],
+        },
+    )
+
+    creator_state.session().go_to_question(
+        "display_name"
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/answer",
+        {
+            "question_id": "display_name",
             "answer": "Rowan Vale",
         },
     )
@@ -2295,14 +2328,14 @@ def test_creator_drafts_api_exposes_only_resume_metadata(
         draft[
             "stage_id"
         ]
-        == "basics"
+        == "naming"
     )
 
     assert (
         draft[
             "stage_title"
         ]
-        == "The basics"
+        == "What to call them"
     )
 
     assert (
@@ -2401,12 +2434,14 @@ def test_creator_resume_api_restores_saved_draft(
         .current_question()
     )
 
+    assert question.id == "overall_presence"
+
     answered = post_json(
         chooser_server,
         "/api/creator/answer",
         {
             "question_id": question.id,
-            "answer": "Rowan Vale",
+            "answer": ["quiet"],
         },
     )
 
@@ -2415,6 +2450,8 @@ def test_creator_resume_api_restores_saved_draft(
     ][
         "current_question_id"
     ]
+
+    assert expected_question_id == "identity_concept"
 
     second = post_json(
         chooser_server,
@@ -2467,9 +2504,9 @@ def test_creator_resume_api_restores_saved_draft(
         .creator_state()
         .session()
         .answers[
-            "display_name"
+            "overall_presence"
         ]
-        == "Rowan Vale"
+        == ("quiet",)
     )
 
     assert (
@@ -3157,8 +3194,8 @@ def test_creator_back_endpoint_moves_to_previous_answered_question(
     )
 
     session.answer_question(
-        "display_name",
-        "Rowan Vale",
+        "overall_presence",
+        ("quiet",),
     )
 
     session.go_to_question(
@@ -3177,7 +3214,7 @@ def test_creator_back_endpoint_moves_to_previous_answered_question(
         ][
             "current_question_id"
         ]
-        == "display_name"
+        == "overall_presence"
     )
 
 
@@ -3203,8 +3240,8 @@ def test_creator_revisited_answer_advances_to_next_visible_question(
     )
 
     session.answer_question(
-        "display_name",
-        "Rowan Vale",
+        "overall_presence",
+        ("quiet",),
     )
 
     session.answer_question(
@@ -3216,12 +3253,12 @@ def test_creator_revisited_answer_advances_to_next_visible_question(
     )
 
     session.go_to_question(
-        "display_name"
+        "overall_presence"
     )
 
     creator_state.answer_current(
-        "display_name",
-        "Ember Vale",
+        "overall_presence",
+        ("grounded",),
     )
 
     assert (

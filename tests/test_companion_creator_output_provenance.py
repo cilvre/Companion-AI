@@ -28,16 +28,22 @@ def identity_provenance(
                 revision_number=revision_number,
                 bindings=(
                     SemanticBinding(
-                        "identity.display_name",
-                        display_name,
-                    ),
-                    SemanticBinding(
                         "persona.identity_summary",
                         identity_summary,
                     ),
                     SemanticBinding(
                         "persona.identity_notes",
                         identity_notes,
+                    ),
+                ),
+            ),
+            StageInputProjection(
+                stage_id="naming",
+                revision_number=revision_number,
+                bindings=(
+                    SemanticBinding(
+                        "identity.display_name",
+                        display_name,
                     ),
                 ),
             ),
@@ -305,6 +311,16 @@ def test_output_requires_complete_input_paths():
             sources=(
                 StageInputProjection(
                     stage_id="basics",
+                    revision_number=1,
+                    bindings=(
+                        SemanticBinding(
+                            "persona.identity_summary",
+                            "Quiet and self-possessed.",
+                        ),
+                    ),
+                ),
+                StageInputProjection(
+                    stage_id="naming",
                     revision_number=1,
                     bindings=(
                         SemanticBinding(

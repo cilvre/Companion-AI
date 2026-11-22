@@ -65,75 +65,6 @@ def _scale(
 
 BASICS_QUESTIONS = (
     QuestionDefinition(
-        id="display_name",
-        stage_id="basics",
-        prompt="What should they be called?",
-        kind=QuestionKind.SHORT_TEXT,
-        binding=AnswerBinding(
-            "identity.display_name"
-        ),
-        help_text=(
-            "Choose the name you naturally want to see "
-            "and use when talking with them."
-        ),
-        examples=(
-            "Rowan",
-            "Mara Voss",
-            "Theo",
-            "June Mercer",
-        ),
-        placeholder=(
-            "The name you naturally want to call them..."
-        ),
-    ),
-    QuestionDefinition(
-        id="identity_concept",
-        stage_id="basics",
-        prompt="In your own words, who is this person?",
-        kind=QuestionKind.LONG_TEXT,
-        binding=AnswerBinding(
-            "persona.identity_summary"
-        ),
-        help_text=(
-            "Imagine describing them to someone who has "
-            "never met them. Capture their overall "
-            "character and presence rather than trying "
-            "to list every individual trait."
-        ),
-        examples=(
-            (
-                "A thoughtful, self-possessed person "
-                "with a strong independent streak and "
-                "a quiet curiosity about people."
-            ),
-            (
-                "An energetic, imaginative person who "
-                "is quick to laugh but takes serious "
-                "conversations seriously."
-            ),
-            (
-                "A grounded, observant person who "
-                "rarely rushes to judgment and prefers "
-                "genuine conversation over constant "
-                "chatter."
-            ),
-            (
-                "A restless, ambitious person with "
-                "strong opinions, sharp instincts, and "
-                "a habit of diving headfirst into "
-                "whatever catches their attention."
-            ),
-        ),
-        guidance_note=(
-            "You do not need to capture everything here. "
-            "The following sections will give their "
-            "personality much more shape."
-        ),
-        placeholder=(
-            "Describe the person you have in mind..."
-        ),
-    ),
-    QuestionDefinition(
         id="overall_presence",
         stage_id="basics",
         prompt=(
@@ -281,6 +212,53 @@ BASICS_QUESTIONS = (
         ),
         placeholder=(
             "Describe the quality that was missing..."
+        ),
+    ),
+    QuestionDefinition(
+        id="identity_concept",
+        stage_id="basics",
+        prompt="In your own words, who is this person?",
+        kind=QuestionKind.LONG_TEXT,
+        binding=AnswerBinding(
+            "persona.identity_summary"
+        ),
+        help_text=(
+            "Imagine describing them to someone who has "
+            "never met them. Capture their overall "
+            "character and presence rather than trying "
+            "to list every individual trait."
+        ),
+        examples=(
+            (
+                "A thoughtful, self-possessed person "
+                "with a strong independent streak and "
+                "a quiet curiosity about people."
+            ),
+            (
+                "An energetic, imaginative person who "
+                "is quick to laugh but takes serious "
+                "conversations seriously."
+            ),
+            (
+                "A grounded, observant person who "
+                "rarely rushes to judgment and prefers "
+                "genuine conversation over constant "
+                "chatter."
+            ),
+            (
+                "A restless, ambitious person with "
+                "strong opinions, sharp instincts, and "
+                "a habit of diving headfirst into "
+                "whatever catches their attention."
+            ),
+        ),
+        guidance_note=(
+            "You do not need to capture everything here. "
+            "The following sections will give their "
+            "personality much more shape."
+        ),
+        placeholder=(
+            "Describe the person you have in mind..."
         ),
     ),
     QuestionDefinition(
@@ -4229,6 +4207,32 @@ STARTING_CONTEXT_QUESTIONS = (
 )
 
 
+NAMING_QUESTIONS = (
+    QuestionDefinition(
+        id="display_name",
+        stage_id="naming",
+        prompt="What should they be called?",
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "identity.display_name"
+        ),
+        help_text=(
+            "Choose the name you naturally want to see "
+            "and use when talking with them."
+        ),
+        examples=(
+            "Rowan",
+            "Mara Voss",
+            "Theo",
+            "June Mercer",
+        ),
+        placeholder=(
+            "The name you naturally want to call them..."
+        ),
+    ),
+)
+
+
 DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
     BASICS_QUESTIONS
     + PERSONALITY_QUESTIONS
@@ -4236,5 +4240,6 @@ DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
     + RELATIONSHIP_QUESTIONS
     + OWN_LIFE_QUESTIONS
     + VOICE_PRESENTATION_QUESTIONS
+    + NAMING_QUESTIONS
     + STARTING_CONTEXT_QUESTIONS
 )
