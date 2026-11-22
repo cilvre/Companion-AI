@@ -17,6 +17,9 @@ let submitting = false;
 let oldestMessageId = null;
 let olderAvailable = false;
 let loadingOlder = false;
+let historyViewing = false;
+let windowHasNewer = false;
+let newestWindowMessageId = null;
 let isFirstRender = true;
 
 // Barge-in (milestone 7, increment 1): every companion speech element
@@ -1361,6 +1364,13 @@ async function syncTranscript() {
     return;
   }
 
+  if (historyViewing) {
+    // A jumped-to history window is a frozen slice of the past; live
+    // appends would strand new messages above unrelated old ones.
+    // Sending a message or "Back to latest" exits history viewing.
+    return;
+  }
+
   // Capture follow intent before any DOM change. The send flow removes
   // the temporary user row and thinking indicator (shrinking the
   // transcript) immediately before this runs, and freshly appended
@@ -1508,6 +1518,205 @@ transcript.addEventListener(
     }
 
     loadOlderMessages();
+  }
+);
+
+
+const historyDateInput = document.querySelector(
+  "#history-date"
+);
+
+const historyJumpButton = document.querySelector(
+  "#history-jump"
+);
+
+const historyNewerButton = document.querySelector(
+  "#history-newer"
+);
+
+const historyLatestButton = document.querySelector(
+  "#history-latest"
+);
+
+const historyStatus = document.querySelector(
+  "#history-status"
+);
+
+
+function clearMessageRows() {
+  transcript
+    .querySelectorAll("[data-message-id]")
+    .forEach((row) => row.remove());
+}
+
+
+function updateHistoryNavButtons() {
+  historyNewerButton.hidden = !windowHasNewer;
+  historyLatestButton.hidden = !historyViewing;
+}
+
+
+function resetHistoryView() {
+  historyViewing = false;
+  windowHasNewer = false;
+  newestWindowMessageId = null;
+  lastEntryId = 0;
+  oldestMessageId = null;
+  olderAvailable = false;
+  isFirstRender = true;
+  clearMessageRows();
+  historyStatus.hidden = true;
+  updateHistoryNavButtons();
+}
+
+
+function renderHistoryWindow(entries) {
+  clearMessageRows();
+
+  for (const entry of entries) {
+    insertBeforeThinking(
+      createMessageEntry(entry)
+    );
+  }
+
+  oldestMessageId = entries[0].message_id;
+  newestWindowMessageId = (
+    entries[entries.length - 1].message_id
+  );
+
+  emptyState.hidden = true;
+
+  // A jumped-to window opens at its top: the oldest message of the
+  // requested period. The settle guard keeps the near-top scroll
+  // listener from immediately paging older content over the window.
+  transcript.style.scrollBehavior = "auto";
+  transcript.scrollTop = 0;
+  transcript.style.scrollBehavior = "";
+  beginInitialScrollSettle();
+}
+
+
+async function jumpToHistoryDate() {
+  const date = historyDateInput.value;
+
+  if (!date || loadingOlder) {
+    return;
+  }
+
+  loadingOlder = true;
+  historyJumpButton.disabled = true;
+  historyStatus.hidden = true;
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript/jump"
+      + `?date=${encodeURIComponent(date)}`
+      + "&limit=100"
+    );
+
+    if (!payload.entries.length) {
+      historyStatus.textContent = (
+        "No messages on or after that date."
+      );
+      historyStatus.hidden = false;
+      return;
+    }
+
+    historyViewing = true;
+    windowHasNewer = Boolean(
+      payload.has_newer
+    );
+
+    olderAvailable = Boolean(
+      payload.has_older
+    );
+
+    renderHistoryWindow(payload.entries);
+    updateHistoryNavButtons();
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    loadingOlder = false;
+    historyJumpButton.disabled = false;
+  }
+}
+
+
+async function loadNewerMessages() {
+  if (
+    loadingOlder
+    || !windowHasNewer
+    || newestWindowMessageId === null
+  ) {
+    return;
+  }
+
+  loadingOlder = true;
+  historyNewerButton.disabled = true;
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript"
+      + `?after_message=${encodeURIComponent(
+          newestWindowMessageId
+        )}`
+      + "&limit=100"
+    );
+
+    if (!payload.entries.length) {
+      windowHasNewer = false;
+      updateHistoryNavButtons();
+      return;
+    }
+
+    for (const entry of payload.entries) {
+      insertBeforeThinking(
+        createMessageEntry(entry)
+      );
+    }
+
+    newestWindowMessageId = (
+      payload.entries[payload.entries.length - 1]
+        .message_id
+    );
+
+    windowHasNewer = Boolean(payload.has_more);
+
+    if (!windowHasNewer) {
+      // The window now reaches the newest message: live syncing can
+      // resume and new replies append normally again.
+      historyViewing = false;
+      lastEntryId = 0;
+      oldestMessageId = null;
+      olderAvailable = true;
+      syncTranscript();
+    }
+
+    updateHistoryNavButtons();
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    loadingOlder = false;
+    historyNewerButton.disabled = false;
+  }
+}
+
+
+historyJumpButton.addEventListener(
+  "click",
+  jumpToHistoryDate
+);
+
+historyNewerButton.addEventListener(
+  "click",
+  loadNewerMessages
+);
+
+historyLatestButton.addEventListener(
+  "click",
+  () => {
+    resetHistoryView();
+    syncTranscript();
   }
 );
 
@@ -1964,6 +2173,12 @@ messageForm.addEventListener(
     }
 
     clearError();
+
+    if (historyViewing) {
+      // Sending returns to the live conversation: drop the history
+      // window and let the next sync re-render the newest messages.
+      resetHistoryView();
+    }
 
     submitting = true;
 

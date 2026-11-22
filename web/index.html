@@ -87,6 +87,50 @@
       </header>
 
       <div
+        id="history-nav"
+        class="history-nav"
+      >
+        <input
+          type="date"
+          id="history-date"
+          class="history-date"
+          aria-label="Jump to a date in the conversation history"
+        />
+
+        <button
+          type="button"
+          id="history-jump"
+          class="history-jump"
+        >
+          Jump to date
+        </button>
+
+        <button
+          type="button"
+          id="history-newer"
+          class="history-newer"
+          hidden
+        >
+          Newer messages
+        </button>
+
+        <button
+          type="button"
+          id="history-latest"
+          class="history-latest"
+          hidden
+        >
+          Back to latest
+        </button>
+
+        <span
+          id="history-status"
+          class="history-status"
+          hidden
+        ></span>
+      </div>
+
+      <div
         id="transcript"
         class="transcript"
         aria-live="polite"

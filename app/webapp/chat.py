@@ -13,6 +13,7 @@ the same fixtures.
 
 import asyncio
 import json
+from datetime import datetime
 import mimetypes
 import os
 import tempfile
@@ -421,6 +422,25 @@ def create_chat_app():
             _enrich_entries_with_images(payload)
             return _json_response({"entries": payload, "has_more": has_more})
 
+        raw_after_message = query.get("after_message", [None])[0]
+        if raw_after_message is not None:
+            raw_limit = query.get("limit", ["100"])[0]
+            try:
+                limit = int(raw_limit)
+            except ValueError:
+                return _json_error("limit must be an integer")
+            try:
+                entries, has_more = (
+                    web_server.ACTIVE_SESSION.newer_messages(
+                        raw_after_message, limit=limit
+                    )
+                )
+            except (web_server.RuntimeConversationError, ValueError) as exc:
+                return _json_error(str(exc), status=400)
+            payload = list(entries)
+            _enrich_entries_with_images(payload)
+            return _json_response({"entries": payload, "has_more": has_more})
+
         raw_after = query.get("after", ["0"])[0]
         try:
             after = int(raw_after)
@@ -450,6 +470,57 @@ def create_chat_app():
             {
                 "entries": payload,
                 "older_available": web_server.ACTIVE_SESSION.older_available,
+            }
+        )
+
+    @app.get("/api/transcript/jump")
+    async def _transcript_jump(request: Request):
+        """Load a transcript window around one calendar date.
+
+        The date is interpreted as midnight in the server's local
+        time - the same local time the browser's date picker shows -
+        and the window is anchored at the oldest message at or after
+        that instant, reaching backwards when the tail runs short.
+        """
+
+        query = parse_qs(str(request.url.query))
+
+        raw_date = query.get("date", [None])[0]
+        if raw_date is None:
+            return _json_error("date is required")
+
+        try:
+            local_zone = datetime.now().astimezone().tzinfo
+            target = datetime.strptime(
+                raw_date, "%Y-%m-%d"
+            ).replace(tzinfo=local_zone)
+        except ValueError:
+            return _json_error(
+                "date must be formatted YYYY-MM-DD", status=400
+            )
+
+        raw_limit = query.get("limit", ["100"])[0]
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return _json_error("limit must be an integer")
+
+        try:
+            entries, has_older, has_newer = (
+                web_server.ACTIVE_SESSION.jump_to_time(
+                    target, limit=limit
+                )
+            )
+        except (web_server.RuntimeConversationError, ValueError) as exc:
+            return _json_error(str(exc), status=400)
+
+        payload = list(entries)
+        _enrich_entries_with_images(payload)
+        return _json_response(
+            {
+                "entries": payload,
+                "has_older": has_older,
+                "has_newer": has_newer,
             }
         )
 

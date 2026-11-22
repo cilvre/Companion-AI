@@ -1267,6 +1267,205 @@ def test_older_messages_returns_older_window_and_has_more(
     assert companion_session.transcript() == entries
 
 
+def test_jump_to_time_returns_window_around_target(
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    for index in range(6):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+            completed_at=base
+            + timedelta(
+                days=index,
+            ),
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=2,
+    )
+
+    entries, has_older, has_newer = (
+        companion_session.jump_to_time(
+            base + timedelta(
+                days=2,
+            ),
+            limit=2,
+        )
+    )
+
+    assert [
+        entry["text"]
+        for entry in entries
+    ] == [
+        "Question 2",
+        "Reply 2",
+    ]
+    assert has_older is True
+    assert has_newer is True
+
+
+def test_jump_to_time_past_newest_lands_on_latest_window(
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timedelta,
+        timezone,
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    for index in range(4):
+        store.save_completed_exchange(
+            f"Question {index}",
+            f"Reply {index}",
+            completed_at=base
+            + timedelta(
+                days=index,
+            ),
+        )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=2,
+    )
+
+    entries, has_older, has_newer = (
+        companion_session.jump_to_time(
+            base + timedelta(
+                days=90,
+            ),
+            limit=4,
+        )
+    )
+
+    assert [
+        entry["text"]
+        for entry in entries
+    ] == [
+        "Question 2",
+        "Reply 2",
+        "Question 3",
+        "Reply 3",
+    ]
+    assert has_older is True
+    assert has_newer is False
+
+
+def test_jump_to_time_on_empty_history_is_empty(
+    tmp_path,
+):
+    from datetime import (
+        datetime,
+        timezone,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+    )
+
+    entries, has_older, has_newer = (
+        companion_session.jump_to_time(
+            datetime(
+                2026,
+                10,
+                1,
+                tzinfo=timezone.utc,
+            )
+        )
+    )
+
+    assert entries == ()
+    assert has_older is False
+    assert has_newer is False
+
+
+def test_newer_messages_returns_newer_window_and_has_more(
+    tmp_path,
+):
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    db = tmp_path / "runtime.db"
+
+    store = RuntimeConversationStore(db)
+
+    first = store.save_completed_exchange(
+        "Question 0",
+        "Reply 0",
+    )
+    store.save_completed_exchange(
+        "Question 1",
+        "Reply 1",
+    )
+
+    companion_session = session.CompanionSession(
+        runtime_db=db,
+        restore_exchange_limit=1,
+    )
+
+    anchor = first.messages[0].message_id
+
+    newer, has_more = (
+        companion_session.newer_messages(
+            anchor,
+            limit=3,
+        )
+    )
+
+    assert [
+        entry["text"]
+        for entry in newer
+    ] == [
+        "Reply 0",
+        "Question 1",
+        "Reply 1",
+    ]
+    assert has_more is False
+
+
 def test_older_messages_reports_no_more_at_oldest_edge(
     tmp_path,
 ):

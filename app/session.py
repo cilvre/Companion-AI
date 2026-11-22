@@ -691,6 +691,211 @@ class CompanionSession:
             self._ensure_runtime_opened()
             return tuple(self._transcript)
 
+    def newer_messages(
+        self,
+        after_message_id,
+        *,
+        limit=100,
+    ):
+        """
+        Load a bounded window of durable messages newer than the
+        given anchor message.
+
+        Returns (entries, has_more). Entries are oldest first and are
+        plain presentation dictionaries; they do not consume or affect
+        the local presentation cursor used by entries_after().
+        """
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 200
+        ):
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 200"
+            )
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return (), False
+
+            views = (
+                self._runtime_store
+                .load_messages_after(
+                    after_message_id,
+                    limit,
+                )
+            )
+
+            if not views:
+                return (), False
+
+            has_more = (
+                self._runtime_store
+                .count_messages_after(
+                    views[-1].message_id
+                )
+                > 0
+            )
+
+            entries = tuple(
+                {
+                    "message_id": view.message_id,
+                    "exchange_id": view.exchange_id,
+                    "role": view.role,
+                    "text": view.text,
+                    "turn_source": view.exchange_source,
+                    "kind": view.exchange_kind,
+                    "created_at": (
+                        view.created_at.isoformat()
+                    ),
+                }
+                for view in views
+            )
+
+            return entries, has_more
+
+    def jump_to_time(
+        self,
+        target,
+        *,
+        limit=100,
+    ):
+        """
+        Load a bounded transcript window around one instant.
+
+        The window starts at the oldest message at or after the
+        target and extends forward up to the limit; when fewer
+        messages exist after the target, the window reaches backwards
+        so a jump near the newest history still fills the screen.
+        A target past the newest message lands on the newest window.
+
+        Returns (entries, has_older, has_newer). Entries are oldest
+        first presentation dictionaries and do not affect the live
+        presentation cursor.
+        """
+
+        if not isinstance(
+            target,
+            datetime,
+        ):
+            raise TypeError(
+                "target must be a datetime"
+            )
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 200
+        ):
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 200"
+            )
+
+        target = target.astimezone(timezone.utc)
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return (), False, False
+
+            anchor = (
+                self._runtime_store
+                .first_message_at_or_after(
+                    target
+                )
+            )
+
+            if anchor is None:
+                anchor = (
+                    self._runtime_store
+                    .last_message()
+                )
+
+                if anchor is None:
+                    return (), False, False
+
+                views = [
+                    *self._runtime_store
+                    .load_messages_before(
+                        anchor.message_id,
+                        limit - 1,
+                    ),
+                    anchor,
+                ]
+            else:
+                views = [
+                    anchor,
+                    *self._runtime_store
+                    .load_messages_after(
+                        anchor.message_id,
+                        limit - 1,
+                    ),
+                ]
+
+                if len(views) < limit:
+                    earlier = (
+                        self._runtime_store
+                        .load_messages_before(
+                            anchor.message_id,
+                            limit - len(views),
+                        )
+                    )
+
+                    views = [*earlier, *views]
+
+            has_older = (
+                self._runtime_store
+                .count_messages_before(
+                    views[0].message_id
+                )
+                > 0
+            )
+
+            has_newer = (
+                self._runtime_store
+                .count_messages_after(
+                    views[-1].message_id
+                )
+                > 0
+            )
+
+            entries = tuple(
+                {
+                    "message_id": view.message_id,
+                    "exchange_id": view.exchange_id,
+                    "role": view.role,
+                    "text": view.text,
+                    "turn_source": view.exchange_source,
+                    "kind": view.exchange_kind,
+                    "created_at": (
+                        view.created_at.isoformat()
+                    ),
+                }
+                for view in views
+            )
+
+            return entries, has_older, has_newer
+
     def entries_after(
         self,
         entry_id: int,

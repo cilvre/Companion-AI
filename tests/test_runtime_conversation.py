@@ -1913,3 +1913,130 @@ def test_seed_greeting_message_is_pruned_as_oldest(
 
     assert "greeting" not in kinds
     assert kinds == ["conversation", "conversation"]
+
+
+def test_load_messages_after_round_trips_newer_window(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    first = store.save_completed_exchange(
+        "one",
+        "uno",
+    )
+    store.save_completed_exchange(
+        "two",
+        "dos",
+    )
+
+    anchor = first.messages[0].message_id
+
+    views = store.load_messages_after(
+        anchor,
+        10,
+    )
+
+    assert [
+        view.text
+        for view in views
+    ] == ["uno", "two", "dos"]
+
+    assert store.count_messages_after(
+        views[-1].message_id
+    ) == 0
+
+    assert store.count_messages_after(
+        anchor
+    ) == 3
+
+
+def test_load_messages_after_unknown_anchor_fails_closed(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    store.save_completed_exchange(
+        "one",
+        "uno",
+    )
+
+    with pytest.raises(
+        conversation_module.RuntimeConversationError
+    ):
+        store.load_messages_after(
+            "missing-message",
+            10,
+        )
+
+    assert store.count_messages_after(
+        "missing-message"
+    ) == 0
+
+
+def test_first_message_at_or_after_and_last_message(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    base = datetime(
+        2026,
+        10,
+        1,
+        12,
+        0,
+        tzinfo=timezone.utc,
+    )
+
+    first = store.save_completed_exchange(
+        "one",
+        "uno",
+        completed_at=base,
+    )
+    second = store.save_completed_exchange(
+        "two",
+        "dos",
+        completed_at=base
+        + timedelta(
+            days=1,
+        ),
+    )
+
+    found = store.first_message_at_or_after(
+        base + timedelta(
+            hours=6,
+        )
+    )
+
+    assert found is not None
+    assert found.text == "two"
+    assert found.message_id == (
+        second.messages[0].message_id
+    )
+
+    assert store.first_message_at_or_after(
+        base - timedelta(
+            days=1,
+        )
+    ).message_id == first.messages[0].message_id
+
+    assert store.first_message_at_or_after(
+        base + timedelta(
+            days=30,
+        )
+    ) is None
+
+    last = store.last_message()
+
+    assert last.text == "dos"
+
+    empty = RuntimeConversationStore(
+        tmp_path / "empty.db"
+    )
+
+    assert empty.last_message() is None

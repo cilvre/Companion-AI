@@ -826,6 +826,8 @@ class ScrollbackFakeSession(FakeSession):
 
         self._older_available = True
         self.older_calls = []
+        self.newer_calls = []
+        self.jump_calls = []
 
     def older_messages(
         self,
@@ -874,6 +876,81 @@ class ScrollbackFakeSession(FakeSession):
                     ),
                 },
             ),
+            True,
+        )
+
+    def newer_messages(
+        self,
+        after_message_id,
+        *,
+        limit=100,
+    ):
+        self.newer_calls.append(
+            (after_message_id, limit)
+        )
+
+        if after_message_id != "known-anchor":
+            raise ValueError(
+                "Scrollback anchor message does "
+                "not exist."
+            )
+
+        return (
+            (
+                {
+                    "message_id": "newer-1",
+                    "exchange_id": "newer-exchange",
+                    "role": "user",
+                    "text": "Newer question",
+                    "turn_source": "text",
+                    "kind": "conversation",
+                    "created_at": (
+                        "2026-10-26T10:00:00+00:00"
+                    ),
+                },
+            ),
+            False,
+        )
+
+    def jump_to_time(
+        self,
+        target,
+        *,
+        limit=100,
+    ):
+        self.jump_calls.append(
+            (target, limit)
+        )
+
+        if target.year == 1999:
+            return (), False, False
+
+        return (
+            (
+                {
+                    "message_id": "jump-1",
+                    "exchange_id": "jump-exchange",
+                    "role": "user",
+                    "text": "Jumped question",
+                    "turn_source": "text",
+                    "kind": "conversation",
+                    "created_at": (
+                        "2026-10-25T10:00:00+00:00"
+                    ),
+                },
+                {
+                    "message_id": "jump-2",
+                    "exchange_id": "jump-exchange",
+                    "role": "companion",
+                    "text": "Jumped reply",
+                    "turn_source": "text",
+                    "kind": "conversation",
+                    "created_at": (
+                        "2026-10-25T10:00:05+00:00"
+                    ),
+                },
+            ),
+            True,
             True,
         )
 
@@ -951,6 +1028,180 @@ def test_transcript_older_unknown_anchor_is_400(
 
     assert status == 400
     assert "does" in payload["error"]
+
+
+def test_transcript_newer_window_returns_entries(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    fake = ScrollbackFakeSession()
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        fake,
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript"
+        + "?after_message=known-anchor&limit=50",
+    )
+
+    assert status == 200
+    assert payload["has_more"] is False
+    assert [
+        entry["message_id"]
+        for entry in payload["entries"]
+    ] == ["newer-1"]
+    assert fake.newer_calls == [("known-anchor", 50)]
+
+
+def test_transcript_jump_returns_window_and_flags(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    fake = ScrollbackFakeSession()
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        fake,
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript/jump"
+        + "?date=2026-10-25&limit=10",
+    )
+
+    assert status == 200
+    assert payload["has_older"] is True
+    assert payload["has_newer"] is True
+    assert [
+        entry["message_id"]
+        for entry in payload["entries"]
+    ] == ["jump-1", "jump-2"]
+
+    assert len(fake.jump_calls) == 1
+
+    target, limit = fake.jump_calls[0]
+
+    assert limit == 10
+    assert target.year == 2026
+    assert target.month == 10
+    assert target.day == 25
+    assert target.hour == 0
+
+
+def test_transcript_jump_empty_window_is_valid(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    fake = ScrollbackFakeSession()
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        fake,
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript/jump"
+        + "?date=1999-01-01",
+    )
+
+    assert status == 200
+    assert payload["entries"] == []
+    assert payload["has_older"] is False
+    assert payload["has_newer"] is False
+
+
+def test_transcript_jump_rejects_malformed_date(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript/jump"
+        + "?date=not-a-date",
+    )
+
+    assert status == 400
+    assert "YYYY-MM-DD" in payload["error"]
+
+
+def test_transcript_jump_requires_date(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript/jump",
+    )
+
+    assert status == 400
+
+
+def test_history_jump_ui_is_wired():
+    web_dir = Path(__file__).parent.parent / "web"
+
+    html = (web_dir / "index.html").read_text(
+        encoding="utf-8"
+    )
+    javascript = (web_dir / "app.js").read_text(
+        encoding="utf-8"
+    )
+    css = (web_dir / "styles.css").read_text(
+        encoding="utf-8"
+    )
+
+    # The date jump control exists in the chat page and is styled.
+    assert 'id="history-date"' in html
+    assert 'id="history-jump"' in html
+    assert 'id="history-newer"' in html
+    assert 'id="history-latest"' in html
+    assert ".history-nav" in css
+
+    # The jump flow calls the jump endpoint, pages forward with the
+    # newer anchor, and can return to the live conversation.
+    assert "/api/transcript/jump" in javascript
+    assert "after_message=" in javascript
+    assert "jumpToHistoryDate" in javascript
+    assert "loadNewerMessages" in javascript
+    assert "resetHistoryView" in javascript
+
+    # A history window is frozen: live sync must not append into it,
+    # and sending a message exits it.
+    assert "if (historyViewing)" in javascript
 
 
 def test_transcript_older_invalid_limit_is_400(
