@@ -22,6 +22,34 @@ def question(
     )
 
 
+def test_scale_examples_use_position_wording():
+    # Scale sliders render unlabeled dots, so examples must describe
+    # slider positions instead of numbers (UX checklist #11).
+    for question in DEFAULT_CREATOR_QUESTIONNAIRE.questions:
+        if question.kind is not QuestionKind.SCALE:
+            continue
+
+        assert question.examples, question.id
+
+        for example in question.examples:
+            assert not example[0].isdigit(), (
+                f"{question.id}: {example[:40]!r}"
+            )
+
+        assert any(
+            example.startswith("Left — ")
+            for example in question.examples
+        ), question.id
+        assert any(
+            example.startswith("Center — ")
+            for example in question.examples
+        ), question.id
+        assert any(
+            example.startswith("Right — ")
+            for example in question.examples
+        ), question.id
+
+
 def test_basics_have_expected_question_order():
     # The flow opens on low-friction structured picks; the freeform
     # identity question lands after them (Nov 7 review, G2).

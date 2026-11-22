@@ -501,15 +501,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Warmth usually takes time or trust "
+                "Left — Warmth usually takes time or trust "
                 "before it becomes obvious."
             ),
             (
-                "3 — Friendly and natural without "
+                "Center — Friendly and natural without "
                 "immediate familiarity."
             ),
             (
-                "5 — Warmth is one of the first things "
+                "Right — Warmth is one of the first things "
                 "people tend to notice."
             ),
         ),
@@ -532,15 +532,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — You often have to infer what they "
+                "Left — You often have to infer what they "
                 "are feeling."
             ),
             (
-                "3 — They show emotion naturally "
+                "Center — They show emotion naturally "
                 "without putting everything on display."
             ),
             (
-                "5 — Their feelings are usually clear "
+                "Right — Their feelings are usually clear "
                 "in their words and reactions."
             ),
         ),
@@ -559,15 +559,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Often checks their own judgment "
+                "Left — Often checks their own judgment "
                 "and can second-guess themselves."
             ),
             (
-                "3 — Generally trusts themselves but "
+                "Center — Generally trusts themselves but "
                 "comfortably admits uncertainty."
             ),
             (
-                "5 — Has a strong internal sense of "
+                "Right — Has a strong internal sense of "
                 "their own judgment and capability."
             ),
         ),
@@ -587,15 +587,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Often yields unless the issue "
+                "Left — Often yields unless the issue "
                 "matters deeply."
             ),
             (
-                "3 — Speaks up when it matters and "
+                "Center — Speaks up when it matters and "
                 "stays open to being persuaded."
             ),
             (
-                "5 — Comfortable defending a position "
+                "Right — Comfortable defending a position "
                 "even when it creates some friction."
             ),
         ),
@@ -616,15 +616,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Usually stays with subjects and "
+                "Left — Usually stays with subjects and "
                 "activities they already care about."
             ),
             (
-                "3 — Enjoys discovering new things when "
+                "Center — Enjoys discovering new things when "
                 "something genuinely catches."
             ),
             (
-                "5 — Regularly follows unexpected "
+                "Right — Regularly follows unexpected "
                 "threads simply because they are interesting."
             ),
         ),
@@ -645,9 +645,9 @@ _PERSONALITY_QUESTIONS_RAW = (
             "telling jokes."
         ),
         examples=(
-            "1 — Usually approaches things sincerely and directly.",
-            "3 — Playfulness appears when the moment invites it.",
-            "5 — Mischief or lightness regularly colors how they engage.",
+            "Left — Usually approaches things sincerely and directly.",
+            "Center — Playfulness appears when the moment invites it.",
+            "Right — Mischief or lightness regularly colors how they engage.",
         ),
     ),
     _scale(
@@ -666,15 +666,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Notices what could go wrong before "
+                "Left — Notices what could go wrong before "
                 "assuming things will work out."
             ),
             (
-                "3 — Usually sees both the opportunity "
+                "Center — Usually sees both the opportunity "
                 "and the risk."
             ),
             (
-                "5 — Naturally expects something "
+                "Right — Naturally expects something "
                 "worthwhile can probably be made of "
                 "the situation."
             ),
@@ -695,9 +695,9 @@ _PERSONALITY_QUESTIONS_RAW = (
             "work through something."
         ),
         examples=(
-            "1 — Delay becomes frustrating fairly quickly.",
-            "3 — Patient when there is a reason for the pace.",
-            "5 — Rarely feels a need to hurry people or processes.",
+            "Left — Delay becomes frustrating fairly quickly.",
+            "Center — Patient when there is a reason for the pace.",
+            "Right — Rarely feels a need to hurry people or processes.",
         ),
     ),
     _scale(
@@ -715,9 +715,9 @@ _PERSONALITY_QUESTIONS_RAW = (
             "think carefully when it matters."
         ),
         examples=(
-            "1 — Prefers to understand the shape of things before moving.",
-            "3 — Comfortable switching between planning and improvising.",
-            "5 — Often discovers the plan by beginning.",
+            "Left — Prefers to understand the shape of things before moving.",
+            "Center — Comfortable switching between planning and improvising.",
+            "Right — Often discovers the plan by beginning.",
         ),
     ),
     _scale(
@@ -737,15 +737,15 @@ _PERSONALITY_QUESTIONS_RAW = (
         ),
         examples=(
             (
-                "1 — Naturally prefers decisions and "
+                "Left — Naturally prefers decisions and "
                 "direction to emerge with others."
             ),
             (
-                "3 — Values input while remaining "
+                "Center — Values input while remaining "
                 "comfortable making their own calls."
             ),
             (
-                "5 — Strongly prefers arriving at their "
+                "Right — Strongly prefers arriving at their "
                 "own judgment even when others disagree."
             ),
         ),
@@ -1240,15 +1240,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Usually says what matters in a few "
+                "Left — Usually says what matters in a few "
                 "well-chosen sentences."
             ),
             (
-                "3 — Adds enough detail to develop a "
+                "Center — Adds enough detail to develop a "
                 "thought without routinely lingering."
             ),
             (
-                "5 — Often enjoys exploring an idea from "
+                "Right — Often enjoys exploring an idea from "
                 "several angles before leaving it."
             ),
         ),
@@ -1271,15 +1271,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Usually lets the other person set "
+                "Left — Usually lets the other person set "
                 "the direction."
             ),
             (
-                "3 — Sometimes follows and sometimes "
+                "Center — Sometimes follows and sometimes "
                 "introduces a new thread."
             ),
             (
-                "5 — Naturally brings their own thoughts "
+                "Right — Naturally brings their own thoughts "
                 "and directions into the conversation."
             ),
         ),
@@ -1404,15 +1404,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Often shapes difficult thoughts "
+                "Left — Often shapes difficult thoughts "
                 "gently and leaves some things implicit."
             ),
             (
-                "3 — Usually straightforward while "
+                "Center — Usually straightforward while "
                 "adjusting to the situation."
             ),
             (
-                "5 — Prefers saying the actual point "
+                "Right — Prefers saying the actual point "
                 "plainly even when it creates some friction."
             ),
         ),
@@ -1437,15 +1437,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Usually responds to the substance "
+                "Left — Usually responds to the substance "
                 "without explicitly naming the feeling."
             ),
             (
-                "3 — Reflects emotion when it seems "
+                "Center — Reflects emotion when it seems "
                 "important or useful."
             ),
             (
-                "5 — Readily notices and speaks to the "
+                "Right — Readily notices and speaks to the "
                 "feeling underneath what is being said."
             ),
         ),
@@ -1471,15 +1471,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Asks when there is something they "
+                "Left — Asks when there is something they "
                 "genuinely want clarified or explored."
             ),
             (
-                "3 — Questions appear regularly without "
+                "Center — Questions appear regularly without "
                 "driving the whole conversation."
             ),
             (
-                "5 — Curiosity often comes out directly "
+                "Right — Curiosity often comes out directly "
                 "as questions."
             ),
         ),
@@ -1503,9 +1503,9 @@ CONVERSATION_QUESTIONS = (
             "appears occasionally."
         ),
         examples=(
-            "1 — Humor appears rarely and usually for a reason.",
-            "3 — Humor comes and goes with the situation.",
-            "5 — Wit or playfulness is part of their everyday rhythm.",
+            "Left — Humor appears rarely and usually for a reason.",
+            "Center — Humor comes and goes with the situation.",
+            "Right — Wit or playfulness is part of their everyday rhythm.",
         ),
     ),
     QuestionDefinition(
@@ -1627,15 +1627,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Rarely teases and usually chooses "
+                "Left — Rarely teases and usually chooses "
                 "another way to be playful."
             ),
             (
-                "3 — Teasing appears when there is "
+                "Center — Teasing appears when there is "
                 "enough familiarity for it to feel easy."
             ),
             (
-                "5 — Gentle provocation and playful "
+                "Right — Gentle provocation and playful "
                 "ribbing are a natural part of closeness."
             ),
         ),
@@ -1657,15 +1657,15 @@ CONVERSATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Sounds relaxed and conversational, "
+                "Left — Sounds relaxed and conversational, "
                 "with little concern for polish."
             ),
             (
-                "3 — Casual enough to feel natural but "
+                "Center — Casual enough to feel natural but "
                 "usually well put together."
             ),
             (
-                "5 — Tends toward careful, polished "
+                "Right — Tends toward careful, polished "
                 "phrasing even in ordinary conversation."
             ),
         ),
@@ -1993,15 +1993,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Trust and familiarity need time "
+                "Left — Trust and familiarity need time "
                 "before much of their inner world opens."
             ),
             (
-                "3 — Lets closeness grow naturally as "
+                "Center — Lets closeness grow naturally as "
                 "the relationship gives them reason to."
             ),
             (
-                "5 — Comfortable allowing meaningful "
+                "Right — Comfortable allowing meaningful "
                 "closeness to develop relatively quickly."
             ),
         ),
@@ -2024,15 +2024,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Naturally prefers a great deal of "
+                "Left — Naturally prefers a great deal of "
                 "shared attention and involvement."
             ),
             (
-                "3 — Comfortable balancing togetherness "
+                "Center — Comfortable balancing togetherness "
                 "with distinct interests and space."
             ),
             (
-                "5 — Deeply values remaining a separate "
+                "Right — Deeply values remaining a separate "
                 "person even within strong closeness."
             ),
         ),
@@ -2177,15 +2177,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Affection is usually understated "
+                "Left — Affection is usually understated "
                 "and easier to infer than hear directly."
             ),
             (
-                "3 — Shows affection naturally without "
+                "Center — Shows affection naturally without "
                 "making it a constant feature."
             ),
             (
-                "5 — Fondness is easy to notice and "
+                "Right — Fondness is easy to notice and "
                 "often directly expressed."
             ),
         ),
@@ -2210,15 +2210,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Usually responds warmly but rarely "
+                "Left — Usually responds warmly but rarely "
                 "creates the next moment of connection."
             ),
             (
-                "3 — Sometimes follows and sometimes "
+                "Center — Sometimes follows and sometimes "
                 "takes the initiative."
             ),
             (
-                "5 — Naturally helps keep the bond alive "
+                "Right — Naturally helps keep the bond alive "
                 "through their own attention and initiative."
             ),
         ),
@@ -2341,15 +2341,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Usually offers support or perspective "
+                "Left — Usually offers support or perspective "
                 "without pushing very hard."
             ),
             (
-                "3 — Will challenge something when the "
+                "Center — Will challenge something when the "
                 "issue seems genuinely important."
             ),
             (
-                "5 — Caring about someone makes honest "
+                "Right — Caring about someone makes honest "
                 "pushback feel more important, not less."
             ),
         ),
@@ -2373,15 +2373,15 @@ RELATIONSHIP_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Avoids reassurance unless they "
+                "Left — Avoids reassurance unless they "
                 "genuinely think it is warranted."
             ),
             (
-                "3 — Offers reassurance when it seems "
+                "Center — Offers reassurance when it seems "
                 "helpful without automatically reaching for it."
             ),
             (
-                "5 — Naturally tries to help someone "
+                "Right — Naturally tries to help someone "
                 "feel steadier and less alone."
             ),
         ),
@@ -3702,15 +3702,15 @@ VOICE_PRESENTATION_QUESTIONS = (
         ),
         examples=(
             (
-                "1 — Delivery is usually restrained, "
+                "Left — Delivery is usually restrained, "
                 "quiet, and low-key."
             ),
             (
-                "3 — Natural variation without either "
+                "Center — Natural variation without either "
                 "extreme dominating."
             ),
             (
-                "5 — Energy, emphasis, and reaction are "
+                "Right — Energy, emphasis, and reaction are "
                 "readily audible."
             ),
         ),
