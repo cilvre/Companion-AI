@@ -55,6 +55,50 @@ const portraitSettingsError = document.querySelector(
   "#portrait-settings-error"
 );
 
+const identityForm = document.querySelector(
+  "#image-identity-form"
+);
+
+const identityLora = document.querySelector(
+  "#identity-lora"
+);
+
+const identityLoraOptions = document.querySelector(
+  "#identity-lora-options"
+);
+
+const identityTrigger = document.querySelector(
+  "#identity-trigger"
+);
+
+const identityStrength = document.querySelector(
+  "#identity-strength"
+);
+
+const identityHair = document.querySelector(
+  "#identity-hair"
+);
+
+const identityWardrobe = document.querySelector(
+  "#identity-wardrobe"
+);
+
+const saveIdentityButton = document.querySelector(
+  "#save-identity"
+);
+
+const clearIdentityButton = document.querySelector(
+  "#clear-identity"
+);
+
+const identitySettingsStatus = document.querySelector(
+  "#identity-settings-status"
+);
+
+const identitySettingsError = document.querySelector(
+  "#identity-settings-error"
+);
+
 
 
 
@@ -950,6 +994,135 @@ removePortraitButton.addEventListener(
 );
 
 
+function showIdentitySettingsError(message) {
+  identitySettingsError.textContent = message;
+  identitySettingsError.hidden = false;
+}
+
+
+function clearIdentitySettingsError() {
+  identitySettingsError.textContent = "";
+  identitySettingsError.hidden = true;
+}
+
+
+function setIdentitySettingsStatus(message) {
+  identitySettingsStatus.textContent = message;
+}
+
+
+async function loadImageIdentity() {
+  try {
+    const payload = await fetchJSON(
+      "/api/image-identity"
+    );
+
+    identityLora.value = payload.lora || "";
+    identityTrigger.value = payload.trigger || "";
+    identityStrength.value =
+      payload.strength == null ? "" : payload.strength;
+    identityHair.value = payload.hair || "";
+    identityWardrobe.value = payload.wardrobe || "";
+
+    clearIdentityButton.hidden = !payload.configured;
+
+    const options = payload.available_loras || [];
+
+    identityLoraOptions.textContent = "";
+
+    for (const name of options) {
+      const option = document.createElement("option");
+      option.value = name;
+      identityLoraOptions.appendChild(option);
+    }
+  } catch {
+    // The card stays usable even if the status probe fails.
+  }
+}
+
+
+identityForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearIdentitySettingsError();
+    setIdentitySettingsStatus("");
+
+    if (!identityLora.value.trim()) {
+      showIdentitySettingsError(
+        "The image model file is required."
+      );
+      return;
+    }
+
+    if (!identityTrigger.value.trim()) {
+      showIdentitySettingsError(
+        "The trigger phrase is required."
+      );
+      return;
+    }
+
+    saveIdentityButton.disabled = true;
+
+    try {
+      await fetchJSON("/api/image-identity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lora: identityLora.value.trim(),
+          trigger: identityTrigger.value.trim(),
+          strength: identityStrength.value,
+          hair: identityHair.value,
+          wardrobe: identityWardrobe.value,
+        }),
+      });
+
+      setIdentitySettingsStatus("Saved.");
+      clearIdentityButton.hidden = false;
+    } catch (error) {
+      showIdentitySettingsError(
+        error.message
+        || "Could not save the photo identity."
+      );
+    } finally {
+      saveIdentityButton.disabled = false;
+    }
+  }
+);
+
+
+clearIdentityButton.addEventListener(
+  "click",
+  async () => {
+    clearIdentitySettingsError();
+    setIdentitySettingsStatus("");
+
+    try {
+      await fetchJSON("/api/image-identity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clear: true }),
+      });
+
+      identityLora.value = "";
+      identityTrigger.value = "";
+      identityStrength.value = "";
+      identityHair.value = "";
+      identityWardrobe.value = "";
+      clearIdentityButton.hidden = true;
+      setIdentitySettingsStatus("Cleared.");
+    } catch (error) {
+      showIdentitySettingsError(
+        error.message
+        || "Could not clear the photo identity."
+      );
+    }
+  }
+);
+
+
 loadSettings();
 loadMemoryReview();
 loadPortrait();
+loadImageIdentity();

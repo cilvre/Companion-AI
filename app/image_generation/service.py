@@ -79,6 +79,24 @@ class PhotoService:
         self._sleep = sleep
         self._store_root = store_root
 
+    def list_loras(self):
+        """LoRA filenames the endpoint can load, or None if unknown.
+
+        Used by the settings UI and the pre-flight check. A transport
+        failure is reported as None ("unknown") rather than raising:
+        an unreachable listing must not block generation.
+        """
+
+        lister = getattr(self._provider, "list_loras", None)
+
+        if lister is None:
+            return None
+
+        try:
+            return lister()
+        except Exception:
+            return None
+
     def request_photo(
         self,
         companion_id,
@@ -88,6 +106,7 @@ class PhotoService:
         seed=None,
         size=None,
         presentation_state=None,
+        identity=None,
     ):
         """Compose, generate, and store one photo. Never raises for
         expected failures; returns the ok/error result dict."""
@@ -101,7 +120,7 @@ class PhotoService:
 
         try:
             prompt = compose_prompt(
-                description, **(slots or {})
+                description, identity=identity, **(slots or {})
             )
         except PromptTemplateError as exc:
             return {

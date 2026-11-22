@@ -227,6 +227,151 @@
       </section>
     </form>
 
+    <form
+      id="image-identity-form"
+      class="settings-form"
+    >
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Photo identity</h2>
+            <p>
+              The trained image model that lets your
+              companion take photos of themselves.
+              Without it, photo requests politely
+              decline.
+            </p>
+          </div>
+
+          <span class="settings-section-icon"
+                aria-hidden="true">
+            📷
+          </span>
+        </div>
+
+        <div class="settings-field">
+          <label for="identity-lora">
+            Image model file
+          </label>
+
+          <input
+            id="identity-lora"
+            type="text"
+            list="identity-lora-options"
+            placeholder="my_companion_v1.safetensors"
+            autocomplete="off"
+          >
+          <datalist id="identity-lora-options"></datalist>
+
+          <p class="settings-help">
+            The trained model file on your image
+            server. Pick one from the list or type
+            the filename. See
+            <code>docs/companion-lora-guide.md</code>
+            to train your own.
+          </p>
+        </div>
+
+        <div class="settings-field">
+          <label for="identity-trigger">
+            Trigger phrase
+          </label>
+
+          <input
+            id="identity-trigger"
+            type="text"
+            placeholder="my companion woman"
+            autocomplete="off"
+          >
+
+          <p class="settings-help">
+            The phrase the model was trained to
+            recognize, e.g. "ava woman".
+          </p>
+        </div>
+
+        <div class="settings-field">
+          <label for="identity-strength">
+            Model strength (optional)
+          </label>
+
+          <input
+            id="identity-strength"
+            type="number"
+            min="0"
+            max="2"
+            step="0.05"
+            placeholder="0.9"
+          >
+
+          <p class="settings-help">
+            How strongly the model is applied, 0
+            to 2. Leave blank to use the app
+            default.
+          </p>
+        </div>
+
+        <div class="settings-field">
+          <label for="identity-hair">
+            Hair (optional)
+          </label>
+
+          <input
+            id="identity-hair"
+            type="text"
+            placeholder="platinum blonde hair in a low ponytail"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="settings-field">
+          <label for="identity-wardrobe">
+            Wardrobe (optional)
+          </label>
+
+          <input
+            id="identity-wardrobe"
+            type="text"
+            placeholder="black leather jacket"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="settings-actions">
+          <button
+            id="save-identity"
+            class="primary-button"
+            type="submit"
+          >
+            Save photo identity
+          </button>
+
+          <button
+            id="clear-identity"
+            class="secondary-button"
+            type="button"
+            hidden
+          >
+            Clear identity
+          </button>
+
+          <span
+            id="identity-settings-status"
+            class="settings-status"
+            role="status"
+            aria-live="polite"
+          ></span>
+        </div>
+
+        <div
+          id="identity-settings-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
+
     <section
       id="memory-review-section"
       class="settings-card"

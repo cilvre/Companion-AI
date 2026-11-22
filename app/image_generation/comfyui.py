@@ -367,6 +367,39 @@ class ComfyUIProvider:
             return self._config.unet
         return self._config.checkpoint
 
+    def list_loras(self):
+        """Return the LoRA filenames the endpoint can load.
+
+        Reads ComfyUI's /object_info/LoraLoader. Raises URLError or
+        HTTPError on transport failure; callers treat an unreadable
+        listing as "unknown", never as "missing".
+        """
+
+        status, body = self._transport.get(
+            f"{self._config.endpoint}/object_info/LoraLoader"
+        )
+
+        if status != 200:
+            raise ImageContractError(
+                f"LoraLoader listing returned {status}"
+            )
+
+        info = json.loads(body.decode("utf-8"))
+
+        try:
+            choices = info["LoraLoader"]["input"]["required"]["lora_name"][0]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ImageContractError(
+                "LoraLoader listing had an unexpected shape"
+            ) from exc
+
+        if not isinstance(choices, list):
+            raise ImageContractError(
+                "LoraLoader listing had an unexpected shape"
+            )
+
+        return [name for name in choices if isinstance(name, str)]
+
     def seed_used(self, job_id):
         """The seed actually used for a submitted job (for provenance)."""
         return self._seeds.get(job_id)

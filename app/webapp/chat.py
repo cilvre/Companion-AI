@@ -27,6 +27,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.web_server as web_server
 from app import portrait
+from app.companion import (
+    effective_image_identity,
+    write_image_identity_overlay,
+)
 from app import events as event_hub
 from app.webapp.auth import install_token_auth
 
@@ -507,6 +511,86 @@ def create_chat_app():
         if avatar is None or not avatar.is_file():
             return _not_found()
         return _serve_file(avatar)
+
+    @app.get("/api/image-identity")
+    async def _image_identity_status():
+        # Per-companion photo identity (punch #39) plus the LoRAs the
+        # image server can actually load, so the settings card can
+        # offer them as choices.
+        identity = effective_image_identity(
+            web_server.ACTIVE_COMPANION
+        )
+
+        loras = None
+        service = web_server._photo_service(identity)
+        if service is not None:
+            loras = service.list_loras()
+
+        return _json_response(
+            {
+                "configured": identity is not None,
+                "lora": identity.lora if identity else None,
+                "trigger": identity.trigger if identity else None,
+                "strength": (
+                    identity.strength if identity else None
+                ),
+                "hair": identity.hair if identity else None,
+                "wardrobe": identity.wardrobe if identity else None,
+                "available_loras": loras,
+            }
+        )
+
+    @app.post("/api/image-identity")
+    async def _image_identity_save(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc), status=400)
+
+        if not isinstance(payload, dict):
+            return _json_error("Invalid payload")
+
+        if payload.get("clear"):
+            write_image_identity_overlay(
+                web_server.ACTIVE_COMPANION.data_dir, None
+            )
+            return _json_response({"ok": True, "configured": False})
+
+        lora = payload.get("lora")
+        trigger = payload.get("trigger")
+
+        if not isinstance(lora, str) or not lora.strip():
+            return _json_error("lora is required")
+        if not isinstance(trigger, str) or not trigger.strip():
+            return _json_error("trigger is required")
+
+        values = {
+            "lora": lora.strip(),
+            "trigger": trigger.strip().lower(),
+        }
+
+        strength = payload.get("strength")
+        if strength is not None and strength != "":
+            try:
+                strength = float(strength)
+            except (TypeError, ValueError):
+                return _json_error("strength must be a number")
+            if not 0.0 <= strength <= 2.0:
+                return _json_error(
+                    "strength must be between 0 and 2"
+                )
+            values["strength"] = strength
+
+        for slot in ("hair", "wardrobe"):
+            value = payload.get(slot)
+            if isinstance(value, str) and value.strip():
+                values[slot] = value.strip()
+
+        write_image_identity_overlay(
+            web_server.ACTIVE_COMPANION.data_dir, values
+        )
+
+        return _json_response({"ok": True, "configured": True})
 
     @app.get("/api/portrait")
     async def _portrait_status():

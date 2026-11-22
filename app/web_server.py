@@ -11,6 +11,7 @@ from app import events as event_hub
 from app.application_settings import (
     APPLICATION_SETTINGS,
 )
+from app.companion import effective_image_identity
 from app.settings_scope import (
     blocked_runtime_application_settings,
     runtime_application_settings_payload,
@@ -139,10 +140,12 @@ QWEN_CLIP = "qwen_2.5_vl_7b_fp8_scaled.safetensors"
 QWEN_VAE = "qwen_image_vae.safetensors"
 
 
-def _photo_service():
+def _photo_service(identity=None):
     """Build a PhotoService from current application settings.
 
-    Returns None when image generation is disabled.
+    ``identity`` is the active companion's ImageIdentity: its LoRA
+    file and strength win over the app-global settings, which remain
+    the fallback. Returns None when image generation is disabled.
     """
 
     settings = APPLICATION_SETTINGS.state()
@@ -150,14 +153,25 @@ def _photo_service():
     if not settings.image_enabled:
         return None
 
+    lora_name = (
+        identity.lora
+        if identity is not None and identity.lora
+        else settings.image_lora
+    )
+    lora_strength = (
+        identity.strength
+        if identity is not None and identity.strength is not None
+        else settings.image_strength
+    )
+
     config = ComfyUIConfig(
         endpoint=settings.image_endpoint,
         workflow_mode=QWEN_WORKFLOW_VERSION,
         unet=QWEN_UNET,
         clip=QWEN_CLIP,
         vae=QWEN_VAE,
-        lora_name=settings.image_lora,
-        lora_strength=settings.image_strength,
+        lora_name=lora_name,
+        lora_strength=lora_strength,
         steps=25,
         cfg=3.1,
         sampler_name="euler",
@@ -175,7 +189,23 @@ def _generate_photo(description):
     when image generation is disabled.
     """
 
-    service = _photo_service()
+    identity = effective_image_identity(ACTIVE_COMPANION)
+
+    if identity is None:
+        # Punch #39: never silently render a companion as someone
+        # else. Without an image identity this companion simply
+        # cannot take photos yet.
+        return {
+            "ok": False,
+            "error_code": "invalid_request",
+            "detail": (
+                f"{ACTIVE_COMPANION.display_name} can't take "
+                "photos yet: their photo identity isn't set up. "
+                "Add a trained image model in their settings."
+            ),
+        }
+
+    service = _photo_service(identity)
 
     if service is None:
         return {
@@ -184,9 +214,27 @@ def _generate_photo(description):
             "detail": "image generation is disabled",
         }
 
+    # Friendly missing-LoRA check: a named file that isn't on the
+    # image server fails here with setup guidance, not as a raw
+    # provider error or a wrong-face render. An unreadable listing
+    # is treated as "unknown" and lets the request through.
+    available = service.list_loras()
+
+    if available is not None and identity.lora not in available:
+        return {
+            "ok": False,
+            "error_code": "invalid_request",
+            "detail": (
+                "Photo setup isn't complete yet: the image model "
+                f"file '{identity.lora}' wasn't found on the image "
+                "server. Check the companion's photo settings."
+            ),
+        }
+
     return service.request_photo(
         ACTIVE_COMPANION.id,
         description=description,
+        identity=identity,
     )
 
 

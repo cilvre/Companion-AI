@@ -24,6 +24,22 @@ COMPANION_ID_PATTERN = re.compile(
 
 
 @dataclass(frozen=True)
+class ImageIdentity:
+    """Per-companion photo identity: one LoRA + trigger + defaults.
+
+    Absent entirely (``CompanionProfile.image_identity is None``) means
+    the companion cannot generate photos yet; the UI must say so rather
+    than render them as someone else.
+    """
+
+    lora: str
+    trigger: str
+    strength: float | None = None
+    hair: str | None = None
+    wardrobe: str | None = None
+
+
+@dataclass(frozen=True)
 class CompanionProfile:
     id: str
     display_name: str
@@ -38,6 +54,7 @@ class CompanionProfile:
     avatar_variants: dict[str, Path] = field(
         default_factory=dict
     )
+    image_identity: ImageIdentity | None = None
 
     @property
     def memory_db_path(self) -> Path:
@@ -110,6 +127,165 @@ def _resolve_companion_path(
         )
 
     return resolved
+
+
+IMAGE_IDENTITY_OVERLAY_FILENAME = "image_identity.toml"
+
+
+def image_identity_overlay_path(data_dir: Path) -> Path:
+    """User-editable identity overlay written by the settings UI.
+
+    Definitions live in the repository on some installs, so the settings
+    page never edits companion.toml itself; it writes this overlay into
+    the companion's data directory, which wins over the definition's
+    [image] block and survives repo updates.
+    """
+
+    return Path(data_dir) / IMAGE_IDENTITY_OVERLAY_FILENAME
+
+
+def read_image_identity_overlay(data_dir: Path) -> dict | None:
+    """Parse the overlay file; None when absent or unreadable."""
+
+    path = image_identity_overlay_path(data_dir)
+
+    if not path.is_file():
+        return None
+
+    try:
+        with path.open("rb") as handle:
+            parsed = tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+    if not isinstance(parsed, dict):
+        return None
+
+    return parsed
+
+
+def write_image_identity_overlay(
+    data_dir: Path,
+    values: dict | None,
+) -> None:
+    """Store (or clear, with None) the overlay file atomically."""
+
+    path = image_identity_overlay_path(data_dir)
+
+    if values is None:
+        path.unlink(missing_ok=True)
+        return
+
+    Path(data_dir).mkdir(parents=True, exist_ok=True)
+
+    lines = []
+    for key in ("lora", "trigger", "strength", "hair", "wardrobe"):
+        value = values.get(key)
+        if value is None:
+            continue
+        if isinstance(value, str):
+            if not value.strip():
+                continue
+            lines.append(f"{key} = {_toml_string(value.strip())}")
+        else:
+            lines.append(f"{key} = {value}")
+
+    temporary = path.with_suffix(".toml.tmp")
+    temporary.write_text(
+        "\n".join(lines) + ("\n" if lines else ""),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def _toml_string(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def effective_image_identity(profile) -> ImageIdentity | None:
+    """The profile's identity with the on-disk overlay merged in live.
+
+    load_companion merges the overlay once at startup; this re-reads it
+    so a settings-page save takes effect without a restart, mirroring
+    how avatar_for() re-checks the portrait file on every call.
+    """
+
+    base = getattr(profile, "image_identity", None)
+    overlay = read_image_identity_overlay(profile.data_dir)
+
+    if not overlay:
+        return base
+
+    merged = {}
+
+    if base is not None:
+        merged = {
+            "lora": base.lora,
+            "trigger": base.trigger,
+            "strength": base.strength,
+            "hair": base.hair,
+            "wardrobe": base.wardrobe,
+        }
+
+    merged.update(overlay)
+
+    return _parse_image_identity(merged)
+
+
+def _parse_image_identity(
+    image_block: dict,
+) -> ImageIdentity | None:
+    """Parse the optional [image] block.
+
+    A block with neither lora nor trigger is treated as absent: an
+    empty [image] table should not half-disable photo generation.
+    """
+
+    if not image_block:
+        return None
+
+    lora = image_block.get("lora")
+    trigger = image_block.get("trigger")
+
+    if not (
+        isinstance(lora, str)
+        and lora.strip()
+        and isinstance(trigger, str)
+        and trigger.strip()
+    ):
+        raise ValueError(
+            "image.lora and image.trigger are both "
+            "required when an [image] block is present"
+        )
+
+    strength = image_block.get("strength")
+
+    if strength is not None:
+        if not isinstance(strength, (int, float)) or isinstance(
+            strength, bool
+        ):
+            raise ValueError("image.strength must be a number")
+        strength = float(strength)
+        if not 0.0 <= strength <= 2.0:
+            raise ValueError(
+                "image.strength must be between 0 and 2"
+            )
+
+    slots = {}
+    for slot in ("hair", "wardrobe"):
+        value = image_block.get(slot)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"image.{slot} must be a string")
+        if isinstance(value, str) and value.strip():
+            slots[slot] = value.strip()
+
+    return ImageIdentity(
+        lora=lora.strip(),
+        trigger=trigger.strip().lower(),
+        strength=strength,
+        **slots,
+    )
 
 
 def load_companion(
@@ -313,6 +489,13 @@ def load_companion(
         in variant_values.items()
     }
 
+    image_block = manifest.get("image", {})
+
+    if not isinstance(image_block, dict):
+        raise ValueError("image must be a table")
+
+    image_identity = _parse_image_identity(image_block)
+
     if data_home is None:
         data_dir = companion_data_dir(
             companion_id
@@ -323,6 +506,13 @@ def load_companion(
             / "companions"
             / companion_id
         )
+
+    overlay = read_image_identity_overlay(data_dir)
+
+    if overlay:
+        merged = dict(image_block)
+        merged.update(overlay)
+        image_identity = _parse_image_identity(merged)
 
     return CompanionProfile(
         id=companion_id,
@@ -343,6 +533,7 @@ def load_companion(
             "provider"
         ),
         voice_name=voice.get("name"),
+        image_identity=image_identity,
         prompt_file=_resolve_companion_path(
             definition_dir,
             prompt.get("file"),

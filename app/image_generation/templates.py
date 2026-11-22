@@ -89,6 +89,7 @@ def compose_prompt(
     wardrobe=None,
     background=None,
     lighting=None,
+    identity=None,
 ):
     """Compose one caption-style prompt from companion-authored slots.
 
@@ -102,24 +103,37 @@ def compose_prompt(
       ``hair`` defaults to the bun persona when no description is
       given.
 
+    ``identity`` is an optional per-companion image identity (see
+    ``app.companion.ImageIdentity``): its trigger replaces the module
+    constant, and its hair/wardrobe become the slot defaults. The
+    module constants remain the fallback only while no identity is
+    configured. Duck-typed (trigger/hair/wardrobe attributes) to keep
+    this module import-light.
+
     Both shapes guarantee the trigger prefix. Raises
     PromptTemplateError on non-strings or oversized slots so callers
     fail truthfully instead of sending a malformed prompt.
     """
 
+    trigger = getattr(identity, "trigger", None) or TRIGGER
+    hair_default = getattr(identity, "hair", None) or HAIR_DEFAULT
+    wardrobe_default = (
+        getattr(identity, "wardrobe", None) or None
+    )
+
     description = _clean_slot(description, "description", 400)
     if description is not None:
-        if description.startswith(TRIGGER):
+        if description.startswith(trigger):
             return description
-        return f"{TRIGGER}, {description}"
+        return f"{trigger}, {description}"
 
-    parts = [TRIGGER]
+    parts = [trigger]
     for name, value, default, limit in (
         ("shot", shot, DEFAULT_SHOT, 60),
         ("pose", pose, DEFAULT_POSE, 80),
         ("expression", expression, DEFAULT_EXPRESSION, 80),
-        ("hair", hair, HAIR_DEFAULT, 80),
-        ("wardrobe", wardrobe, None, 120),
+        ("hair", hair, hair_default, 80),
+        ("wardrobe", wardrobe, wardrobe_default, 120),
         ("background", background, None, 120),
         ("lighting", lighting, None, 120),
     ):

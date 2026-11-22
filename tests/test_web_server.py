@@ -1693,6 +1693,248 @@ def test_portrait_remove_restores_default_avatar(
     assert payload["removed"] is False
 
 
+def test_image_identity_roundtrip(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/image-identity",
+    )
+    assert status == 200
+    assert payload["configured"] is False
+    # image generation is disabled in tests: listing is "unknown".
+    assert payload["available_loras"] is None
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {
+            "lora": "ava_v1.safetensors",
+            "trigger": "Ava Woman",
+            "strength": "0.85",
+            "hair": "platinum blonde hair",
+        },
+    )
+    assert status == 200
+    assert payload == {"ok": True, "configured": True}
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/image-identity",
+    )
+    assert payload["configured"] is True
+    assert payload["lora"] == "ava_v1.safetensors"
+    assert payload["trigger"] == "ava woman"
+    assert payload["strength"] == 0.85
+    assert payload["hair"] == "platinum blonde hair"
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {"clear": True},
+    )
+    assert status == 200
+    assert payload["configured"] is False
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/image-identity",
+    )
+    assert payload["configured"] is False
+
+
+def test_image_identity_validation(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {"trigger": "ava woman"},
+    )
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {"lora": "v.safetensors"},
+    )
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {"lora": "v.safetensors", "trigger": "t", "strength": 9},
+    )
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {"lora": "v.safetensors", "trigger": "t", "strength": "nope"},
+    )
+    assert status == 400
+
+
+def test_image_identity_blank_strength_is_unset(web_app):
+    # The browser posts "" for an untouched number input; that must
+    # mean "use the app default", not a validation error.
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/image-identity",
+        {
+            "lora": "v.safetensors",
+            "trigger": "ava woman",
+            "strength": "",
+        },
+    )
+    assert status == 200
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/image-identity",
+    )
+    assert payload["strength"] is None
+
+
+def test_generate_photo_refuses_without_identity(web_app, monkeypatch):
+    server, _, _, _ = web_app
+    profile = web_server.ACTIVE_COMPANION
+
+    # No identity on the profile and no overlay: the companion simply
+    # cannot take photos yet — never a silent render as someone else.
+    result = web_server._generate_photo("a selfie")
+    assert result["ok"] is False
+    assert "can't take photos yet" in result["detail"]
+
+
+def test_generate_photo_refuses_missing_lora(web_app, monkeypatch):
+    server, _, _, _ = web_app
+    profile = web_server.ACTIVE_COMPANION
+
+    from app.companion import write_image_identity_overlay
+
+    write_image_identity_overlay(
+        profile.data_dir,
+        {"lora": "missing.safetensors", "trigger": "ava woman"},
+    )
+
+    class FakeService:
+        def list_loras(self):
+            return ["other.safetensors"]
+
+        def request_photo(self, *args, **kwargs):
+            raise AssertionError("must not generate with a missing LoRA")
+
+    monkeypatch.setattr(
+        web_server, "_photo_service", lambda identity=None: FakeService()
+    )
+
+    result = web_server._generate_photo("a selfie")
+    assert result["ok"] is False
+    assert "wasn't found on the image server" in result["detail"]
+
+
+def test_generate_photo_passes_identity_through(web_app, monkeypatch):
+    server, _, _, _ = web_app
+    profile = web_server.ACTIVE_COMPANION
+
+    from app.companion import write_image_identity_overlay
+
+    write_image_identity_overlay(
+        profile.data_dir,
+        {"lora": "present.safetensors", "trigger": "ava woman"},
+    )
+
+    seen = {}
+
+    class FakeService:
+        def list_loras(self):
+            return ["present.safetensors"]
+
+        def request_photo(self, companion_id, **kwargs):
+            seen["companion_id"] = companion_id
+            seen.update(kwargs)
+            return {"ok": True, "artifact": {}, "prompt": "p", "seed": 1}
+
+    monkeypatch.setattr(
+        web_server, "_photo_service", lambda identity=None: FakeService()
+    )
+
+    result = web_server._generate_photo("a selfie")
+    assert result["ok"] is True
+    assert seen["companion_id"] == profile.id
+    assert seen["identity"].lora == "present.safetensors"
+
+
+def test_generate_photo_unknown_listing_passes_through(web_app, monkeypatch):
+    # An unreadable LoRA listing is "unknown", not "missing": the
+    # request must still go through rather than falsely refuse.
+    server, _, _, _ = web_app
+    profile = web_server.ACTIVE_COMPANION
+
+    from app.companion import write_image_identity_overlay
+
+    write_image_identity_overlay(
+        profile.data_dir,
+        {"lora": "any.safetensors", "trigger": "ava woman"},
+    )
+
+    class FakeService:
+        def list_loras(self):
+            return None
+
+        def request_photo(self, companion_id, **kwargs):
+            return {"ok": True, "artifact": {}, "prompt": "p", "seed": 1}
+
+    monkeypatch.setattr(
+        web_server, "_photo_service", lambda identity=None: FakeService()
+    )
+
+    result = web_server._generate_photo("a selfie")
+    assert result["ok"] is True
+
+
+def test_image_identity_settings_ui_is_wired(web_app):
+    server, _, _, _ = web_app
+
+    _, _, html = request(
+        server,
+        "GET",
+        "/settings",
+    )
+    html = html.decode("utf-8")
+
+    assert "image-identity-form" in html
+    assert "identity-lora" in html
+    assert "identity-trigger" in html
+    assert "identity-strength" in html
+    assert "save-identity" in html
+    assert "clear-identity" in html
+
+    _, _, javascript = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+    javascript = javascript.decode("utf-8")
+
+    assert "/api/image-identity" in javascript
+    assert "loadImageIdentity" in javascript
+
+
 def test_portrait_settings_ui_is_wired(web_app):
     server, _, _, _ = web_app
 
