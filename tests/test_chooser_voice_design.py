@@ -1060,6 +1060,23 @@ def test_voice_candidate_render_appends_in_place():
     )
 
 
+def test_voice_candidate_labels_distinguish_batches():
+    # Labels are "Voice preview N of M"; the stored description is
+    # shown on hover and a full list warns before culling (#15).
+    javascript = creator_javascript_from_disk()
+
+    # Hover shows the description that produced the candidate.
+    assert "row.title = candidate.description" in javascript
+    assert (
+        'candidate.description || ""' in javascript
+    )
+
+    # Pre-batch warning before a culling batch.
+    assert "will remove the oldest" in javascript
+    assert "window.confirm" in javascript
+    assert "generation_limits" in javascript
+
+
 def test_creator_javascript_offers_voice_setup_hub(
     chooser_server,
 ):

@@ -99,6 +99,9 @@ from app.creator.voice_provisioning import (
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
 )
+from app.creator.voice_candidate_storage import (
+    VOICE_CANDIDATE_CULL_THRESHOLD,
+)
 from app.creator.voice_design import (
     CreatorVoiceDesignGenerator,
     CreatorVoiceDesignRequest,
@@ -466,6 +469,11 @@ class CompanionCreatorWebState:
         # for the UI like the swap failure marker. Same deliberately-not-
         # durable rule as the swap state.
         self._voice_design_generation = None
+        # Voice-design batch limits for the browser: how many variants
+        # one batch produces and the unkept-inventory cap. The browser
+        # warns before a batch that will cull the oldest unkept
+        # previews (UX checklist #15). Set once at chooser assembly.
+        self._voice_design_limits = None
         self._ready_greeting_state = (
             CreatorReadyGreetingState()
         )
@@ -2864,6 +2872,22 @@ class CompanionCreatorWebState:
                 )
             )
 
+    def set_voice_design_limits(
+        self,
+        *,
+        variants_per_generation,
+        cull_threshold,
+    ):
+        """Publish batch-size and inventory-cap limits to the browser."""
+
+        with self._lock:
+            self._voice_design_limits = {
+                "variants_per_generation": int(
+                    variants_per_generation
+                ),
+                "cull_threshold": int(cull_threshold),
+            }
+
     def _serialize_voice_setup_locked(
         self,
     ):
@@ -2903,6 +2927,11 @@ class CompanionCreatorWebState:
             "generation": (
                 dict(self._voice_design_generation)
                 if self._voice_design_generation is not None
+                else None
+            ),
+            "generation_limits": (
+                dict(self._voice_design_limits)
+                if self._voice_design_limits is not None
                 else None
             ),
             "delivery": (
@@ -3264,6 +3293,19 @@ class CompanionChooserState:
                     creator_resource_lifecycle
                 ),
             )
+        )
+
+        self._creator_state.set_voice_design_limits(
+            variants_per_generation=(
+                getattr(
+                    self._creator_voice_design_generator,
+                    "variants_per_generation",
+                    1,
+                )
+            ),
+            cull_threshold=(
+                VOICE_CANDIDATE_CULL_THRESHOLD
+            ),
         )
 
     def available_creator_voices(
@@ -3864,6 +3906,9 @@ class CompanionChooserState:
                 ),
                 "saved_at": float(
                     getattr(listing, "saved_at", 0.0)
+                ),
+                "description": str(
+                    getattr(listing, "description", "")
                 ),
             }
             for (

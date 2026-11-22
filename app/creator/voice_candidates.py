@@ -52,6 +52,7 @@ class CreatorVoiceCandidateListing:
     label: str
     saved_at: float = 0.0
     keep: bool = False
+    description: str = ""
 
     def __post_init__(
         self,
@@ -84,6 +85,16 @@ class CreatorVoiceCandidateListing:
                 self.label,
                 field_name="label",
             ),
+        )
+
+        object.__setattr__(
+            self,
+            "description",
+            (
+                self.description
+                if isinstance(self.description, str)
+                else ""
+            ).strip(),
         )
 
 

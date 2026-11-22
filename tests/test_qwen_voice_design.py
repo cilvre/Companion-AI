@@ -929,7 +929,7 @@ def test_qwen_design_posts_only_voice_design_contract_and_stores_candidate(
 
     assert (
         listing.label
-        == "Designed voice preview"
+        == "Voice preview"
     )
 
     draft_id = (
@@ -1369,10 +1369,10 @@ def test_qwen_design_generates_four_variants_by_default(tmp_path):
     assert len(result.candidates) == 4
     assert result.failed_variants == 0
     assert [listing.label for listing in result.candidates] == [
-        "Designed voice preview 1 of 4",
-        "Designed voice preview 2 of 4",
-        "Designed voice preview 3 of 4",
-        "Designed voice preview 4 of 4",
+        "Voice preview 1 of 4",
+        "Voice preview 2 of 4",
+        "Voice preview 3 of 4",
+        "Voice preview 4 of 4",
     ]
 
 

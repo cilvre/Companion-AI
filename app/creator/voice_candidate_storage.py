@@ -47,8 +47,11 @@ VOICE_CANDIDATE_SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
 # Temporary candidate inventory cap: once a draft holds this many
 # candidates, saving another culls the oldest non-kept ones down to
 # this count. Kept ("maybe") candidates are never culled, so the cap
-# is a ceiling for unpinned inventory, not a hard limit.
-VOICE_CANDIDATE_CULL_THRESHOLD = 8
+# is a ceiling for unpinned inventory, not a hard limit. Twelve is
+# three 4-variant batches: a full list plus a new batch removes the
+# oldest four unkept previews, and the browser warns before that
+# happens (UX checklist #15).
+VOICE_CANDIDATE_CULL_THRESHOLD = 12
 
 _SUPPORTED_WAV_MEDIA_TYPES = frozenset(
     {
@@ -420,6 +423,7 @@ class CreatorVoiceCandidateStore:
         language,
         media_type="audio/wav",
         keep=False,
+        description="",
     ):
         saved_at = time.time()
 
@@ -559,6 +563,11 @@ class CreatorVoiceCandidateStore:
                     label=label,
                     saved_at=saved_at,
                     keep=bool(keep),
+                    description=(
+                        description
+                        if isinstance(description, str)
+                        else ""
+                    ).strip(),
                 )
             )
 
@@ -592,6 +601,9 @@ class CreatorVoiceCandidateStore:
                 ),
                 "keep": (
                     bool(keep)
+                ),
+                "description": (
+                    listing.description
                 ),
             }
 
@@ -750,6 +762,7 @@ class CreatorVoiceCandidateStore:
         optional_fields = {
             "saved_at",
             "keep",
+            "description",
         }
 
         unknown = (
@@ -844,6 +857,12 @@ class CreatorVoiceCandidateStore:
                         metadata.get(
                             "keep",
                             False,
+                        )
+                    ),
+                    description=str(
+                        metadata.get(
+                            "description",
+                            "",
                         )
                     ),
                 )

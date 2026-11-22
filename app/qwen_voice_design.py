@@ -744,12 +744,13 @@ class QwenCreatorVoiceDesignGenerator:
                 except Exception:
                     pass
 
+            # Numbering restarts per batch, so the stored description
+            # (shown on hover) is what distinguishes batches (#15).
             if variants == 1:
-                label = "Designed voice preview"
+                label = "Voice preview"
             else:
                 label = (
-                    "Designed voice preview "
-                    f"{index + 1} of {variants}"
+                    f"Voice preview {index + 1} of {variants}"
                 )
 
             try:
@@ -795,6 +796,9 @@ class QwenCreatorVoiceDesignGenerator:
                         ),
                         media_type=(
                             "audio/wav"
+                        ),
+                        description=(
+                            request.description
                         ),
                     )
                 )

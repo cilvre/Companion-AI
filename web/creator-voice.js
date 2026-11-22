@@ -688,6 +688,7 @@ function voiceDesignCandidateSignature(
     candidate.id,
     candidate.label || "",
     candidate.keep ? "kept" : "open",
+    candidate.description || "",
   ].join("|");
 }
 
@@ -709,6 +710,12 @@ function buildVoiceDesignCandidateRow(
   row.dataset.signature = (
     voiceDesignCandidateSignature(candidate)
   );
+
+  // Hovering a row shows the description that produced it, so
+  // regenerate batches stay distinguishable (#15).
+  if (candidate.description) {
+    row.title = candidate.description;
+  }
 
   const name = document.createElement(
     "strong"
@@ -1019,7 +1026,8 @@ async function refreshCreatorVoiceDesignCandidates(
 
 function buildVoiceDesignSubflow(
   generation,
-  voiceDescriptionPrefill
+  voiceDescriptionPrefill,
+  generationLimits
 ) {
   const section = document.createElement(
     "section"
@@ -1181,6 +1189,30 @@ function buildVoiceDesignSubflow(
         return;
       }
 
+      // A batch that pushes the list past the cap culls the oldest
+      // unkept previews; warn first so keeps can be marked (#15).
+      const variants = (
+        generationLimits
+        && generationLimits.variants_per_generation
+      ) || 1;
+      const threshold = (
+        generationLimits
+        && generationLimits.cull_threshold
+      ) || 0;
+
+      if (
+        threshold > 0
+        && voiceDesignCandidatesCache.length
+          + variants > threshold
+        && !window.confirm(
+          "Generating another batch will remove the oldest "
+          + "previews you have not marked Keep. Mark any you "
+          + "want to keep first. Generate anyway?"
+        )
+      ) {
+        return;
+      }
+
       generateButton.disabled = true;
 
       status.textContent = (
@@ -1315,12 +1347,14 @@ function buildVoiceSetupSubflow(
   flow,
   gpuSwap,
   generation,
-  voiceDescriptionPrefill
+  voiceDescriptionPrefill,
+  generationLimits
 ) {
   if (flow === "design") {
     const designSection = buildVoiceDesignSubflow(
       generation,
-      voiceDescriptionPrefill
+      voiceDescriptionPrefill,
+      generationLimits
     );
 
     const banner = buildVoiceGpuSwapBanner(gpuSwap);
@@ -1894,7 +1928,8 @@ function renderVoiceSetup(
             creator.review
             && creator.review.synthesis
             && creator.review.synthesis.presentation
-          ) || ""
+          ) || "",
+          voiceSetup.generation_limits
         )
       );
     } else {

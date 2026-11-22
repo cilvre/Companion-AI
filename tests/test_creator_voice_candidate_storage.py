@@ -17,6 +17,7 @@ from app.creator.voice_candidate_storage import (
     CreatorVoiceCandidateStorageError,
     CreatorVoiceCandidateStore,
     VOICE_CANDIDATE_AUDIO_FILENAME,
+    VOICE_CANDIDATE_CULL_THRESHOLD,
     VOICE_CANDIDATE_DIRECTORY,
     VOICE_CANDIDATE_METADATA_FILENAME,
     normalize_creator_voice_candidate_id,
@@ -300,6 +301,7 @@ def test_candidate_metadata_contains_no_filesystem_path(
         "media_type",
         "saved_at",
         "keep",
+        "description",
     }
 
     encoded = json.dumps(
@@ -812,6 +814,51 @@ def test_set_keep_roundtrips(tmp_path):
     assert loaded.listing.keep is False
 
 
+def test_description_round_trips_through_metadata(tmp_path):
+    # The description text is what distinguishes regenerate batches
+    # on hover (UX checklist #15).
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+
+    stored = store.save_wav(
+        draft_id,
+        provider_id="qwen",
+        kind="designed",
+        label="Voice preview 1 of 4",
+        content=wav_bytes(),
+        reference_text="Hello. This is a short voice preview.",
+        language="English",
+        description="warm, calm adult voice",
+    )
+
+    assert stored.listing.description == (
+        "warm, calm adult voice"
+    )
+
+    listed = store.list(draft_id)
+
+    assert listed[0].listing.description == (
+        "warm, calm adult voice"
+    )
+
+
+def test_missing_description_defaults_empty(tmp_path):
+    # v1/v2 metadata predates the description field.
+    store, _draft_store, draft_id, _draft_dir = (
+        draft_environment(tmp_path)
+    )
+
+    stored = save_candidate(store, draft_id)
+
+    listed = store.list(draft_id)
+
+    assert listed[0].listing.candidate.candidate_id == (
+        stored.listing.candidate.candidate_id
+    )
+    assert listed[0].listing.description == ""
+
+
 def test_cull_removes_oldest_unpinned_at_threshold(
     tmp_path,
     monkeypatch,
@@ -821,20 +868,22 @@ def test_cull_removes_oldest_unpinned_at_threshold(
     )
     _timed_saves(monkeypatch)
 
-    for index in range(8):
+    threshold = VOICE_CANDIDATE_CULL_THRESHOLD
+
+    for index in range(threshold):
         save_candidate(store, draft_id, label=f"voice-{index}")
 
     # Exactly at threshold: nothing culled yet.
-    assert len(store.list(draft_id)) == 8
+    assert len(store.list(draft_id)) == threshold
 
-    save_candidate(store, draft_id, label="voice-8")
+    save_candidate(store, draft_id, label="voice-new")
 
     listed = [
         item.listing.label for item in store.list(draft_id)
     ]
-    assert len(listed) == 8
+    assert len(listed) == threshold
     assert "voice-0" not in listed
-    assert "voice-8" in listed
+    assert "voice-new" in listed
 
 
 def test_cull_spares_kept_candidates(tmp_path, monkeypatch):
@@ -850,18 +899,21 @@ def test_cull_spares_kept_candidates(tmp_path, monkeypatch):
         True,
     )
 
-    for index in range(1, 9):
+    threshold = VOICE_CANDIDATE_CULL_THRESHOLD
+
+    for index in range(1, threshold + 1):
         save_candidate(store, draft_id, label=f"voice-{index}")
 
-    # 9 saved, one kept: excess is 1, so the oldest UNPINNED item
-    # (voice-1) is culled while precious survives. Kept items count
-    # toward the total; the cap only forces removal of unpinned ones.
+    # threshold + 1 saved, one kept: excess is 1, so the oldest
+    # UNPINNED item (voice-1) is culled while precious survives.
+    # Kept items count toward the total; the cap only forces removal
+    # of unpinned ones.
     listed = [
         item.listing.label for item in store.list(draft_id)
     ]
     assert "precious" in listed
     assert "voice-1" not in listed
-    assert len(listed) == 8
+    assert len(listed) == threshold
 
 
 def test_v1_metadata_without_new_fields_still_loads(tmp_path):
