@@ -29,7 +29,6 @@ CHAT_ROUTES = [
     ("chat", "GET", "/api/state", None, "full"),
     ("chat", "GET", "/api/settings", None, "shape"),
     ("chat", "GET", "/api/companions", None, "shape"),
-    ("chat", "GET", "/api/audio/devices", None, "shape"),
     ("chat", "GET", "/api/transcript", None, "full"),
     ("chat", "GET", "/api/transcript?after=0&since=1", None, "full"),
     ("chat", "GET", "/api/avatar", None, "shape"),

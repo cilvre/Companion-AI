@@ -15,9 +15,6 @@ from app.settings_scope import (
     blocked_runtime_application_settings,
     runtime_application_settings_payload,
 )
-from app.audio_devices import (
-    discover_audio_output_devices,
-)
 from app.companion import discover_companions
 from app.config import ACTIVE_COMPANION
 from app.image_generation.artifacts import ImageArtifactError

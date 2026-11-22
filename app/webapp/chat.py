@@ -17,7 +17,6 @@ from datetime import datetime
 import mimetypes
 import os
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -337,14 +336,6 @@ def create_chat_app():
                 ]
             }
         )
-
-    @app.get("/api/audio/devices")
-    async def _audio_devices():
-        try:
-            devices = web_server.discover_audio_output_devices()
-        except RuntimeError as exc:
-            return _json_error(str(exc), status=503)
-        return _json_response({"devices": [asdict(d) for d in devices]})
 
     @app.get("/api/events")
     async def _events(request: Request):
