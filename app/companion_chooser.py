@@ -45,6 +45,13 @@ from app.speech_provider import (
     SpeechSynthesisRequest,
     resolve_runtime_speech_provider,
 )
+from app.runtime_conversation import (
+    RuntimeConversationStore,
+)
+from app.speech_artifacts import (
+    SpeechArtifactStore,
+    SpeechProvenance,
+)
 from app.speech_text import (
     prepare_text_for_speech,
 )
@@ -3215,6 +3222,7 @@ class CompanionChooserState:
         self._creator_cleanup_warning = None
         self._created_ready_greeting = None
         self._created_ready_audio_path = None
+        self._created_ready_greeting_message_id = None
 
         self._model_info = model_info
         self._model_readiness = None
@@ -5223,6 +5231,7 @@ class CompanionChooserState:
 
     def create_creator_companion(
         self,
+        application_settings=None,
     ):
         """
         Cross the final browser-creator persistence boundary exactly once.
@@ -5371,6 +5380,17 @@ class CompanionChooserState:
             )
 
             self._created_ready_audio_path = None
+            self._created_ready_greeting_message_id = None
+
+            self._seed_created_ready_greeting(
+                companion,
+                ready_greeting,
+            )
+
+            if application_settings is not None:
+                self._attach_created_ready_greeting_audio(
+                    application_settings,
+                )
 
             warning = (
                 self
@@ -5381,6 +5401,102 @@ class CompanionChooserState:
                 companion,
                 warning,
             )
+
+    def _seed_created_ready_greeting(
+        self,
+        companion,
+        greeting,
+    ):
+        """
+        Seed the Ready greeting as the new companion's first message.
+
+        Runs while the creation lock is held, immediately after
+        create_companion() succeeded. Seeding failure never unwinds a
+        successful creation: the greeting stays on the completion
+        screen instead, so failures are logged and swallowed.
+        """
+
+        try:
+            record = (
+                RuntimeConversationStore(
+                    companion.runtime_db_path
+                )
+                .seed_greeting_message(
+                    greeting,
+                )
+            )
+        except Exception:
+            return
+
+        message = record.messages[0]
+
+        self._created_ready_greeting_message_id = (
+            message.message_id
+        )
+
+    def _attach_created_ready_greeting_audio(
+        self,
+        application_settings,
+    ):
+        """
+        Synthesize and retain the seeded greeting's audio for replay.
+
+        Fail-soft: without audio the seeded greeting still renders as
+        text in the conversation. Synthesis reuses the completion
+        screen's cached audio seam, so the completion screen's autoplay
+        then reads the same cached file.
+        """
+
+        message_id = (
+            self._created_ready_greeting_message_id
+        )
+
+        if message_id is None:
+            return
+
+        try:
+            audio_path = (
+                self.created_ready_greeting_audio(
+                    application_settings
+                )
+            )
+
+            data = Path(audio_path).read_bytes()
+
+            with self._lock:
+                companion = self._created_companion
+
+            if companion is None:
+                return
+
+            artifact = SpeechArtifactStore(
+                companion.id
+            ).store(
+                data=data,
+                provenance=SpeechProvenance(
+                    provider_id=(
+                        companion.voice_provider
+                        or "unknown"
+                    ),
+                    model=(
+                        companion.voice_name
+                        or "unknown"
+                    ),
+                    voice_id=(
+                        companion.voice_name
+                        or "unknown"
+                    ),
+                ),
+            )
+
+            RuntimeConversationStore(
+                companion.runtime_db_path
+            ).attach_message_speech(
+                message_id,
+                artifact.artifact_id,
+            )
+        except Exception:
+            return
 
     def created_companion(
         self,
@@ -5791,6 +5907,7 @@ class CompanionChooserState:
             self._creator_cleanup_warning = None
             self._created_ready_greeting = None
             self._created_ready_audio_path = None
+            self._created_ready_greeting_message_id = None
 
             return session
 

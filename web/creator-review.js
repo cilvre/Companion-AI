@@ -271,27 +271,9 @@ function renderCreatorCompletion(
   );
 
   if (completion.audio_available) {
-    const audioActions = document.createElement(
-      "div"
-    );
-
-    audioActions.className = (
-      "creator-review-actions"
-    );
-
-    const replayButton = document.createElement(
-      "button"
-    );
-
-    replayButton.type = "button";
-    replayButton.className = (
-      "secondary-button"
-    );
-
-    replayButton.textContent = (
-      "Play greeting again"
-    );
-
+    // The greeting now opens the conversation: it is seeded as the
+    // companion's first message with its audio attached for in-chat
+    // replay, so the completion screen only autoplays it once.
     const audioStatus = document.createElement(
       "p"
     );
@@ -301,39 +283,25 @@ function renderCreatorCompletion(
     );
 
     const play = async () => {
-      replayButton.disabled = true;
-
       try {
         await playCreatorReadyGreetingAudio(
           audioStatus
         );
       } catch (error) {
         audioStatus.textContent = (
-          "The greeting is ready, but your browser "
-          + "did not play it automatically. "
-          + "Use the button to try again."
+          "Their greeting is saved as the first "
+          + "message of the conversation, but your "
+          + "browser did not play it automatically."
         );
 
         showCreatorError(
           error.message
           || "Could not play the greeting audio."
         );
-      } finally {
-        replayButton.disabled = false;
       }
     };
 
-    replayButton.addEventListener(
-      "click",
-      play
-    );
-
-    audioActions.append(
-      replayButton
-    );
-
     section.append(
-      audioActions,
       audioStatus
     );
 

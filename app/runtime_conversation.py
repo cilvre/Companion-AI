@@ -1284,6 +1284,148 @@ class RuntimeConversationStore:
             ),
         )
 
+    def seed_greeting_message(
+        self,
+        greeting_text,
+        *,
+        source="greeting",
+        kind="greeting",
+        completed_at=None,
+    ):
+        """
+        Persist the companion's Ready greeting as the first exchange.
+
+        The seeded exchange holds a single companion message and uses
+        its own kind so it renders in the visible transcript while
+        staying out of model-context history: the context adapter only
+        adapts completed conversation/photo exchanges, each of which
+        must be a user/companion pair.
+
+        Creation-time seeding only: it is deliberately not guarded
+        against an in-progress exchange because a brand-new companion
+        cannot have one.
+        """
+
+        greeting_text = _validate_message_text(
+            greeting_text,
+            label="greeting_text",
+        )
+
+        source = _clean_nonempty_text(
+            source,
+            label="source",
+        )
+
+        kind = _clean_nonempty_text(
+            kind,
+            label="kind",
+        )
+
+        if completed_at is None:
+            completed_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            completed_at = _clean_datetime(
+                completed_at,
+                label="completed_at",
+            )
+
+        timestamp = _datetime_to_text(
+            completed_at
+        )
+
+        exchange_id = _new_id()
+        message_id = _new_id()
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_exchanges
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    "complete",
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_messages
+                (
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    message_id,
+                    exchange_id,
+                    "companion",
+                    greeting_text,
+                    0,
+                    timestamp,
+                ),
+            )
+
+            self._prune_terminal_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_id,
+            source=source,
+            kind=kind,
+            state="complete",
+            created_at=completed_at,
+            completed_at=completed_at,
+            updated_at=completed_at,
+            messages=(
+                ConversationMessageRecord(
+                    message_id=message_id,
+                    exchange_id=exchange_id,
+                    role="companion",
+                    text=greeting_text,
+                    ordinal=0,
+                    created_at=completed_at,
+                ),
+            ),
+        )
+
     def _assemble_exchanges(
         self,
         conn,

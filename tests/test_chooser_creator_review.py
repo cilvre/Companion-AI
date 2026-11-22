@@ -2637,3 +2637,264 @@ def test_completion_screen_offers_direct_chat_entry(
         html = handle.read()
 
     assert 'id="creator-enter-chat-button"' in html
+
+
+def test_completion_screen_has_no_greeting_replay_button(
+    chooser_server,
+):
+    javascript = creator_javascript(
+        chooser_server
+    )
+
+    # The greeting now opens the conversation with attached audio for
+    # in-chat replay, so the completion screen must not keep a
+    # redundant replay button. Autoplay remains.
+    assert "Play greeting again" not in javascript
+
+    assert "playCreatorReadyGreetingAudio" in javascript
+
+    assert (
+        "Their greeting is saved as the first "
+        in javascript
+    )
+
+
+def test_creation_seeds_ready_greeting_as_first_message(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    creator_state, _state = (
+        complete_browser_creator_with_voice(
+            chooser_server
+        )
+    )
+
+    expected_greeting = (
+        creator_state
+        .ready_greeting()
+    )
+
+    assert expected_greeting is not None
+
+    post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    created = (
+        chooser_server
+        .chooser_state
+        .created_companion()
+    )
+
+    assert created is not None
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    exchanges = (
+        RuntimeConversationStore(
+            created.runtime_db_path
+        )
+        .load_exchanges()
+    )
+
+    assert len(exchanges) == 1
+
+    exchange = exchanges[0]
+
+    assert exchange.kind == "greeting"
+    assert exchange.state == "complete"
+    assert len(exchange.messages) == 1
+    assert exchange.messages[0].role == "companion"
+    assert exchange.messages[0].text == (
+        expected_greeting
+    )
+
+    assert (
+        chooser_server
+        .chooser_state
+        ._created_ready_greeting_message_id
+        == exchange.messages[0].message_id
+    )
+
+
+def test_creation_greeting_seed_and_audio_are_fail_soft(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    complete_browser_creator_with_voice(
+        chooser_server
+    )
+
+    # The deferred-voice companion has no finalized voice, so the
+    # creation-time audio attach cannot synthesize. Creation must still
+    # succeed and the greeting must still be seeded as text.
+    payload = post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    assert "created" in payload
+
+    created = (
+        chooser_server
+        .chooser_state
+        .created_companion()
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    exchanges = (
+        RuntimeConversationStore(
+            created.runtime_db_path
+        )
+        .load_exchanges()
+    )
+
+    assert [
+        exchange.kind
+        for exchange in exchanges
+    ] == ["greeting"]
+
+
+def test_creation_attaches_greeting_audio_for_in_chat_replay(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    complete_browser_creator_with_voice(
+        chooser_server
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    state = (
+        chooser_server
+        .chooser_state
+    )
+
+    created = state.created_companion()
+
+    message_id = (
+        state
+        ._created_ready_greeting_message_id
+    )
+
+    assert message_id is not None
+
+    finalized = SimpleNamespace(
+        id=created.id,
+        display_name=(
+            created.display_name
+        ),
+        voice_provider="qwen",
+        voice_name=(
+            "runtime-rowan-test"
+        ),
+        runtime_db_path=(
+            created.runtime_db_path
+        ),
+    )
+
+    with state._lock:
+        state._created_companion = (
+            finalized
+        )
+
+        state._created_ready_audio_path = (
+            None
+        )
+
+    audio_path = (
+        tmp_path
+        / "seeded-greeting.wav"
+    )
+
+    audio_path.write_bytes(
+        b"RIFF"
+        + (b"\x00" * 4)
+        + b"WAVE"
+        + b"seeded-greeting"
+    )
+
+    class FakeProvider:
+        def synthesize(
+            self,
+            request,
+        ):
+            return str(
+                audio_path
+            )
+
+    monkeypatch.setattr(
+        chooser,
+        "resolve_runtime_speech_provider",
+        lambda provider_id, selection: FakeProvider(),
+    )
+
+    chooser_server.application_settings = (
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=object(),
+            )
+        )
+    )
+
+    state._attach_created_ready_greeting_audio(
+        chooser_server.application_settings
+    )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    store = RuntimeConversationStore(
+        created.runtime_db_path
+    )
+
+    artifact_id = store.load_message_speech(
+        message_id
+    )
+
+    assert artifact_id is not None
+
+    from app.speech_artifacts import (
+        SpeechArtifactStore,
+    )
+
+    artifact_store = SpeechArtifactStore(
+        created.id
+    )
+
+    assert artifact_store.load_record(
+        artifact_id
+    ) is not None

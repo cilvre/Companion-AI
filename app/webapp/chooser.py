@@ -653,7 +653,9 @@ def _handle_creator_create(container, payload):
         )
     try:
         companion, warning = (
-            container.chooser_state.create_creator_companion()
+            container.chooser_state.create_creator_companion(
+                container.application_settings
+            )
         )
     except chooser.CompanionCreationConflict as exc:
         return _json_error(str(exc), status=409)

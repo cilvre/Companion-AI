@@ -1812,3 +1812,104 @@ def test_complete_exchange_final_conversation_still_requires_reply(
     assert restored.state == "in_progress"
     assert restored.kind == "turn"
     assert restored.completed_at is None
+
+
+def test_seed_greeting_message_creates_single_companion_exchange(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    record = store.seed_greeting_message(
+        "Hello there. I am glad you are here."
+    )
+
+    assert record.kind == "greeting"
+    assert record.source == "greeting"
+    assert record.state == "complete"
+    assert len(record.messages) == 1
+
+    message = record.messages[0]
+    assert message.role == "companion"
+    assert message.ordinal == 0
+    assert message.text == (
+        "Hello there. I am glad you are here."
+    )
+
+    loaded = store.load_exchanges()
+
+    assert len(loaded) == 1
+    assert loaded[0].exchange_id == record.exchange_id
+    assert loaded[0].kind == "greeting"
+    assert loaded[0].messages[0].message_id == (
+        message.message_id
+    )
+
+
+def test_seed_greeting_message_stays_out_of_context_history(
+    tmp_path,
+):
+    from app.context_history import (
+        context_history_from_exchanges,
+    )
+
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    store.seed_greeting_message(
+        "Hello there."
+    )
+
+    store.save_completed_exchange(
+        "hello",
+        "hi back",
+    )
+
+    history = context_history_from_exchanges(
+        store.load_exchanges()
+    )
+
+    assert len(history) == 1
+
+
+def test_seed_greeting_message_rejects_blank_text(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    with pytest.raises(ValueError):
+        store.seed_greeting_message("   ")
+
+
+def test_seed_greeting_message_is_pruned_as_oldest(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db",
+        visible_message_limit=4,
+    )
+
+    store.seed_greeting_message(
+        "Hello there."
+    )
+
+    store.save_completed_exchange(
+        "one",
+        "uno",
+    )
+
+    store.save_completed_exchange(
+        "two",
+        "dos",
+    )
+
+    exchanges = store.load_exchanges()
+
+    kinds = [exchange.kind for exchange in exchanges]
+
+    assert "greeting" not in kinds
+    assert kinds == ["conversation", "conversation"]
