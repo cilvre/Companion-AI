@@ -311,7 +311,7 @@ function buildVoiceSetupHub() {
   cloneButton.type = "button";
   cloneButton.className = "secondary-button";
   cloneButton.textContent = (
-    "Clone from a voice clip"
+    "Clone from a voice clip (coming soon)"
   );
 
   cloneButton.addEventListener(
@@ -1493,9 +1493,10 @@ function buildVoiceSetupSubflow(
   );
 
   guidance.textContent = (
-    "Voice cloning controls are not available in this "
-    + "build yet. This Clone workspace is resumable, "
-    + "so you can return to Voice Setup without losing it."
+    "Voice cloning is coming soon: clip upload and "
+    + "controls are not part of this build yet. This "
+    + "Clone workspace is resumable, so you can return "
+    + "to Voice Setup without losing it."
   );
 
   const backButton = document.createElement(

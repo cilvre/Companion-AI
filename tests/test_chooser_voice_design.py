@@ -3684,6 +3684,17 @@ def test_browser_creator_voice_candidate_discard_route(
         thread.join(timeout=2)
 
 
+def test_clone_hub_option_communicates_coming_soon():
+    # UX checklist #19: cloning is intentionally not in this build,
+    # so the hub button and subflow say "coming soon" instead of
+    # reading like a dead end.
+    javascript = creator_javascript_from_disk()
+
+    assert '"Clone from a voice clip (coming soon)"' in javascript
+    assert "Voice cloning is coming soon" in javascript
+    assert "not available in this " not in javascript
+
+
 def test_voice_setup_hub_uses_spaced_equal_button_grid():
     # UX checklist #18: the four hub options sit in a 2x2 grid with
     # spacing and share one button style.
