@@ -603,7 +603,6 @@ def test_non_questionnaire_stage_requires_explicit_completion():
         "relationship",
         "own_life",
         "voice_presentation",
-        "naming",
         "starting_context",
     ):
         assert (

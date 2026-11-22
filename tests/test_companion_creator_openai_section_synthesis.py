@@ -49,6 +49,10 @@ def identity_request():
                 revision_number=1,
                 bindings=(
                     SemanticBinding(
+                        "identity.display_name",
+                        "Rowan",
+                    ),
+                    SemanticBinding(
                         "persona.identity_summary",
                         (
                             "A thoughtful and "
@@ -60,16 +64,6 @@ def identity_request():
                         (
                             "Protective of autonomy.",
                         ),
-                    ),
-                ),
-            ),
-            StageInputProjection(
-                stage_id="naming",
-                revision_number=1,
-                bindings=(
-                    SemanticBinding(
-                        "identity.display_name",
-                        "Rowan",
                     ),
                 ),
             ),

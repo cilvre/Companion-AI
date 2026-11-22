@@ -102,7 +102,7 @@ DEFAULT_CREATION_STAGES = (
     CreationStage(
         "basics",
         "The basics",
-        6,
+        8,
     ),
     CreationStage(
         "personality",
@@ -128,11 +128,6 @@ DEFAULT_CREATION_STAGES = (
         "voice_presentation",
         "Voice and presentation",
         8,
-    ),
-    CreationStage(
-        "naming",
-        "What to call them",
-        2,
     ),
     CreationStage(
         "starting_context",
@@ -171,7 +166,6 @@ QUESTIONNAIRE_STAGE_IDS = frozenset(
         "relationship",
         "own_life",
         "voice_presentation",
-        "naming",
         "starting_context",
     }
 )

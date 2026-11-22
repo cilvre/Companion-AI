@@ -520,7 +520,6 @@ def test_revision_key_must_match_revision_stage():
             SynthesisOutput.IDENTITY,
             {
                 "basics": wrong,
-                "naming": revisions["naming"],
             },
         )
 

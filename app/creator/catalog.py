@@ -310,6 +310,28 @@ BASICS_QUESTIONS = (
             "should remain true about who they are..."
         ),
     ),
+    QuestionDefinition(
+        id="display_name",
+        stage_id="basics",
+        prompt="What should they be called?",
+        kind=QuestionKind.SHORT_TEXT,
+        binding=AnswerBinding(
+            "identity.display_name"
+        ),
+        help_text=(
+            "Choose the name you naturally want to see "
+            "and use when talking with them."
+        ),
+        examples=(
+            "Rowan",
+            "Mara Voss",
+            "Theo",
+            "June Mercer",
+        ),
+        placeholder=(
+            "The name you naturally want to call them..."
+        ),
+    ),
 )
 
 
@@ -4207,32 +4229,6 @@ STARTING_CONTEXT_QUESTIONS = (
 )
 
 
-NAMING_QUESTIONS = (
-    QuestionDefinition(
-        id="display_name",
-        stage_id="naming",
-        prompt="What should they be called?",
-        kind=QuestionKind.SHORT_TEXT,
-        binding=AnswerBinding(
-            "identity.display_name"
-        ),
-        help_text=(
-            "Choose the name you naturally want to see "
-            "and use when talking with them."
-        ),
-        examples=(
-            "Rowan",
-            "Mara Voss",
-            "Theo",
-            "June Mercer",
-        ),
-        placeholder=(
-            "The name you naturally want to call them..."
-        ),
-    ),
-)
-
-
 DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
     BASICS_QUESTIONS
     + PERSONALITY_QUESTIONS
@@ -4240,6 +4236,5 @@ DEFAULT_CREATOR_QUESTIONNAIRE = QuestionnaireDefinition(
     + RELATIONSHIP_QUESTIONS
     + OWN_LIFE_QUESTIONS
     + VOICE_PRESENTATION_QUESTIONS
-    + NAMING_QUESTIONS
     + STARTING_CONTEXT_QUESTIONS
 )

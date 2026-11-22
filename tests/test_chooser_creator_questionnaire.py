@@ -9,7 +9,7 @@ from tests.chooser_support import (
     DEFAULT_CREATOR_QUESTIONNAIRE, Event, FakeCreatorResourceLifecycle,
     FakeCreatorSynthesisBackend, HTTPError, Request, SectionSynthesisState,
     Thread, chooser, chooser_server, complete_browser_creator_to_review,
-    complete_browser_creator_with_voice, confirm_basics_and_naming,
+    complete_browser_creator_with_voice, confirm_basics,
     creator_answer_for, json,
     make_profile, post_json, read_json, redirect_browser_creation_storage,
     resolve_current_creator_section, server_url, urlopen,
@@ -693,28 +693,13 @@ def test_creator_continue_confirms_revision_and_advances(
         == "A concrete creator answer."
     )
 
-    # Identity synthesis waits for the naming stage, which now owns
-    # display_name. Jump ahead, resolve it, and confirm.
-    creator_state.session().go_to_question(
-        "display_name"
+    assert (
+        revision.snapshot
+        .answer_mapping()[
+            "display_name"
+        ]
+        == "Rowan Vale"
     )
-
-    resolve_current_creator_section(
-        chooser_server
-    )
-
-    payload = post_json(
-        chooser_server,
-        "/api/creator/continue",
-        {},
-    )
-
-    assert payload[
-        "confirmed_revision"
-    ] == {
-        "stage_id": "naming",
-        "number": 1,
-    }
 
     identity = (
         creator_state
@@ -1196,7 +1181,7 @@ def test_creator_continue_returns_while_synthesis_is_running(
             {},
         )
 
-        payload = confirm_basics_and_naming(
+        payload = confirm_basics(
             server
         )
 
@@ -1210,7 +1195,7 @@ def test_creator_continue_returns_while_synthesis_is_running(
             "stage"
         ][
             "id"
-        ] == "starting_context"
+        ] == "personality"
 
         assert payload[
             "creator"
@@ -1306,7 +1291,7 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             {},
         )
 
-        payload = confirm_basics_and_naming(
+        payload = confirm_basics(
             server
         )
 
@@ -1316,7 +1301,7 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             "stage"
         ][
             "id"
-        ] == "starting_context"
+        ] == "personality"
 
         creator_state = (
             server
@@ -1358,7 +1343,7 @@ def test_failed_section_synthesis_does_not_reverse_navigation(
             "stage"
         ][
             "id"
-        ] == "starting_context"
+        ] == "personality"
 
         assert current[
             "synthesis"
@@ -1423,7 +1408,7 @@ def test_successful_retry_clears_synthesis_failure_streak(
             {},
         )
 
-        confirm_basics_and_naming(
+        confirm_basics(
             server
         )
 
@@ -1526,7 +1511,7 @@ def test_three_consecutive_synthesis_failures_block_progression(
             {},
         )
 
-        confirm_basics_and_naming(
+        confirm_basics(
             server
         )
 
@@ -1602,7 +1587,7 @@ def test_three_consecutive_synthesis_failures_block_progression(
             "stage"
         ][
             "id"
-        ] == "starting_context"
+        ] == "personality"
 
         assert payload[
             "creator"
@@ -1641,7 +1626,7 @@ def test_three_consecutive_synthesis_failures_block_progression(
             "stage"
         ][
             "id"
-        ] == "persona_synthesis"
+        ] == "conversation"
     finally:
         server.shutdown()
         server.server_close()
@@ -1814,7 +1799,7 @@ def test_confirmed_creator_section_autosaves_generation_checkpoint(
         .creator_state()
     )
 
-    payload = confirm_basics_and_naming(
+    payload = confirm_basics(
         chooser_server
     )
 
@@ -2328,14 +2313,14 @@ def test_creator_drafts_api_exposes_only_resume_metadata(
         draft[
             "stage_id"
         ]
-        == "naming"
+        == "basics"
     )
 
     assert (
         draft[
             "stage_title"
         ]
-        == "What to call them"
+        == "The basics"
     )
 
     assert (

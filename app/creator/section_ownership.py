@@ -21,6 +21,7 @@ class SynthesisOutput(str, Enum):
 # Every authorized binding is listed literally; prefixes grant no authority.
 STAGE_BINDING_PATHS = MappingProxyType({
     "basics": frozenset({
+        "identity.display_name",
         "persona.identity_summary",
         "persona.identity_notes",
         "persona.temperament.presence_traits",
@@ -76,9 +77,6 @@ STAGE_BINDING_PATHS = MappingProxyType({
         "presentation.vocal_energy",
         "presentation.vocal_presentation",
         "presentation.voice_qualities",
-    }),
-    "naming": frozenset({
-        "identity.display_name",
     }),
     "starting_context": frozenset({
         "context.companion_facts",

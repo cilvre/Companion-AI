@@ -138,7 +138,7 @@ def test_browser_creator_waits_for_running_synthesis_before_review(
             .session()
             .current_stage
             .id
-            != "naming"
+            != "voice_presentation"
         ):
             resolve_current_creator_section(
                 server
