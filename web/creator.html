@@ -89,14 +89,31 @@
     </section>
 
     <section class="chooser-card creator-card">
-      <div class="chooser-card-copy">
-        <h2 id="creator-stage-title">
-          Loading creator…
-        </h2>
+      <div class="chooser-card-copy creator-header-row">
+        <div class="creator-header-copy">
+          <h2 id="creator-stage-title">
+            Loading creator…
+          </h2>
 
-        <p id="creator-progress">
-          Loading questionnaire state…
-        </p>
+          <p id="creator-progress">
+            Loading questionnaire state…
+          </p>
+        </div>
+
+        <div class="creator-header-actions">
+          <button
+            id="creator-stop-button"
+            class="secondary-button"
+            type="button"
+            disabled
+          >
+            Stop for now
+          </button>
+
+          <p id="creator-stop-note">
+            Your progress is saved automatically.
+          </p>
+        </div>
       </div>
 
       <section
@@ -126,19 +143,6 @@
         >
           Start chatting
         </button>
-
-        <button
-          id="creator-stop-button"
-          class="secondary-button"
-          type="button"
-          disabled
-        >
-          Stop for now
-        </button>
-
-        <p id="creator-stop-note">
-          Your progress is saved automatically.
-        </p>
 
         <label class="creator-motion-toggle">
           <input

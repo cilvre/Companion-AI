@@ -1914,6 +1914,30 @@ select {
 
 /* Creator durable exit */
 
+.creator-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.creator-header-copy {
+  min-width: 0;
+}
+
+.creator-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+
+.creator-header-actions .secondary-button {
+  white-space: nowrap;
+}
+
 .creator-stop-actions {
   margin-top: 6px;
   padding-top: 16px;
@@ -1935,6 +1959,21 @@ select {
 }
 
 @media (max-width: 620px) {
+  .creator-header-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .creator-header-actions {
+    align-items: stretch;
+    text-align: left;
+  }
+
+  .creator-header-actions .secondary-button {
+    width: 100%;
+  }
+
   .creator-stop-actions {
     align-items: stretch;
     flex-direction: column;

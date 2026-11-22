@@ -2628,6 +2628,14 @@ def test_creator_page_has_stop_for_now_action(
     assert "Your progress is saved automatically." in html
     assert "Back to companions" not in html
 
+    # Stop button and its autosave blurb live in the header row
+    # (UX checklist #7), not at the page bottom.
+    header_start = html.index('class="chooser-card-copy creator-header-row"')
+    questions_start = html.index('id="creator-questions"')
+    header = html[header_start:questions_start]
+    assert 'id="creator-stop-button"' in header
+    assert 'id="creator-stop-note"' in header
+
 
 
 def test_creator_stop_for_now_requires_durable_save(
