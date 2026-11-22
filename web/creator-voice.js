@@ -290,7 +290,7 @@ function buildVoiceSetupHub() {
   );
 
   designButton.type = "button";
-  designButton.className = "primary-button";
+  designButton.className = "secondary-button";
   designButton.textContent = "Create a voice";
 
   designButton.addEventListener(
@@ -367,13 +367,25 @@ function buildVoiceSetupHub() {
     }
   );
 
-  section.append(
-    heading,
-    guidance,
+  const hubGrid = document.createElement(
+    "div"
+  );
+
+  hubGrid.className = (
+    "creator-voice-hub-grid"
+  );
+
+  hubGrid.append(
     designButton,
     cloneButton,
     deferButton,
-    noVoiceButton,
+    noVoiceButton
+  );
+
+  section.append(
+    heading,
+    guidance,
+    hubGrid,
     status
   );
 

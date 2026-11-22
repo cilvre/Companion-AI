@@ -3684,6 +3684,32 @@ def test_browser_creator_voice_candidate_discard_route(
         thread.join(timeout=2)
 
 
+def test_voice_setup_hub_uses_spaced_equal_button_grid():
+    # UX checklist #18: the four hub options sit in a 2x2 grid with
+    # spacing and share one button style.
+    javascript = creator_javascript_from_disk()
+
+    assert 'hubGrid.className = (\n    "creator-voice-hub-grid"' in javascript
+    assert "hubGrid.append(" in javascript
+
+    hub_start = javascript.index("function buildVoiceSetupHub(")
+    hub_body = javascript[hub_start:javascript.index("async function creatorVoiceJson")]
+
+    # All four hub options use the same secondary style.
+    assert hub_body.count('className = "secondary-button"') == 4
+    assert "primary-button" not in hub_body
+
+    styles = (
+        Path(__file__).resolve().parent.parent
+        / "web"
+        / "styles.css"
+    ).read_text(encoding="utf-8")
+
+    assert ".creator-voice-hub-grid {" in styles
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr));" in styles
+    assert "gap: 12px;" in styles
+
+
 def test_discard_button_and_explanatory_copy_present():
     # UX checklist #17: each candidate row gets a Discard button and
     # the list carries copy explaining previews are temporary.

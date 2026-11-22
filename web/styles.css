@@ -1059,6 +1059,23 @@ select {
   line-height: 1.5;
 }
 
+.creator-voice-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.creator-voice-hub-grid > button {
+  width: 100%;
+}
+
+@media (max-width: 560px) {
+  .creator-voice-hub-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .creator-candidates-note {
   margin: 4px 0 0;
   color: var(--text-muted);
