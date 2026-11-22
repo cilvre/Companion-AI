@@ -47,61 +47,39 @@ const CREATOR_MOTION_STORAGE_KEY = (
   "companion.creator.motion"
 );
 
-const CREATOR_WALKTHROUGH_STORAGE_KEY = (
-  "companion.creator.walkthrough.seen"
-);
-
-
 function initializeCreatorWalkthrough() {
-  const dialog = document.querySelector(
+  const walkthrough = document.querySelector(
     "#creator-walkthrough"
   );
 
-  if (!dialog) {
+  const questionsCard = document.querySelector(
+    ".creator-card"
+  );
+
+  if (!walkthrough || !questionsCard) {
     return;
   }
 
-  let seen = null;
-
-  try {
-    seen = localStorage.getItem(
-      CREATOR_WALKTHROUGH_STORAGE_KEY
+  const enterQuestionnaire = () => {
+    walkthrough.hidden = true;
+    questionsCard.hidden = false;
+    document.body.classList.remove(
+      "creator-walkthrough-visible"
     );
-  } catch (_error) {
-    seen = null;
-  }
-
-  if (seen === "seen") {
-    return;
-  }
-
-  if (typeof dialog.showModal === "function") {
-    dialog.showModal();
-  } else {
-    dialog.setAttribute("open", "");
-  }
-
-  const dismiss = () => {
-    if (typeof dialog.close === "function") {
-      dialog.close();
-    } else {
-      dialog.removeAttribute("open");
-    }
-
-    try {
-      localStorage.setItem(
-        CREATOR_WALKTHROUGH_STORAGE_KEY,
-        "seen"
-      );
-    } catch (_error) {
-      // Walkthrough acknowledgement persistence is optional.
-    }
   };
 
-  dialog
+  questionsCard.hidden = true;
+  document.body.classList.add(
+    "creator-walkthrough-visible"
+  );
+
+  walkthrough
     .querySelectorAll("[data-walkthrough-dismiss]")
     .forEach((button) => {
-      button.addEventListener("click", dismiss);
+      button.addEventListener(
+        "click",
+        enterQuestionnaire
+      );
     });
 }
 

@@ -3373,7 +3373,7 @@ def test_creator_question_details_collapse_examples_and_guidance(
     )
 
 
-def test_creator_first_page_walkthrough_shows_once(
+def test_creator_first_page_walkthrough_is_intro_page(
     chooser_server,
 ):
     javascript = creator_javascript(chooser_server)
@@ -3392,12 +3392,24 @@ def test_creator_first_page_walkthrough_shows_once(
     )
 
     assert (
+        "creator-walkthrough-begin"
+        in html
+    )
+
+    assert (
         "initializeCreatorWalkthrough"
         in javascript
     )
 
+    # The intro page is always shown and simply hides when
+    # Begin is pressed; nothing is remembered between visits.
     assert (
-        "companion.creator.walkthrough.seen"
+        "walkthrough.seen"
+        not in javascript
+    )
+
+    assert (
+        "questionsCard.hidden = true"
         in javascript
     )
 

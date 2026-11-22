@@ -17,46 +17,6 @@
 </head>
 
 <body class="chooser-body creator-body">
-  <dialog
-    id="creator-walkthrough"
-    class="creator-walkthrough"
-    aria-labelledby="creator-walkthrough-title"
-  >
-    <h2 id="creator-walkthrough-title">
-      How this works
-    </h2>
-
-    <ol class="creator-walkthrough-steps">
-      <li>
-        You will answer questions in sections: basics,
-        personality, conversation style, relationship, their own
-        life, and how they sound.
-      </li>
-      <li>
-        Your answers are saved automatically. You can stop for
-        now at any point and pick up later.
-      </li>
-      <li>
-        As you finish each section, the model drafts persona
-        material in the background. Your answers and the drafted
-        material stay separate, and you review everything before
-        it goes live.
-      </li>
-      <li>
-        Optional questions can be skipped. Near the end you
-        choose their name and the context you start from.
-      </li>
-    </ol>
-
-    <button
-      class="primary-button"
-      type="button"
-      data-walkthrough-dismiss
-    >
-      Start with the first question
-    </button>
-  </dialog>
-
   <main class="chooser-shell">
     <header class="chooser-heading">
       <div class="brand">
@@ -70,6 +30,63 @@
         generated persona material remain separate while you work.
       </p>
     </header>
+    <section
+      id="creator-walkthrough"
+      class="chooser-card creator-walkthrough"
+      aria-labelledby="creator-walkthrough-title"
+    >
+      <div class="chooser-card-copy">
+        <h2 id="creator-walkthrough-title">
+          Let's start with who you have in mind
+        </h2>
+
+        <p>
+          This creator works best when you picture a specific
+          person: someone you would be curious to meet, and who you
+          already have a sense of how you might relate to them.
+          A friend you have not made yet, a presence you would
+          find calming, someone who pushes back the way you
+          need. Hold that person in mind as you answer.
+        </p>
+
+        <h3>How the questionnaire works</h3>
+
+        <ol class="creator-walkthrough-steps">
+          <li>
+            You will answer questions in sections: basics,
+            personality, conversation style, relationship, their
+            own life, and how they sound.
+          </li>
+          <li>
+            Your answers are saved automatically. You can stop
+            for now at any point and pick up later.
+          </li>
+          <li>
+            As you finish each section, the model drafts persona
+            material in the background. Your answers and the
+            drafted material stay separate, and you review
+            everything before it goes live.
+          </li>
+          <li>
+            Optional questions can be skipped whenever an
+            answer does not feel natural yet.
+          </li>
+          <li>
+            Near the end you choose their name and the context
+            you start from.
+          </li>
+        </ol>
+      </div>
+
+      <button
+        id="creator-walkthrough-begin"
+        class="primary-button"
+        type="button"
+        data-walkthrough-dismiss
+      >
+        Begin with the first question
+      </button>
+    </section>
 
     <section class="chooser-card creator-card">
       <div class="chooser-card-copy">
