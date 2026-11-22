@@ -2509,7 +2509,7 @@ def test_voice_delivery_render_offers_retry_for_not_started(
     assert 'delivery.status !== "ready"' in render
 
     not_started = render.index(
-        "Runtime voice delivery has not started."
+        "Preparing it for "
     )
 
     retry_button = render.index(
@@ -2518,6 +2518,30 @@ def test_voice_delivery_render_offers_retry_for_not_started(
     )
 
     assert retry_button > not_started
+
+
+def test_voice_delivery_copy_is_plain_language(
+    chooser_server,
+):
+    # Punch #20: the not-started state leaked jargon ("canonical
+    # voice", "runtime voice delivery") and gave no next action.
+    javascript = creator_javascript(chooser_server)
+
+    start = javascript.index(
+        "function buildVoiceDeliveryStatus("
+    )
+
+    end = javascript.index(
+        "function renderVoiceSetup(",
+        start,
+    )
+
+    render = javascript[start:end]
+
+    assert "canonical" not in render.lower()
+    assert "Runtime voice delivery" not in render
+    assert "Their voice is saved." in render
+    assert "button below to start it." in render
 
 
 def test_completion_screen_renders_completed_synthesis_panel(

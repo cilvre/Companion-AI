@@ -1855,11 +1855,12 @@ function buildVoiceDeliveryStatus(
       || (
         delivery.status === "interrupted"
           ? (
-              "Voice delivery was interrupted "
+              "Voice setup was interrupted "
               + "before it finished."
             )
           : (
-              "Voice delivery could not be prepared."
+              "Their voice could not be prepared "
+              + "for conversation."
             )
       )
     );
@@ -1870,8 +1871,9 @@ function buildVoiceDeliveryStatus(
     );
 
     status.textContent = (
-      "Their canonical voice is accepted. "
-      + "Runtime voice delivery has not started."
+      "Their voice is saved. Preparing it for "
+      + "conversation hasn't started yet \u2014 use the "
+      + "button below to start it."
     );
   }
 
