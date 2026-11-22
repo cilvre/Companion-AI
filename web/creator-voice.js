@@ -1059,9 +1059,21 @@ function buildVoiceDesignSubflow(
     "label"
   );
 
-  label.textContent = (
+  // The label wraps the textarea; the header span sits above it
+  // (UX checklist #16).
+  label.className = (
+    "creator-field-label"
+  );
+
+  const labelText = document.createElement(
+    "span"
+  );
+
+  labelText.textContent = (
     "Describe the voice"
   );
+
+  label.appendChild(labelText);
 
   const description = document.createElement(
     "textarea"

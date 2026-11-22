@@ -1060,6 +1060,24 @@ def test_voice_candidate_render_appends_in_place():
     )
 
 
+def test_voice_description_label_sits_above_textarea():
+    # "Describe the voice" is a small header above the textarea,
+    # not inline text beside it (UX checklist #16).
+    javascript = creator_javascript_from_disk()
+
+    assert 'label.className = (\n    "creator-field-label"' in javascript
+    assert "label.appendChild(labelText)" in javascript
+
+    styles = (
+        Path(__file__).resolve().parent.parent
+        / "web"
+        / "styles.css"
+    ).read_text(encoding="utf-8")
+
+    assert ".creator-field-label {" in styles
+    assert ".creator-field-label > span:first-child {" in styles
+
+
 def test_voice_candidate_labels_distinguish_batches():
     # Labels are "Voice preview N of M"; the stored description is
     # shown on hover and a full list warns before culling (#15).
