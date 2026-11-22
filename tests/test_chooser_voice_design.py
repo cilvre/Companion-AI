@@ -1,6 +1,9 @@
 """Chooser tests: voice setup hub, voice design generation, candidates, audition.
 Split from test_companion_chooser.py on 2026-11-07 (pure motion).
 Shared fakes/helpers live in tests/chooser_support.py."""
+import re
+from pathlib import Path
+
 import pytest
 from tests.chooser_support import (
     creator_javascript,
@@ -996,6 +999,35 @@ def test_browser_creator_installed_voice_audition_route_is_not_exposed(
 
 
 
+
+
+def test_voice_flow_buttons_use_standard_styles():
+    # Every button the voice subflow builds must carry the system's
+    # standard button class (UX checklist #13), not browser defaults.
+    javascript = (
+        Path(__file__).resolve().parents[1]
+        / "web"
+        / "creator-voice.js"
+    ).read_text(encoding="utf-8")
+
+    button_creations = re.finditer(
+        r"const (\w+) = \(?\s*document\.createElement\(\s*\"button\"\s*\)",
+        javascript,
+    )
+
+    found = 0
+
+    for match in button_creations:
+        found += 1
+        name = match.group(1)
+        tail = javascript[match.end():match.end() + 400]
+        assert re.search(
+            rf"{name}\.className\s*=\s*\(?\s*\n?\s*"
+            r"\"(primary|secondary)-button\"",
+            tail,
+        ), f"{name} lacks a standard button class"
+
+    assert found >= 10
 
 
 def test_creator_javascript_offers_voice_setup_hub(

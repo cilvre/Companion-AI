@@ -752,6 +752,7 @@ function renderCreatorVoiceDesignCandidates(
     );
 
     keepButton.type = "button";
+    keepButton.className = "secondary-button";
     keepButton.textContent = (
       candidate.keep
         ? "Unkeep"
@@ -798,6 +799,7 @@ function renderCreatorVoiceDesignCandidates(
     );
 
     auditionButton.type = "button";
+    auditionButton.className = "secondary-button";
     auditionButton.textContent = (
       "Audition"
     );
@@ -1112,6 +1114,7 @@ function buildVoiceDesignSubflow(
   );
 
   backButton.type = "button";
+  backButton.className = "secondary-button";
 
   backButton.textContent = (
     "Back to Voice Setup"
@@ -1254,6 +1257,7 @@ function buildVoiceSetupSubflow(
   );
 
   backButton.type = "button";
+  backButton.className = "secondary-button";
 
   backButton.textContent = (
     "Back to Voice Setup"
