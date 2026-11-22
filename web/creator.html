@@ -17,6 +17,46 @@
 </head>
 
 <body class="chooser-body creator-body">
+  <dialog
+    id="creator-walkthrough"
+    class="creator-walkthrough"
+    aria-labelledby="creator-walkthrough-title"
+  >
+    <h2 id="creator-walkthrough-title">
+      How this works
+    </h2>
+
+    <ol class="creator-walkthrough-steps">
+      <li>
+        You will answer questions in sections: basics,
+        personality, conversation style, relationship, their own
+        life, and how they sound.
+      </li>
+      <li>
+        Your answers are saved automatically. You can stop for
+        now at any point and pick up later.
+      </li>
+      <li>
+        As you finish each section, the model drafts persona
+        material in the background. Your answers and the drafted
+        material stay separate, and you review everything before
+        it goes live.
+      </li>
+      <li>
+        Optional questions can be skipped. Near the end you
+        choose their name and the context you start from.
+      </li>
+    </ol>
+
+    <button
+      class="primary-button"
+      type="button"
+      data-walkthrough-dismiss
+    >
+      Start with the first question
+    </button>
+  </dialog>
+
   <main class="chooser-shell">
     <header class="chooser-heading">
       <div class="brand">

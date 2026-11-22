@@ -47,6 +47,64 @@ const CREATOR_MOTION_STORAGE_KEY = (
   "companion.creator.motion"
 );
 
+const CREATOR_WALKTHROUGH_STORAGE_KEY = (
+  "companion.creator.walkthrough.seen"
+);
+
+
+function initializeCreatorWalkthrough() {
+  const dialog = document.querySelector(
+    "#creator-walkthrough"
+  );
+
+  if (!dialog) {
+    return;
+  }
+
+  let seen = null;
+
+  try {
+    seen = localStorage.getItem(
+      CREATOR_WALKTHROUGH_STORAGE_KEY
+    );
+  } catch (_error) {
+    seen = null;
+  }
+
+  if (seen === "seen") {
+    return;
+  }
+
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+
+  const dismiss = () => {
+    if (typeof dialog.close === "function") {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+
+    try {
+      localStorage.setItem(
+        CREATOR_WALKTHROUGH_STORAGE_KEY,
+        "seen"
+      );
+    } catch (_error) {
+      // Walkthrough acknowledgement persistence is optional.
+    }
+  };
+
+  dialog
+    .querySelectorAll("[data-walkthrough-dismiss]")
+    .forEach((button) => {
+      button.addEventListener("click", dismiss);
+    });
+}
+
 
 function showCreatorError(message) {
   creatorError.textContent = message;
@@ -172,6 +230,12 @@ function buildChoiceInput(
   );
 
   fieldset.className = "creator-choice-grid";
+
+  if (question.options.length >= 10) {
+    fieldset.classList.add(
+      "creator-choice-grid-two-col"
+    );
+  }
 
   const selectedValues = new Set(
     (
@@ -1164,6 +1228,52 @@ function buildQuestionForm(
 }
 
 
+function appendQuestionDetails(
+  parent,
+  question
+) {
+  const detailLines = [];
+
+  if (question.guidance_note) {
+    detailLines.push(question.guidance_note);
+  }
+
+  if (question.examples.length) {
+    detailLines.push(
+      `Examples: ${question.examples.join("; ")}`
+    );
+  }
+
+  if (!detailLines.length) {
+    return;
+  }
+
+  const details = document.createElement(
+    "details"
+  );
+
+  details.className = "creator-question-details";
+
+  const summary = document.createElement(
+    "summary"
+  );
+
+  summary.textContent = "Guidance & examples";
+
+  details.appendChild(summary);
+
+  for (const line of detailLines) {
+    appendQuestionNote(
+      details,
+      line,
+      "creator-question-guidance"
+    );
+  }
+
+  parent.appendChild(details);
+}
+
+
 function appendQuestionNote(
   parent,
   text,
@@ -1257,21 +1367,10 @@ function renderQuestion(
     "creator-question-help"
   );
 
-  appendQuestionNote(
+  appendQuestionDetails(
     card,
-    question.guidance_note,
-    "creator-question-guidance"
+    question
   );
-
-  if (question.examples.length) {
-    appendQuestionNote(
-      card,
-      `Examples: ${
-        question.examples.join("; ")
-      }`,
-      "creator-question-examples"
-    );
-  }
 
   card.appendChild(
     buildQuestionForm(

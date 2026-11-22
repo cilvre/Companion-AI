@@ -541,4 +541,6 @@ stopForNowButton.addEventListener(
 
 initializeCreatorMotionPreference();
 
+initializeCreatorWalkthrough();
+
 initializeCreatorPage();

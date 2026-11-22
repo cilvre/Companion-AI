@@ -3322,6 +3322,86 @@ def test_creator_javascript_uses_single_question_navigation(
     )
 
 
+def test_creator_question_details_collapse_examples_and_guidance(
+    chooser_server,
+):
+    javascript = creator_javascript(chooser_server)
+
+    with urlopen(
+        server_url(
+            chooser_server,
+            "/styles.css",
+        ),
+        timeout=2,
+    ) as response:
+        stylesheet = (
+            response
+            .read()
+            .decode("utf-8")
+        )
+
+    assert "appendQuestionDetails" in javascript
+
+    assert (
+        "creator-question-details"
+        in javascript
+    )
+
+    assert (
+        "creator-question-details"
+        in stylesheet
+    )
+
+    assert (
+        "Guidance & examples"
+        in javascript
+    )
+
+    assert (
+        "creator-choice-grid-two-col"
+        in javascript
+    )
+
+    assert (
+        "creator-choice-grid-two-col"
+        in stylesheet
+    )
+
+    assert (
+        "grid-template-columns: repeat(2, minmax(0, 1fr))"
+        in stylesheet
+    )
+
+
+def test_creator_first_page_walkthrough_shows_once(
+    chooser_server,
+):
+    javascript = creator_javascript(chooser_server)
+
+    with open(
+        "web/creator.html",
+        encoding="utf-8",
+    ) as handle:
+        html = handle.read()
+
+    assert "creator-walkthrough" in html
+
+    assert (
+        "data-walkthrough-dismiss"
+        in html
+    )
+
+    assert (
+        "initializeCreatorWalkthrough"
+        in javascript
+    )
+
+    assert (
+        "companion.creator.walkthrough.seen"
+        in javascript
+    )
+
+
 def test_creator_javascript_handles_skipped_blank_and_motion_override(
     chooser_server,
 ):
