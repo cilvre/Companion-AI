@@ -254,15 +254,12 @@ def test_state_exposes_active_companion(
         "avatar_url": "/api/avatar",
     }
 
+    # Milestone 8 #33: the server-side pipewire fallback banner was
+    # removed as dead UI - browser playback claims every speech chunk,
+    # so fallback_active could never become true in the web process.
     assert payload["audio"] == {
         "voice_enabled": True,
         "volume": 0.8,
-        "playback": {
-            "fallback_active": False,
-            "effective_volume": None,
-            "requested_output_device_id": None,
-            "fallback_reason": None,
-        },
     }
 
 
@@ -1169,6 +1166,24 @@ def test_transcript_jump_requires_date(
     )
 
     assert status == 400
+
+
+def test_dead_audio_status_fallback_ui_is_removed():
+    web_dir = Path(__file__).parent.parent / "web"
+
+    html = (web_dir / "index.html").read_text(
+        encoding="utf-8"
+    )
+    javascript = (web_dir / "app.js").read_text(
+        encoding="utf-8"
+    )
+
+    # The fallback banner could never appear: browser playback claims
+    # every speech chunk, so the server-side pipewire fallback state
+    # it displayed was unreachable. It must not return.
+    assert 'id="audio-status"' not in html
+    assert "updateAudioPlaybackPresentation" not in javascript
+    assert "fallback_active" not in javascript
 
 
 def test_history_jump_ui_is_wired():

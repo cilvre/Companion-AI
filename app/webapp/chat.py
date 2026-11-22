@@ -289,7 +289,6 @@ def create_chat_app():
     @app.get("/api/state")
     async def _state():
         audio_state = web_server.AUDIO_OUTPUT.state()
-        playback_state = web_server.AUDIO_OUTPUT.playback_state()
         avatar = web_server.ACTIVE_COMPANION.avatar_for()
         avatar_available = bool(avatar is not None and avatar.is_file())
         return _json_response(
@@ -311,20 +310,6 @@ def create_chat_app():
                 "audio": {
                     "voice_enabled": audio_state.voice_enabled,
                     "volume": audio_state.volume,
-                    "playback": {
-                        "fallback_active": (
-                            playback_state.fallback_active
-                        ),
-                        "effective_volume": (
-                            playback_state.effective_volume
-                        ),
-                        "requested_output_device_id": (
-                            playback_state.requested_output_device_id
-                        ),
-                        "fallback_reason": (
-                            playback_state.fallback_reason
-                        ),
-                    },
                 },
                 "settings": web_server._serialize_application_settings(),
             }
@@ -694,7 +679,6 @@ def create_chat_app():
         if "volume" in update:
             web_server.AUDIO_OUTPUT.set_volume(update["volume"])
 
-        web_server.AUDIO_OUTPUT.clear_playback_state()
         state = web_server.AUDIO_OUTPUT.state()
         return _json_response(
             {
@@ -1007,9 +991,6 @@ def create_chat_app():
             state = ws.APPLICATION_SETTINGS.update(**payload)
         except (TypeError, ValueError) as exc:
             return _json_error(str(exc))
-
-        if "output_device_id" in payload:
-            ws.AUDIO_OUTPUT.clear_playback_state()
 
         return _json_response(
             {

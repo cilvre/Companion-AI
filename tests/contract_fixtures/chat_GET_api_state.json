@@ -3,16 +3,10 @@
   "path": "/api/state",
   "payload": null,
   "response": {
-    "body_len": 716,
+    "body_len": 589,
     "content_type": "application/json",
     "json": {
       "audio": {
-        "playback": {
-          "effective_volume": null,
-          "fallback_active": false,
-          "fallback_reason": null,
-          "requested_output_device_id": null
-        },
         "voice_enabled": true,
         "volume": 0.8
       },
@@ -22,6 +16,10 @@
         "id": "contractcompanion"
       },
       "online": true,
+      "photos": {
+        "failed": 0,
+        "pending": 0
+      },
       "settings": {
         "context_max_history_exchanges": 12,
         "default_companion_id": null,
@@ -35,11 +33,7 @@
         "retained_speech_cap": 100,
         "startup_companion_mode": "choose"
       },
-      "status": "ready",
-      "photos": {
-        "pending": 0,
-        "failed": 0
-      }
+      "status": "ready"
     },
     "status": 200
   },
