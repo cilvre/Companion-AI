@@ -290,6 +290,14 @@ input {
   font-style: italic;
 }
 
+.portrait-preview {
+  max-width: 160px;
+  max-height: 160px;
+  border-radius: 12px;
+  margin-top: 12px;
+  object-fit: cover;
+}
+
 button.settings-link {
   border: none;
   background: none;

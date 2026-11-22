@@ -27,6 +27,35 @@ const settingsError = document.querySelector(
 let savedMicrophoneDeviceId = null;
 
 
+const portraitForm = document.querySelector(
+  "#portrait-settings-form"
+);
+
+const portraitFile = document.querySelector(
+  "#portrait-file"
+);
+
+const portraitPreview = document.querySelector(
+  "#portrait-preview"
+);
+
+const savePortraitButton = document.querySelector(
+  "#save-portrait"
+);
+
+const removePortraitButton = document.querySelector(
+  "#remove-portrait"
+);
+
+const portraitSettingsStatus = document.querySelector(
+  "#portrait-settings-status"
+);
+
+const portraitSettingsError = document.querySelector(
+  "#portrait-settings-error"
+);
+
+
 
 
 const pendingMemoryCount = document.querySelector(
@@ -772,5 +801,155 @@ rememberMemoryButton.addEventListener(
 
 
 
+function showPortraitSettingsError(message) {
+  portraitSettingsError.textContent = message;
+  portraitSettingsError.hidden = false;
+}
+
+
+function clearPortraitSettingsError() {
+  portraitSettingsError.textContent = "";
+  portraitSettingsError.hidden = true;
+}
+
+
+function setPortraitSettingsStatus(message) {
+  portraitSettingsStatus.textContent = message;
+}
+
+
+function showPortraitPreview(src) {
+  portraitPreview.src = src;
+  portraitPreview.hidden = false;
+  removePortraitButton.hidden = false;
+}
+
+
+function hidePortraitPreview() {
+  portraitPreview.removeAttribute("src");
+  portraitPreview.hidden = true;
+  removePortraitButton.hidden = true;
+}
+
+
+async function loadPortrait() {
+  try {
+    const payload = await fetchJSON(
+      "/api/portrait"
+    );
+
+    if (payload.has_portrait) {
+      // Cache-bust so a portrait saved in another tab shows up.
+      showPortraitPreview(
+        `${payload.avatar_url}?t=${Date.now()}`
+      );
+    } else {
+      hidePortraitPreview();
+    }
+  } catch {
+    // The card stays usable even if the status probe fails.
+  }
+}
+
+
+portraitFile.addEventListener(
+  "change",
+  () => {
+    clearPortraitSettingsError();
+    setPortraitSettingsStatus("");
+
+    const file = portraitFile.files[0];
+
+    savePortraitButton.disabled = !file;
+
+    if (file) {
+      showPortraitPreview(
+        URL.createObjectURL(file)
+      );
+    } else {
+      loadPortrait();
+    }
+  }
+);
+
+
+portraitForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearPortraitSettingsError();
+    setPortraitSettingsStatus("");
+
+    const file = portraitFile.files[0];
+
+    if (!file) {
+      showPortraitSettingsError(
+        "Choose an image first."
+      );
+      return;
+    }
+
+    savePortraitButton.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/portrait",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+          },
+          body: file,
+        }
+      );
+
+      setPortraitSettingsStatus("Saved.");
+
+      showPortraitPreview(
+        `${payload.avatar_url}?t=${Date.now()}`
+      );
+
+      portraitFile.value = "";
+
+    } catch (error) {
+      showPortraitSettingsError(
+        error.message
+        || "Portrait upload failed."
+      );
+
+    } finally {
+      savePortraitButton.disabled =
+        !portraitFile.files[0];
+    }
+  }
+);
+
+
+removePortraitButton.addEventListener(
+  "click",
+  async () => {
+    clearPortraitSettingsError();
+    setPortraitSettingsStatus("");
+
+    try {
+      await fetchJSON(
+        "/api/portrait/remove",
+        { method: "POST" }
+      );
+
+      hidePortraitPreview();
+      setPortraitSettingsStatus("Removed.");
+    } catch (error) {
+      showPortraitSettingsError(
+        error.message
+        || "Could not remove the portrait."
+      );
+    }
+  }
+);
+
+
 loadSettings();
 loadMemoryReview();
+loadPortrait();

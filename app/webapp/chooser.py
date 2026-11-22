@@ -29,6 +29,7 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.companion_chooser as chooser
+from app import portrait
 from app.webapp.auth import install_token_auth
 
 
@@ -1326,6 +1327,46 @@ def create_chooser_app(container):
             # Mirrors the fixed stdlib: JSON parse errors answer 400.
             return _json_error(str(exc), status=400)
         return _handle_preflight_settings(container, payload)
+
+    @app.post("/api/creator/portrait")
+    async def _post_creator_portrait(request: Request):
+        # Optional starter portrait on the Ready screen: raw image
+        # bytes stored in the created companion's data directory.
+        length = request.headers.get("content-length")
+        try:
+            length = int(length) if length is not None else -1
+        except ValueError:
+            return _json_error("Invalid Content-Length", status=400)
+        if length <= 0:
+            return _json_error("Portrait image body is required", status=400)
+        if length > portrait.MAX_PORTRAIT_BYTES:
+            return _json_error("Portrait image is too large", status=400)
+
+        companion = container.chooser_state.created_companion()
+        if companion is None:
+            return _json_error(
+                "No created companion is available", status=409
+            )
+
+        content = await request.body()
+
+        try:
+            saved = portrait.save_portrait(
+                companion.data_dir,
+                content,
+            )
+        except portrait.PortraitError as exc:
+            return _json_error(str(exc), status=400)
+
+        return _json_response(
+            {
+                "ok": True,
+                "format": saved.suffix.lstrip("."),
+                "avatar_url": (
+                    "/api/avatar?companion_id=" + companion.id
+                ),
+            }
+        )
 
     @app.post("/api/creator/ready-audio")
     async def _post_ready_audio(request: Request):

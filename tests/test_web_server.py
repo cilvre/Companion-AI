@@ -101,10 +101,19 @@ def web_app(
     avatar = tmp_path / "default.png"
     avatar.write_bytes(b"avatar-bytes")
 
+    def fake_avatar_for(state=None):
+        # Mirrors CompanionProfile.avatar_for: an uploaded portrait in
+        # the data directory overrides the definition's default.
+        from app.portrait import find_portrait
+
+        portrait = find_portrait(tmp_path / "companion-data")
+        return portrait or avatar
+
     profile = SimpleNamespace(
         id="rowan",
         display_name="Rowan",
-        avatar_for=lambda state=None: avatar,
+        data_dir=tmp_path / "companion-data",
+        avatar_for=fake_avatar_for,
     )
 
     fake_session = FakeSession()
@@ -204,6 +213,37 @@ def request(
         response.getheader(
             "Content-Type"
         ),
+        content,
+    )
+
+
+def raw_request(
+    server,
+    method,
+    path,
+    body=b"",
+    content_type="application/octet-stream",
+):
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_port,
+        timeout=2,
+    )
+
+    connection.request(
+        method,
+        path,
+        body=body,
+        headers={"Content-Type": content_type},
+    )
+
+    response = connection.getresponse()
+    content = response.read()
+    connection.close()
+
+    return (
+        response.status,
+        response.getheader("Content-Type"),
         content,
     )
 
@@ -1534,3 +1574,146 @@ def test_gallery_javascript_is_served(web_app):
     assert "/api/gallery" in javascript
     assert "/api/gallery/delete" in javascript
     assert "download" in javascript
+
+
+PORTRAIT_PNG = b"\x89PNG\r\n\x1a\n" + b"portrait-png" * 4
+PORTRAIT_JPEG = b"\xff\xd8\xff\xe0" + b"portrait-jpeg" * 4
+
+
+def test_portrait_upload_overrides_served_avatar(
+    web_app,
+    tmp_path,
+):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/portrait",
+    )
+    assert status == 200
+    assert payload["has_portrait"] is False
+
+    status, _, content = raw_request(
+        server,
+        "GET",
+        "/api/avatar",
+    )
+    assert content == b"avatar-bytes"
+
+    status, content_type, content = raw_request(
+        server,
+        "POST",
+        "/api/portrait",
+        body=PORTRAIT_PNG,
+    )
+    assert status == 200
+    payload = json.loads(content.decode("utf-8"))
+    assert payload["ok"] is True
+    assert payload["format"] == "png"
+
+    stored = tmp_path / "companion-data" / "portrait.png"
+    assert stored.read_bytes() == PORTRAIT_PNG
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/portrait",
+    )
+    assert payload["has_portrait"] is True
+
+    status, content_type, content = raw_request(
+        server,
+        "GET",
+        "/api/avatar",
+    )
+    assert status == 200
+    assert content == PORTRAIT_PNG
+
+
+def test_portrait_upload_rejects_non_image(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait",
+    )
+    assert status == 400
+
+    status, _, content = raw_request(
+        server,
+        "POST",
+        "/api/portrait",
+        body=b"GIF89a" + b"x" * 32,
+    )
+    assert status == 400
+    assert "PNG, JPEG" in json.loads(
+        content.decode("utf-8")
+    )["error"]
+
+
+def test_portrait_remove_restores_default_avatar(
+    web_app,
+    tmp_path,
+):
+    server, _, _, _ = web_app
+
+    raw_request(
+        server,
+        "POST",
+        "/api/portrait",
+        body=PORTRAIT_JPEG,
+    )
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/remove",
+    )
+    assert status == 200
+    assert payload["removed"] is True
+
+    assert not (
+        tmp_path / "companion-data" / "portrait.jpeg"
+    ).exists()
+
+    status, _, content = raw_request(
+        server,
+        "GET",
+        "/api/avatar",
+    )
+    assert content == b"avatar-bytes"
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/remove",
+    )
+    assert payload["removed"] is False
+
+
+def test_portrait_settings_ui_is_wired(web_app):
+    server, _, _, _ = web_app
+
+    _, _, html = request(
+        server,
+        "GET",
+        "/settings",
+    )
+    html = html.decode("utf-8")
+
+    assert "portrait-settings-form" in html
+    assert "portrait-file" in html
+    assert "save-portrait" in html
+    assert "remove-portrait" in html
+
+    _, _, javascript = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+    javascript = javascript.decode("utf-8")
+
+    assert "/api/portrait" in javascript
+    assert "/api/portrait/remove" in javascript

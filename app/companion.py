@@ -15,6 +15,7 @@ from app.paths import (
     companion_data_dir,
     companion_definitions_dir,
 )
+from app.portrait import find_portrait
 
 
 COMPANION_ID_PATTERN = re.compile(
@@ -57,6 +58,13 @@ class CompanionProfile:
 
             if variant is not None:
                 return variant
+
+        # A user-uploaded starter portrait (stored in the companion's
+        # data directory) overrides the definition's default avatar.
+        portrait = find_portrait(self.data_dir)
+
+        if portrait is not None:
+            return portrait
 
         return self.default_avatar
 

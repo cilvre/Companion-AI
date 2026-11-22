@@ -26,6 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.web_server as web_server
+from app import portrait
 from app import events as event_hub
 from app.webapp.auth import install_token_auth
 
@@ -506,6 +507,60 @@ def create_chat_app():
         if avatar is None or not avatar.is_file():
             return _not_found()
         return _serve_file(avatar)
+
+    @app.get("/api/portrait")
+    async def _portrait_status():
+        existing = portrait.find_portrait(
+            web_server.ACTIVE_COMPANION.data_dir
+        )
+        return _json_response(
+            {
+                "has_portrait": existing is not None,
+                "avatar_url": "/api/avatar",
+            }
+        )
+
+    @app.post("/api/portrait")
+    async def _portrait_upload(request: Request):
+        # Starter portrait upload: raw image bytes, validated by magic
+        # bytes only. Stored in the companion's data directory, where it
+        # overrides the definition's default avatar.
+        length = request.headers.get("content-length")
+        try:
+            length = int(length) if length is not None else -1
+        except ValueError:
+            return _json_error("Invalid Content-Length")
+        if length <= 0:
+            return _json_error("Portrait image body is required")
+        if length > portrait.MAX_PORTRAIT_BYTES:
+            return _json_error("Portrait image is too large")
+
+        content = await request.body()
+
+        try:
+            saved = portrait.save_portrait(
+                web_server.ACTIVE_COMPANION.data_dir,
+                content,
+            )
+        except portrait.PortraitError as exc:
+            return _json_error(str(exc), status=400)
+
+        return _json_response(
+            {
+                "ok": True,
+                "format": saved.suffix.lstrip("."),
+                "avatar_url": "/api/avatar",
+            }
+        )
+
+    @app.post("/api/portrait/remove")
+    async def _portrait_remove():
+        removed = portrait.delete_portrait(
+            web_server.ACTIVE_COMPANION.data_dir
+        )
+        return _json_response(
+            {"ok": True, "removed": removed, "avatar_url": "/api/avatar"}
+        )
 
     @app.get("/api/gallery")
     async def _gallery():

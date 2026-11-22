@@ -144,6 +144,89 @@
       </section>
     </form>
 
+    <form
+      id="portrait-settings-form"
+      class="settings-form"
+    >
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Portrait</h2>
+            <p>
+              Upload a starter photo so you can
+              recognize your companion at a glance.
+            </p>
+          </div>
+
+          <span class="settings-section-icon"
+                aria-hidden="true">
+            🖼
+          </span>
+        </div>
+
+        <div class="settings-field">
+          <label for="portrait-file">
+            Portrait image
+          </label>
+
+          <div class="settings-device-row">
+            <input
+              id="portrait-file"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            >
+          </div>
+
+          <p class="settings-help">
+            PNG, JPEG, or WebP, up to 8 MB. The photo
+            appears beside your companion's messages
+            and in the companion list.
+          </p>
+
+          <img
+            id="portrait-preview"
+            class="portrait-preview"
+            alt="Portrait preview"
+            hidden
+          >
+        </div>
+
+        <div class="settings-actions">
+          <button
+            id="save-portrait"
+            class="primary-button"
+            type="submit"
+            disabled
+          >
+            Save portrait
+          </button>
+
+          <button
+            id="remove-portrait"
+            class="secondary-button"
+            type="button"
+            hidden
+          >
+            Remove portrait
+          </button>
+
+          <span
+            id="portrait-settings-status"
+            class="settings-status"
+            role="status"
+            aria-live="polite"
+          ></span>
+        </div>
+
+        <div
+          id="portrait-settings-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
+
     <section
       id="memory-review-section"
       class="settings-card"

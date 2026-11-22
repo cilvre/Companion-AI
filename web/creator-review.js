@@ -185,6 +185,126 @@ async function startChatWithCreatedCompanion(
 }
 
 
+function createCreatorPortraitStep(companionId) {
+  // Optional starter portrait on the Ready screen: one file input,
+  // uploaded straight to the created companion's data directory.
+  const wrapper = document.createElement(
+    "div"
+  );
+
+  wrapper.className = (
+    "creator-review-section creator-portrait-step"
+  );
+
+  const label = document.createElement(
+    "p"
+  );
+
+  label.textContent = (
+    "Optional: upload a starter photo so you can "
+    + "recognize them at a glance (PNG, JPEG, or "
+    + "WebP, up to 8 MB)."
+  );
+
+  const fileInput = document.createElement(
+    "input"
+  );
+
+  fileInput.type = "file";
+  fileInput.accept = (
+    "image/png,image/jpeg,image/webp"
+  );
+  fileInput.id = "creator-portrait-file";
+
+  const uploadButton = document.createElement(
+    "button"
+  );
+
+  uploadButton.type = "button";
+  uploadButton.className = "secondary-button";
+  uploadButton.textContent = "Upload portrait";
+  uploadButton.disabled = true;
+
+  const status = document.createElement(
+    "span"
+  );
+
+  status.className = "creator-review-saved";
+  status.setAttribute("role", "status");
+
+  fileInput.addEventListener(
+    "change",
+    () => {
+      uploadButton.disabled =
+        !fileInput.files[0];
+      status.textContent = "";
+    }
+  );
+
+  uploadButton.addEventListener(
+    "click",
+    async () => {
+      const file = fileInput.files[0];
+
+      if (!file) {
+        return;
+      }
+
+      uploadButton.disabled = true;
+      status.textContent = "Uploading…";
+
+      try {
+        const response = await fetch(
+          "/api/creator/portrait",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/octet-stream",
+            },
+            body: file,
+          }
+        );
+
+        let payload = {};
+
+        try {
+          payload = await response.json();
+        } catch {
+          payload = {};
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            payload.error
+            || "Portrait upload failed."
+          );
+        }
+
+        status.textContent = "Portrait saved.";
+        fileInput.value = "";
+      } catch (error) {
+        status.textContent = (
+          error.message
+          || "Portrait upload failed."
+        );
+      } finally {
+        uploadButton.disabled =
+          !fileInput.files[0];
+      }
+    }
+  );
+
+  wrapper.append(
+    label,
+    fileInput,
+    uploadButton,
+    status
+  );
+
+  return wrapper;
+}
+
+
 function renderCreatorCompletion(
   completion,
   {
@@ -268,6 +388,12 @@ function renderCreatorCompletion(
     heading,
     guidance,
     greeting
+  );
+
+  section.appendChild(
+    createCreatorPortraitStep(
+      completion.created.id
+    )
   );
 
   if (completion.audio_available) {
