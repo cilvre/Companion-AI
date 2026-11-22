@@ -3725,6 +3725,64 @@ class CompanionChooserState:
 
         return self.serialized_creator_voice_candidates()
 
+    def discard_creator_voice_candidate(
+        self,
+        choice_id,
+    ):
+        """
+        Permanently remove one temporary candidate from the list.
+
+        Browser-facing choice ids stay opaque; the store call uses the
+        provider candidate identity behind the choice.
+        """
+
+        if (
+            not isinstance(choice_id, str)
+            or not choice_id.strip()
+        ):
+            raise ValueError(
+                "candidate_id is required"
+            )
+
+        choice_id = choice_id.strip()
+
+        matches = [
+            listing.candidate
+            for (
+                candidate_id,
+                listing,
+            )
+            in (
+                self
+                ._creator_voice_candidate_choices()
+            )
+            if candidate_id == choice_id
+        ]
+
+        if not matches:
+            raise KeyError(choice_id)
+
+        source = (
+            self._creator_voice_candidate_source
+        )
+
+        delete = getattr(source, "delete", None)
+
+        if delete is None:
+            raise RuntimeError(
+                "Creator voice candidate discard is "
+                "not available"
+            )
+
+        try:
+            delete(
+                matches[0].candidate_id,
+            )
+        except FileNotFoundError as exc:
+            raise KeyError(choice_id) from exc
+
+        return self.serialized_creator_voice_candidates()
+
     def available_creator_voice_candidates(
         self,
     ):

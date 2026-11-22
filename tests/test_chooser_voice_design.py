@@ -3566,6 +3566,144 @@ def test_browser_creator_voice_candidate_keep_route(
 
 
 
+def test_browser_creator_voice_candidate_discard_route(
+    tmp_path,
+):
+    capability = (
+        FakeBrowserVoiceDesignCapability()
+    )
+
+    server, thread, _store = (
+        create_voice_design_route_server(
+            tmp_path,
+            generator=capability,
+            candidate_source=capability,
+        )
+    )
+
+    try:
+        complete_browser_creator_to_review(
+            server
+        )
+
+        post_json(
+            server,
+            "/api/creator/review/accept",
+            {},
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-setup/flow",
+            {
+                "flow": "design",
+            },
+        )
+
+        post_json(
+            server,
+            "/api/creator/voice-design",
+            {
+                "description": (
+                    "Warm conversational voice."
+                ),
+            },
+        )
+
+        assert (
+            wait_for_voice_design_generation(
+                server
+            )
+            is None
+        )
+
+        listing = read_json(
+            server,
+            "/api/creator/voice-candidates",
+        )
+
+        browser_id = (
+            listing["candidates"][0]["id"]
+        )
+
+        response = post_json(
+            server,
+            "/api/creator/voice-candidates/discard",
+            {
+                "candidate_id": browser_id,
+            },
+        )
+
+        assert len(capability.delete_calls) == 1
+        assert response["candidates"] == []
+
+        # Discarding the same candidate again is a 404.
+        with pytest.raises(
+            HTTPError,
+        ) as exc_info:
+            post_json(
+                server,
+                "/api/creator/voice-candidates/discard",
+                {
+                    "candidate_id": browser_id,
+                },
+            )
+
+        error = exc_info.value
+
+        try:
+            assert error.code == 404
+        finally:
+            error.close()
+
+        # Bad payloads are 400s.
+        for payload in (
+            {},
+            {"candidate_id": ""},
+            {"candidate_id": "candidate-x", "extra": 1},
+        ):
+            with pytest.raises(
+                HTTPError,
+            ) as exc_info:
+                post_json(
+                    server,
+                    "/api/creator/voice-candidates/discard",
+                    payload,
+                )
+
+            error = exc_info.value
+
+            try:
+                assert error.code == 400
+            finally:
+                error.close()
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_discard_button_and_explanatory_copy_present():
+    # UX checklist #17: each candidate row gets a Discard button and
+    # the list carries copy explaining previews are temporary.
+    javascript = creator_javascript_from_disk()
+
+    assert '"/api/creator/voice-candidates/discard"' in javascript
+    assert "discardCreatorVoiceCandidate" in javascript
+    assert '"Discard"' in javascript
+    assert "creator-candidates-note" in javascript
+    assert "Previews are temporary." in javascript
+
+    styles = (
+        Path(__file__).resolve().parent.parent
+        / "web"
+        / "styles.css"
+    ).read_text(encoding="utf-8")
+
+    assert ".creator-candidates-note {" in styles
+
+
 def test_browser_creator_voice_candidate_keep_rejects_bad_payloads(
     tmp_path,
 ):

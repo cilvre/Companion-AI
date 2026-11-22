@@ -184,6 +184,47 @@ class StoredCreatorVoiceCandidateAccess:
                 "keep state could not be updated"
             ) from exc
 
+    def delete(
+        self,
+        candidate_id,
+    ):
+        """
+        Permanently remove one temporary candidate.
+
+        Delegates to the draft-backed candidate store for whichever
+        Creator draft is currently active.
+        """
+
+        draft_id = (
+            self._active_draft_id(
+                unavailable_type=(
+                    CreatorVoiceCandidateSourceUnavailable
+                ),
+                operation="discard",
+            )
+        )
+
+        try:
+            self._candidate_store.delete(
+                draft_id,
+                candidate_id,
+            )
+
+        except FileNotFoundError as exc:
+            raise KeyError(
+                "Voice candidate not found"
+            ) from exc
+
+        except (
+            OSError,
+            ValueError,
+            CreatorVoiceCandidateStorageError,
+        ) as exc:
+            raise CreatorVoiceCandidateSourceUnavailable(
+                "Stored creator voice candidate "
+                "could not be discarded"
+            ) from exc
+
     def audition(
         self,
         request,

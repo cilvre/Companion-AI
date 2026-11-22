@@ -283,6 +283,72 @@ def test_stored_candidate_access_resolves_current_draft_each_call(
     )
 
 
+def test_stored_candidate_delete_removes_candidate(
+    tmp_path,
+):
+    creator, candidate_store, access = environment(
+        tmp_path
+    )
+
+    stored = save_candidate(
+        creator,
+        candidate_store,
+    )
+
+    candidate_id = (
+        stored.listing.candidate.candidate_id
+    )
+
+    access.delete(
+        candidate_id
+    )
+
+    assert access.list_candidates() == ()
+
+
+def test_stored_candidate_delete_unknown_candidate_raises(
+    tmp_path,
+):
+    creator, _candidate_store, access = environment(
+        tmp_path
+    )
+
+    with pytest.raises(
+        KeyError
+    ):
+        access.delete(
+            "missing-candidate"
+        )
+
+
+def test_stored_candidate_delete_requires_active_draft(
+    tmp_path,
+):
+    store = CreatorVoiceCandidateStore(
+        CreatorDraftStore(
+            tmp_path
+            / "creator-drafts"
+        )
+    )
+
+    access = (
+        StoredCreatorVoiceCandidateAccess(
+            candidate_store=store,
+            draft_id_provider=(
+                lambda: None
+            ),
+        )
+    )
+
+    with pytest.raises(
+        CreatorVoiceCandidateSourceUnavailable,
+        match="active creator draft",
+    ):
+        access.delete(
+            "00000000-0000-0000-0000-000000000000"
+        )
+
+
 def test_stored_candidate_audition_returns_exact_saved_preview(
     tmp_path,
 ):

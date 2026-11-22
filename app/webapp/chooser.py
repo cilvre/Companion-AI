@@ -734,6 +734,34 @@ def _handle_creator_voice_candidate_keep(container, payload):
     return _json_response({"candidates": candidates})
 
 
+def _handle_creator_voice_candidate_discard(container, payload):
+    unknown = set(payload) - {"candidate_id"}
+    if unknown:
+        return _json_error(
+            "Unknown Creator Voice Candidate field: "
+            + sorted(unknown)[0],
+            status=400,
+        )
+    candidate_id = payload.get("candidate_id")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        return _json_error("candidate_id is required", status=400)
+    try:
+        candidates = (
+            container.chooser_state.discard_creator_voice_candidate(
+                candidate_id
+            )
+        )
+    except KeyError:
+        return _json_error("Unknown voice candidate.", status=404)
+    except chooser.CreatorVoiceCandidateSourceUnavailable as exc:
+        return _json_error(str(exc), status=503)
+    except RuntimeError as exc:
+        return _json_error(str(exc), status=409)
+    except (TypeError, ValueError) as exc:
+        return _json_error(str(exc), status=400)
+    return _json_response({"candidates": candidates})
+
+
 def _handle_creator_voice_candidate_audition(container, payload):
     unknown = set(payload) - {"candidate_id"}
     if unknown:
@@ -1387,6 +1415,13 @@ def create_chooser_app(container):
         if err is not None:
             return err
         return _handle_creator_voice_candidate_keep(container, payload)
+
+    @app.post("/api/creator/voice-candidates/discard")
+    async def _post_voice_candidate_discard(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        return _handle_creator_voice_candidate_discard(container, payload)
 
     @app.post("/api/creator/voice-candidates/audition")
     async def _post_voice_candidate_audition(request: Request):

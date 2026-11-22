@@ -1059,6 +1059,13 @@ select {
   line-height: 1.5;
 }
 
+.creator-candidates-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
 .memory-review-label {
   display: block;
   margin-bottom: 8px;

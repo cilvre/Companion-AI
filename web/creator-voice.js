@@ -505,6 +505,21 @@ async function setCreatorVoiceCandidateKeep(
 }
 
 
+async function discardCreatorVoiceCandidate(
+  candidateId
+) {
+  return creatorVoiceJson(
+    "/api/creator/voice-candidates/discard",
+    {
+      method: "POST",
+      payload: {
+        candidate_id: candidateId,
+      },
+    }
+  );
+}
+
+
 async function playCreatorVoiceCandidate(
   candidateId
 ) {
@@ -860,10 +875,54 @@ function buildVoiceDesignCandidateRow(
     }
   );
 
+  const discardButton = (
+    document.createElement(
+      "button"
+    )
+  );
+
+  discardButton.type = "button";
+  discardButton.className = "secondary-button";
+  discardButton.textContent = (
+    "Discard"
+  );
+
+  discardButton.title = (
+    "Delete this preview now. This cannot be undone."
+  );
+
+  discardButton.addEventListener(
+    "click",
+    async () => {
+      clearCreatorError();
+
+      discardButton.disabled = true;
+
+      try {
+        await discardCreatorVoiceCandidate(
+          candidate.id
+        );
+
+        await refreshCreatorVoiceDesignCandidates(
+          root,
+          status
+        );
+      } catch (error) {
+        status.textContent = (
+          error.message
+          || "Could not discard this preview."
+        );
+
+        discardButton.disabled = false;
+      }
+    }
+  );
+
   actions.append(
     auditionButton,
     keepButton,
-    acceptButton
+    acceptButton,
+    discardButton
   );
 
   row.append(
@@ -1135,6 +1194,20 @@ function buildVoiceDesignSubflow(
     )
   );
 
+  const candidatesNote = document.createElement(
+    "p"
+  );
+
+  candidatesNote.className = (
+    "creator-candidates-note"
+  );
+
+  candidatesNote.textContent = (
+    "Previews are temporary. Mark the ones you like with "
+    + "Keep, discard the ones you dislike, and when you "
+    + "accept a voice the remaining previews are removed."
+  );
+
   const status = document.createElement(
     "p"
   );
@@ -1289,6 +1362,7 @@ function buildVoiceDesignSubflow(
     label,
     generateButton,
     candidatesRoot,
+    candidatesNote,
     backButton,
     status
   );

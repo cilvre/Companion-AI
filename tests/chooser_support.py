@@ -763,6 +763,7 @@ class FakeBrowserVoiceDesignCapability:
         self.calls = []
         self.candidates = ()
         self.keep_calls = []
+        self.delete_calls = []
 
     def generate_candidates(
         self,
@@ -825,6 +826,24 @@ class FakeBrowserVoiceDesignCapability:
             for listing
             in self.candidates
         )
+
+    def delete(
+        self,
+        candidate_id,
+    ):
+        self.delete_calls.append(
+            candidate_id
+        )
+        remaining = tuple(
+            listing
+            for listing
+            in self.candidates
+            if listing.candidate.candidate_id
+            != candidate_id
+        )
+        if len(remaining) == len(self.candidates):
+            raise FileNotFoundError(candidate_id)
+        self.candidates = remaining
 
 
 
