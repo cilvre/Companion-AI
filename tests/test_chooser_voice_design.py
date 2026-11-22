@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from tests.chooser_support import (
     creator_javascript,
+    creator_javascript_from_disk,
     BytesIO, CanonicalVoiceAssetStore, CreatorVoiceAuditionResult,
     CreatorVoiceCandidate, CreatorVoiceCandidateListing,
     CreatorVoiceCandidateStore, CreatorVoiceDeliveryProvisioningResult,
@@ -1028,6 +1029,35 @@ def test_voice_flow_buttons_use_standard_styles():
         ), f"{name} lacks a standard button class"
 
     assert found >= 10
+
+
+def test_voice_candidate_render_appends_in_place():
+    # Poll refreshes must diff rows by candidate id instead of
+    # blanking and redrawing the list (UX checklist #14).
+    javascript = creator_javascript_from_disk()
+
+    render_start = javascript.index(
+        "function renderCreatorVoiceDesignCandidates("
+    )
+    render_body = javascript[
+        render_start:javascript.index(
+            "async function refreshCreatorVoiceDesignCandidates(",
+            render_start,
+        )
+    ]
+
+    assert "dataset.candidateId" in render_body
+    assert "insertBefore" in render_body
+    assert "voiceDesignCandidatesCache = designedCandidates" in render_body
+
+    # The only replaceChildren allowed is the empty-list branch.
+    assert render_body.count("replaceChildren") == 1
+
+    # A rebuilt subflow paints the cached rows synchronously.
+    assert (
+        "voiceDesignCandidatesCache.length > 0"
+        in javascript
+    )
 
 
 def test_creator_javascript_offers_voice_setup_hub(

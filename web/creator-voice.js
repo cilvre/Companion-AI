@@ -21,6 +21,11 @@ const VOICE_GENERATION_EXPECTED_NOTE = "under a minute.";
 // so polling never wipes what the creator typed.
 let voiceDesignDraftText = "";
 
+// Last rendered designed-candidate list, kept so a poll-driven rebuild
+// of the design subflow paints the known rows immediately instead of
+// blanking until the next fetch returns (UX checklist #14).
+let voiceDesignCandidatesCache = [];
+
 
 async function playCreatorReadyGreetingAudio(
   status
@@ -676,13 +681,198 @@ async function acceptCreatorVoiceCandidate(
 }
 
 
+function voiceDesignCandidateSignature(
+  candidate
+) {
+  return [
+    candidate.id,
+    candidate.label || "",
+    candidate.keep ? "kept" : "open",
+  ].join("|");
+}
+
+
+function buildVoiceDesignCandidateRow(
+  candidate,
+  root,
+  status
+) {
+  const row = document.createElement(
+    "div"
+  );
+
+  row.className = (
+    "creator-review-section"
+  );
+
+  row.dataset.candidateId = candidate.id;
+  row.dataset.signature = (
+    voiceDesignCandidateSignature(candidate)
+  );
+
+  const name = document.createElement(
+    "strong"
+  );
+
+  name.textContent = (
+    candidate.label
+    || "Designed voice"
+  );
+
+  if (candidate.keep) {
+    const badge = document.createElement("span");
+
+    badge.textContent = " \u2605 kept";
+
+    name.appendChild(badge);
+  }
+
+  const actions = document.createElement(
+    "div"
+  );
+
+  actions.className = (
+    "creator-review-actions"
+  );
+
+  const keepButton = document.createElement(
+    "button"
+  );
+
+  keepButton.type = "button";
+  keepButton.className = "secondary-button";
+  keepButton.textContent = (
+    candidate.keep
+      ? "Unkeep"
+      : "Keep"
+  );
+
+  keepButton.title = (
+    "Kept previews are never removed automatically when "
+    + "the list fills up."
+  );
+
+  keepButton.addEventListener(
+    "click",
+    async () => {
+      clearCreatorError();
+
+      keepButton.disabled = true;
+
+      try {
+        await setCreatorVoiceCandidateKeep(
+          candidate.id,
+          !candidate.keep
+        );
+
+        await refreshCreatorVoiceDesignCandidates(
+          root,
+          status
+        );
+      } catch (error) {
+        status.textContent = (
+          error.message
+          || "Could not update this preview."
+        );
+
+        keepButton.disabled = false;
+      }
+    }
+  );
+
+  const auditionButton = (
+    document.createElement(
+      "button"
+    )
+  );
+
+  auditionButton.type = "button";
+  auditionButton.className = "secondary-button";
+  auditionButton.textContent = (
+    "Audition"
+  );
+
+  auditionButton.addEventListener(
+    "click",
+    async () => {
+      clearCreatorError();
+
+      auditionButton.disabled = true;
+
+      status.textContent = (
+        "Playing voice preview\u2026"
+      );
+
+      try {
+        await playCreatorVoiceCandidate(
+          candidate.id
+        );
+
+        status.textContent = (
+          "Voice preview is playing."
+        );
+      } catch (error) {
+        status.textContent = (
+          error.message
+          || "Could not audition this voice."
+        );
+
+        showCreatorError(
+          error.message
+          || "Could not audition this voice."
+        );
+      } finally {
+        auditionButton.disabled = false;
+      }
+    }
+  );
+
+  const acceptButton = (
+    document.createElement(
+      "button"
+    )
+  );
+
+  acceptButton.type = "button";
+  acceptButton.className = (
+    "primary-button"
+  );
+
+  acceptButton.textContent = (
+    "Use this voice"
+  );
+
+  acceptButton.addEventListener(
+    "click",
+    () => {
+      acceptCreatorVoiceCandidate(
+        candidate.id,
+        acceptButton,
+        status
+      );
+    }
+  );
+
+  actions.append(
+    auditionButton,
+    keepButton,
+    acceptButton
+  );
+
+  row.append(
+    name,
+    actions
+  );
+
+  return row;
+}
+
+
 function renderCreatorVoiceDesignCandidates(
   root,
   candidates,
   status
 ) {
-  root.replaceChildren();
-
   const designedCandidates = (
     candidates.filter(
       (candidate) => (
@@ -692,12 +882,26 @@ function renderCreatorVoiceDesignCandidates(
     )
   );
 
+  voiceDesignCandidatesCache = designedCandidates;
+
+  const staleEmpty = root.querySelector(
+    ".creator-voice-empty"
+  );
+
+  if (staleEmpty) {
+    staleEmpty.remove();
+  }
+
   if (
     designedCandidates.length === 0
   ) {
+    root.replaceChildren();
+
     const empty = document.createElement(
       "p"
     );
+
+    empty.className = "creator-voice-empty";
 
     empty.textContent = (
       "No designed voice previews yet."
@@ -710,175 +914,75 @@ function renderCreatorVoiceDesignCandidates(
     return;
   }
 
+  // In-place diff keyed by candidate id: rows whose label or keep
+  // state is unchanged keep their DOM node, so poll refreshes append
+  // new candidates instead of blanking and redrawing the list
+  // (UX checklist #14).
+  const existing = new Map();
+
+  for (
+    const child
+    of Array.from(root.children)
+  ) {
+    if (
+      child.dataset
+      && child.dataset.candidateId
+    ) {
+      existing.set(
+        child.dataset.candidateId,
+        child
+      );
+    }
+  }
+
+  let previous = null;
+
   for (
     const candidate
     of designedCandidates
   ) {
-    const row = document.createElement(
-      "div"
+    const signature = (
+      voiceDesignCandidateSignature(candidate)
     );
 
-    row.className = (
-      "creator-review-section"
-    );
+    let row = existing.get(candidate.id);
 
-    const name = document.createElement(
-      "strong"
-    );
-
-    name.textContent = (
-      candidate.label
-      || "Designed voice"
-    );
-
-    if (candidate.keep) {
-      const badge = document.createElement("span");
-
-      badge.textContent = " \u2605 kept";
-
-      name.appendChild(badge);
+    if (
+      row
+      && row.dataset.signature === signature
+    ) {
+      existing.delete(candidate.id);
+    } else {
+      // A changed row stays in the map so the stale pass below
+      // removes its old DOM node after the new one is placed.
+      row = buildVoiceDesignCandidateRow(
+        candidate,
+        root,
+        status
+      );
     }
 
-    const actions = document.createElement(
-      "div"
+    const desiredNext = (
+      previous
+        ? previous.nextSibling
+        : root.firstChild
     );
 
-    actions.className = (
-      "creator-review-actions"
-    );
+    if (row !== desiredNext) {
+      root.insertBefore(
+        row,
+        desiredNext
+      );
+    }
 
-    const keepButton = document.createElement(
-      "button"
-    );
+    previous = row;
+  }
 
-    keepButton.type = "button";
-    keepButton.className = "secondary-button";
-    keepButton.textContent = (
-      candidate.keep
-        ? "Unkeep"
-        : "Keep"
-    );
-
-    keepButton.title = (
-      "Kept previews are never removed automatically when "
-      + "the list fills up."
-    );
-
-    keepButton.addEventListener(
-      "click",
-      async () => {
-        clearCreatorError();
-
-        keepButton.disabled = true;
-
-        try {
-          await setCreatorVoiceCandidateKeep(
-            candidate.id,
-            !candidate.keep
-          );
-
-          await refreshCreatorVoiceDesignCandidates(
-            root,
-            status
-          );
-        } catch (error) {
-          status.textContent = (
-            error.message
-            || "Could not update this preview."
-          );
-
-          keepButton.disabled = false;
-        }
-      }
-    );
-
-    const auditionButton = (
-      document.createElement(
-        "button"
-      )
-    );
-
-    auditionButton.type = "button";
-    auditionButton.className = "secondary-button";
-    auditionButton.textContent = (
-      "Audition"
-    );
-
-    auditionButton.addEventListener(
-      "click",
-      async () => {
-        clearCreatorError();
-
-        auditionButton.disabled = true;
-
-        status.textContent = (
-          "Playing voice preview…"
-        );
-
-        try {
-          await playCreatorVoiceCandidate(
-            candidate.id
-          );
-
-          status.textContent = (
-            "Voice preview is playing."
-          );
-        } catch (error) {
-          status.textContent = (
-            error.message
-            || "Could not audition this voice."
-          );
-
-          showCreatorError(
-            error.message
-            || "Could not audition this voice."
-          );
-        } finally {
-          auditionButton.disabled = false;
-        }
-      }
-    );
-
-    const acceptButton = (
-      document.createElement(
-        "button"
-      )
-    );
-
-    acceptButton.type = "button";
-    acceptButton.className = (
-      "primary-button"
-    );
-
-    acceptButton.textContent = (
-      "Use this voice"
-    );
-
-    acceptButton.addEventListener(
-      "click",
-      () => {
-        acceptCreatorVoiceCandidate(
-          candidate.id,
-          acceptButton,
-          status
-        );
-      }
-    );
-
-    actions.append(
-      auditionButton,
-      keepButton,
-      acceptButton
-    );
-
-    row.append(
-      name,
-      actions
-    );
-
-    root.appendChild(
-      row
-    );
+  for (
+    const stale
+    of existing.values()
+  ) {
+    stale.remove();
   }
 }
 
@@ -1144,6 +1248,16 @@ function buildVoiceDesignSubflow(
     backButton,
     status
   );
+
+  // Paint the last known candidates synchronously before the async
+  // refresh, so poll-driven rebuilds never blank the list (#14).
+  if (voiceDesignCandidatesCache.length > 0) {
+    renderCreatorVoiceDesignCandidates(
+      candidatesRoot,
+      voiceDesignCandidatesCache,
+      status
+    );
+  }
 
   refreshCreatorVoiceDesignCandidates(
     candidatesRoot,
