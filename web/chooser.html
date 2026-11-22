@@ -63,9 +63,9 @@
         id="meet-someone-new"
         class="chooser-card chooser-new-card"
       >
-        <div class="chooser-new-symbol"
+        <div class="chooser-card-portrait chooser-new-portrait"
              aria-hidden="true">
-          +
+          <div class="chooser-card-placeholder">?</div>
         </div>
 
         <div class="chooser-card-copy">
@@ -127,16 +127,31 @@
           </p>
         </div>
 
-        <button
-          id="model-check-button"
-          class="secondary-button"
-          type="button"
-        >
-          Check again
-        </button>
+        <div class="model-status-actions">
+          <button
+            id="model-details-toggle"
+            class="model-details-toggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="model-status-details"
+          >
+            Details
+          </button>
+
+          <button
+            id="model-check-button"
+            class="secondary-button"
+            type="button"
+          >
+            Check again
+          </button>
+        </div>
       </div>
 
-      <dl class="model-status-details">
+      <dl
+        id="model-status-details"
+        class="model-status-details"
+      >
         <div>
           <dt>Host</dt>
           <dd id="model-status-host">—</dd>

@@ -1341,7 +1341,6 @@ select {
 }
 
 .chooser-new-card {
-  justify-content: center;
   min-height: 360px;
   border-style: dashed;
   background:
@@ -1352,21 +1351,10 @@ select {
     );
 }
 
-.chooser-new-symbol {
-  width: 72px;
-  height: 72px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(115, 95, 211, 0.32);
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: #c8beff;
-  font-size: 2.2rem;
-  font-weight: 300;
-}
-
-.chooser-new-card .chooser-card-copy {
-  min-height: 0;
+/* The new-companion card previews the real card shape: same
+   portrait geometry, question mark instead of a face. */
+.chooser-new-portrait .chooser-card-placeholder {
+  color: rgba(200, 190, 255, 0.45);
 }
 
 .chooser-status {
@@ -1643,8 +1631,31 @@ select {
   font-size: 0.88rem;
 }
 
+.model-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-details-toggle {
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.model-details-toggle:hover {
+  color: var(--text);
+}
+
+/* Detail fields stay out of the way until asked for: hover or
+   keyboard focus on pointer devices, the Details toggle elsewhere
+   (touch devices get the toggle because they have no hover). */
 .model-status-details {
-  display: grid;
+  display: none;
   grid-template-columns:
     repeat(
       2,
@@ -1654,6 +1665,18 @@ select {
   margin: 18px 0 0;
   padding-top: 16px;
   border-top: 1px solid var(--border);
+}
+
+.model-status-panel:hover .model-status-details,
+.model-status-panel:focus-within .model-status-details,
+.model-status-panel.details-open .model-status-details {
+  display: grid;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .model-details-toggle {
+    display: none;
+  }
 }
 
 .model-status-details > div {

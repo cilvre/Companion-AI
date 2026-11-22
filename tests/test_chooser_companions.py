@@ -93,6 +93,12 @@ def test_chooser_page_contains_new_companion_card(
 
     assert "Meet someone new" in html
 
+    # The card previews the real card shape: portrait geometry
+    # with a question mark, not a bare plus sign.
+    assert "chooser-new-portrait" in html
+    assert "chooser-card-placeholder" in html
+    assert "chooser-new-symbol" not in html
+
 
 
 def test_avatar_is_served_from_profile(
@@ -414,6 +420,12 @@ def test_chooser_page_contains_model_status_panel(
     assert "model-status-requested" in html
     assert "model-status-loaded" in html
     assert "model-check-button" in html
+
+    # Detail fields are collapsed by default and reachable via the
+    # Details toggle (touch) or hover (CSS).
+    assert 'id="model-status-details"' in html
+    assert "model-details-toggle" in html
+    assert 'aria-expanded="false"' in html
 
 
 

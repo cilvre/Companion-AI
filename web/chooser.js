@@ -1025,6 +1025,41 @@ modelCheckButton.addEventListener(
   checkModelReadiness
 );
 
+const modelDetailsToggle = document.querySelector(
+  "#model-details-toggle"
+);
+
+if (modelDetailsToggle) {
+  // Touch devices have no hover, so the Details button is their
+  // route to the host/endpoint fields. Pointer devices reveal the
+  // same fields on hover and never see this button.
+  modelDetailsToggle.addEventListener(
+    "click",
+    () => {
+      const panel = modelDetailsToggle.closest(
+        ".model-status-panel"
+      );
+
+      if (!panel) {
+        return;
+      }
+
+      const open = panel.classList.toggle(
+        "details-open"
+      );
+
+      modelDetailsToggle.setAttribute(
+        "aria-expanded",
+        open ? "true" : "false"
+      );
+
+      modelDetailsToggle.textContent = open
+        ? "Hide details"
+        : "Details";
+    }
+  );
+}
+
 
 const rememberLastCheckbox = document.querySelector(
   "#remember-last-companion"
