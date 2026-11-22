@@ -1,4 +1,4 @@
-// Creator page core: DOM refs, question forms, navigation, creatorPost, motion.
+// Creator page core: DOM refs, question forms, navigation, creatorPost.
 // Split from creator.js on 2026-11-07 (pure motion; loaded as ordered
 // classic scripts by creator.html; shared global scope by design).
 
@@ -36,15 +36,6 @@ const enterChatButton = document.querySelector(
 
 const stopForNowNote = document.querySelector(
   "#creator-stop-note"
-);
-
-
-const motionToggle = document.querySelector(
-  "#creator-motion-toggle"
-);
-
-const CREATOR_MOTION_STORAGE_KEY = (
-  "companion.creator.motion"
 );
 
 function initializeCreatorWalkthrough() {
@@ -774,66 +765,6 @@ function creatorCanGoBack(
       )
       && creator.completed_stage_ids.length > 0
     )
-  );
-}
-
-
-function storedCreatorMotionMode() {
-  try {
-    return localStorage.getItem(
-      CREATOR_MOTION_STORAGE_KEY
-    );
-  } catch (_error) {
-    return null;
-  }
-}
-
-
-function reducedMotionPreferred() {
-  const stored = storedCreatorMotionMode();
-
-  if (stored === "full") {
-    return false;
-  }
-
-  if (stored === "reduced") {
-    return true;
-  }
-
-  return (
-    window.matchMedia
-    && window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches
-  );
-}
-
-
-function initializeCreatorMotionPreference() {
-  if (!motionToggle) {
-    return;
-  }
-
-  motionToggle.checked = (
-    !reducedMotionPreferred()
-  );
-
-  motionToggle.addEventListener(
-    "change",
-    () => {
-      try {
-        localStorage.setItem(
-          CREATOR_MOTION_STORAGE_KEY,
-          (
-            motionToggle.checked
-              ? "full"
-              : "reduced"
-          )
-        );
-      } catch (_error) {
-        // Motion preference persistence is optional.
-      }
-    }
   );
 }
 

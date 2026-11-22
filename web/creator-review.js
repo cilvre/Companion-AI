@@ -407,18 +407,6 @@ function renderCreatorCompletion(
     "Choose this companion from the companion list "
     + "when you are ready to start chatting."
   );
-
-  if (motionToggle) {
-    const motionLabel = (
-      motionToggle.closest(
-        ".creator-motion-toggle"
-      )
-    );
-
-    if (motionLabel) {
-      motionLabel.hidden = true;
-    }
-  }
 }
 
 

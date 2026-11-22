@@ -3407,7 +3407,7 @@ def test_creator_first_page_walkthrough_is_intro_page(
     )
 
 
-def test_creator_javascript_handles_skipped_blank_and_motion_override(
+def test_creator_javascript_handles_skipped_blank_questions(
     chooser_server,
 ):
     javascript = creator_javascript(chooser_server)
@@ -3436,20 +3436,11 @@ def test_creator_javascript_handles_skipped_blank_and_motion_override(
         in javascript
     )
 
-    assert (
-        "CREATOR_MOTION_STORAGE_KEY"
-        in javascript
-    )
-
-    assert (
-        "prefers-reduced-motion: reduce"
-        in javascript
-    )
-
-    assert (
-        "creator-motion-toggle"
-        in html
-    )
+    # The animate-transitions debug toggle is gone (checklist #9);
+    # question transitions are always active.
+    assert "creator-motion-toggle" not in html
+    assert "CREATOR_MOTION_STORAGE_KEY" not in javascript
+    assert "reducedMotionPreferred" not in javascript
 
     assert (
         "response.text()"

@@ -13,7 +13,6 @@ async function transitionCreatorState(
 
   if (
     !current
-    || reducedMotionPreferred()
     || (
       current.dataset.questionId
       === creator.current_question_id
@@ -538,8 +537,6 @@ stopForNowButton.addEventListener(
   stopForNow
 );
 
-
-initializeCreatorMotionPreference();
 
 initializeCreatorWalkthrough();
 
