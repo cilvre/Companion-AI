@@ -15,6 +15,70 @@ from app.runtime_conversation import (
 )
 
 
+def test_message_dates_lists_days_with_messages(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    # Two exchanges on separate days, with an empty day between
+    # them: the facet must list only the days that hold messages,
+    # oldest first, one entry per day.
+    store.save_completed_exchange(
+        "First question",
+        "First reply",
+        source="text",
+        kind="conversation",
+        completed_at=datetime(
+            2026,
+            10,
+            26,
+            12,
+            0,
+            tzinfo=timezone.utc,
+        ),
+    )
+
+    store.save_completed_exchange(
+        "Second question",
+        "Second reply",
+        source="text",
+        kind="conversation",
+        completed_at=datetime(
+            2026,
+            10,
+            24,
+            9,
+            30,
+            tzinfo=timezone.utc,
+        ),
+    )
+
+    dates = store.message_dates()
+
+    local_days = {
+        created.astimezone().date().isoformat()
+        for created in (
+            datetime(2026, 10, 26, 12, 0, tzinfo=timezone.utc),
+            datetime(2026, 10, 24, 9, 30, tzinfo=timezone.utc),
+        )
+    }
+
+    assert set(dates) == local_days
+    assert list(dates) == sorted(dates)
+
+
+def test_message_dates_empty_store_returns_empty(
+    tmp_path,
+):
+    store = RuntimeConversationStore(
+        tmp_path / "runtime.db"
+    )
+
+    assert store.message_dates() == ()
+
+
 def test_completed_exchange_round_trips_with_stable_ids(
     tmp_path,
 ):

@@ -257,18 +257,148 @@ input {
   flex-wrap: wrap;
 }
 
-.history-date {
+/* Date-jump calendar: a month-grid popover whose highlighted days
+   are exactly the days that hold messages (from /api/transcript/dates). */
+
+.history-cal-wrap {
+  position: relative;
+}
+
+.history-cal-button {
   background: var(--surface, rgba(255, 255, 255, 0.06));
   color: var(--text, #e8e6e3);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
+  padding: 6px 12px;
   font: inherit;
   font-size: 0.88rem;
-  color-scheme: dark;
+  cursor: pointer;
 }
 
-.history-jump,
+.history-cal-button:hover {
+  border-color: var(--text-soft, #b8b5b0);
+}
+
+.history-calendar {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: 264px;
+  padding: 10px;
+  background: var(--panel, #182234);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-md);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+}
+
+.history-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.history-cal-title {
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--text, #e8e6e3);
+}
+
+.history-cal-nav {
+  background: none;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-sm);
+  color: var(--text-soft, #b8b5b0);
+  width: 28px;
+  height: 28px;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.history-cal-nav:hover:not(:disabled) {
+  color: var(--text, #e8e6e3);
+  border-color: var(--text-soft, #b8b5b0);
+}
+
+.history-cal-nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.history-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--text-muted, #7f8ba0);
+  margin-bottom: 4px;
+}
+
+.history-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.history-cal-day {
+  position: relative;
+  border: none;
+  background: none;
+  color: var(--text-muted, #7f8ba0);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 5px 0 7px;
+  text-align: center;
+  border-radius: 8px;
+  cursor: default;
+}
+
+.history-cal-day--blank {
+  visibility: hidden;
+}
+
+.history-cal-day--available {
+  color: var(--text, #e8e6e3);
+  background: var(--accent-soft, rgba(115, 95, 211, 0.18));
+  cursor: pointer;
+}
+
+.history-cal-day--available:hover {
+  background: var(--accent, #735fd3);
+  color: #fff;
+}
+
+.history-cal-day--available::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--green, #50d890);
+  transform: translateX(-50%);
+}
+
+.history-cal-day--today {
+  outline: 1px solid var(--text-soft, #b8b5b0);
+  outline-offset: -1px;
+}
+
+.history-cal-day--selected {
+  background: var(--accent, #735fd3);
+  color: #fff;
+}
+
+.history-cal-hint {
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: var(--text-muted, #7f8ba0);
+  text-align: center;
+}
+
 .history-newer,
 .history-latest {
   background: none;
@@ -281,14 +411,12 @@ input {
   cursor: pointer;
 }
 
-.history-jump:hover,
 .history-newer:hover,
 .history-latest:hover {
   color: var(--text, #e8e6e3);
   border-color: var(--text-soft, #b8b5b0);
 }
 
-.history-jump:disabled,
 .history-newer:disabled,
 .history-latest:disabled {
   opacity: 0.6;

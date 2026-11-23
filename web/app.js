@@ -1537,13 +1537,51 @@ transcript.addEventListener(
 );
 
 
-const historyDateInput = document.querySelector(
-  "#history-date"
+const historyCalButton = document.querySelector(
+  "#history-cal-button"
 );
 
-const historyJumpButton = document.querySelector(
-  "#history-jump"
+const historyCalendar = document.querySelector(
+  "#history-calendar"
 );
+
+const historyCalTitle = document.querySelector(
+  "#history-cal-title"
+);
+
+const historyCalGrid = document.querySelector(
+  "#history-cal-grid"
+);
+
+const historyCalPrev = document.querySelector(
+  "#history-cal-prev"
+);
+
+const historyCalNext = document.querySelector(
+  "#history-cal-next"
+);
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+let historyDates = new Set();
+let historyOldestMonth = null;
+let historyNewestMonth = null;
+let historyCalMonth = null;
+let historySelectedDate = null;
+let historyDatesFetchedAt = 0;
 
 const historyNewerButton = document.querySelector(
   "#history-newer"
@@ -1581,6 +1619,8 @@ function resetHistoryView() {
   isFirstRender = true;
   clearMessageRows();
   historyStatus.hidden = true;
+  historySelectedDate = null;
+  historyCalButton.textContent = "Pick a date...";
   updateHistoryNavButtons();
 }
 
@@ -1611,15 +1651,166 @@ function renderHistoryWindow(entries) {
 }
 
 
-async function jumpToHistoryDate() {
-  const date = historyDateInput.value;
+function localDayKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
+
+function formatDayLabel(dateText) {
+  const parts = dateText.split("-").map(Number);
+  return (
+    MONTH_NAMES[parts[1] - 1].slice(0, 3)
+    + ` ${parts[2]}, ${parts[0]}`
+  );
+}
+
+
+function monthValue(monthText) {
+  const parts = monthText.split("-").map(Number);
+  return parts[0] * 12 + (parts[1] - 1);
+}
+
+
+async function loadHistoryDates() {
+  // The facet only grows when a brand-new day gains its first
+  // message, so one fetch per minute is plenty while the calendar
+  // stays open across a session.
+  if (
+    historyDatesFetchedAt
+    && Date.now() - historyDatesFetchedAt < 60000
+  ) {
+    return;
+  }
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript/dates"
+    );
+    historyDates = new Set(payload.dates);
+    historyDatesFetchedAt = Date.now();
+
+    if (payload.dates.length) {
+      historyOldestMonth = payload.dates[0].slice(0, 7);
+      historyNewestMonth = payload.dates[
+        payload.dates.length - 1
+      ].slice(0, 7);
+    } else {
+      historyOldestMonth = null;
+      historyNewestMonth = null;
+    }
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+
+function renderHistoryCalendar() {
+  historyCalGrid.textContent = "";
+
+  if (!historyOldestMonth) {
+    historyCalTitle.textContent = "No history";
+    historyCalPrev.disabled = true;
+    historyCalNext.disabled = true;
+
+    const hint = document.createElement("div");
+    hint.className = "history-cal-hint";
+    hint.textContent = "No saved history yet.";
+    historyCalGrid.appendChild(hint);
+    return;
+  }
+
+  if (!historyCalMonth) {
+    const newest = historyNewestMonth.split("-").map(Number);
+    historyCalMonth = new Date(newest[0], newest[1] - 1, 1);
+  }
+
+  const year = historyCalMonth.getFullYear();
+  const month = historyCalMonth.getMonth();
+
+  historyCalTitle.textContent = (
+    `${MONTH_NAMES[month]} ${year}`
+  );
+
+  const shownMonth = (
+    `${year}-${String(month + 1).padStart(2, "0")}`
+  );
+
+  historyCalPrev.disabled = Boolean(
+    historyOldestMonth
+    && monthValue(shownMonth) <= monthValue(historyOldestMonth)
+  );
+  historyCalNext.disabled = Boolean(
+    historyNewestMonth
+    && monthValue(shownMonth) >= monthValue(historyNewestMonth)
+  );
+
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayKey = localDayKey(new Date());
+
+  for (let i = 0; i < firstWeekday; i += 1) {
+    const blank = document.createElement("span");
+    blank.className = "history-cal-day history-cal-day--blank";
+    historyCalGrid.appendChild(blank);
+  }
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dayKey = (
+      `${shownMonth}-${String(day).padStart(2, "0")}`
+    );
+
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "history-cal-day";
+    cell.textContent = String(day);
+
+    if (dayKey === todayKey) {
+      cell.classList.add("history-cal-day--today");
+    }
+
+    if (historyDates.has(dayKey)) {
+      cell.classList.add("history-cal-day--available");
+      cell.title = "Jump to this day";
+
+      if (dayKey === historySelectedDate) {
+        cell.classList.add("history-cal-day--selected");
+      }
+
+      cell.addEventListener(
+        "click",
+        () => jumpToHistoryDate(dayKey)
+      );
+    } else {
+      cell.disabled = true;
+    }
+
+    historyCalGrid.appendChild(cell);
+  }
+}
+
+
+function openHistoryCalendar() {
+  historyCalendar.hidden = false;
+  historyCalButton.setAttribute("aria-expanded", "true");
+  renderHistoryCalendar();
+}
+
+
+function closeHistoryCalendar() {
+  historyCalendar.hidden = true;
+  historyCalButton.setAttribute("aria-expanded", "false");
+}
+
+
+async function jumpToHistoryDate(date) {
   if (!date || loadingOlder) {
     return;
   }
 
   loadingOlder = true;
-  historyJumpButton.disabled = true;
   historyStatus.hidden = true;
 
   try {
@@ -1637,6 +1828,10 @@ async function jumpToHistoryDate() {
       return;
     }
 
+    historySelectedDate = date;
+    historyCalButton.textContent = formatDayLabel(date);
+    closeHistoryCalendar();
+
     historyViewing = true;
     windowHasNewer = Boolean(
       payload.has_newer
@@ -1652,7 +1847,6 @@ async function jumpToHistoryDate() {
     showError(error.message);
   } finally {
     loadingOlder = false;
-    historyJumpButton.disabled = false;
   }
 }
 
@@ -1717,9 +1911,65 @@ async function loadNewerMessages() {
 }
 
 
-historyJumpButton.addEventListener(
+historyCalButton.addEventListener(
   "click",
-  jumpToHistoryDate
+  async (event) => {
+    event.stopPropagation();
+
+    if (!historyCalendar.hidden) {
+      closeHistoryCalendar();
+      return;
+    }
+
+    await loadHistoryDates();
+    openHistoryCalendar();
+  }
+);
+
+historyCalPrev.addEventListener(
+  "click",
+  () => {
+    historyCalMonth = new Date(
+      historyCalMonth.getFullYear(),
+      historyCalMonth.getMonth() - 1,
+      1
+    );
+    renderHistoryCalendar();
+  }
+);
+
+historyCalNext.addEventListener(
+  "click",
+  () => {
+    historyCalMonth = new Date(
+      historyCalMonth.getFullYear(),
+      historyCalMonth.getMonth() + 1,
+      1
+    );
+    renderHistoryCalendar();
+  }
+);
+
+document.addEventListener(
+  "click",
+  (event) => {
+    if (
+      !historyCalendar.hidden
+      && !historyCalendar.contains(event.target)
+      && event.target !== historyCalButton
+    ) {
+      closeHistoryCalendar();
+    }
+  }
+);
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && !historyCalendar.hidden) {
+      closeHistoryCalendar();
+    }
+  }
 );
 
 historyNewerButton.addEventListener(

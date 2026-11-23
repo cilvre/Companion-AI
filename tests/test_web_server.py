@@ -879,6 +879,9 @@ class ScrollbackFakeSession(FakeSession):
             False,
         )
 
+    def available_dates(self):
+        return ("2026-10-25", "2026-10-26")
+
     def jump_to_time(
         self,
         target,
@@ -1138,6 +1141,28 @@ def test_transcript_jump_requires_date(
     assert status == 400
 
 
+def test_transcript_dates_returns_available_days(
+    web_app,
+    monkeypatch,
+):
+    server, _, _, _ = web_app
+
+    monkeypatch.setattr(
+        web_server,
+        "ACTIVE_SESSION",
+        ScrollbackFakeSession(),
+    )
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/transcript/dates",
+    )
+
+    assert status == 200
+    assert payload["dates"] == ["2026-10-25", "2026-10-26"]
+
+
 def test_dead_audio_status_fallback_ui_is_removed():
     web_dir = Path(__file__).parent.parent / "web"
 
@@ -1169,18 +1194,25 @@ def test_history_jump_ui_is_wired():
         encoding="utf-8"
     )
 
-    # The date jump control exists in the chat page and is styled.
-    assert 'id="history-date"' in html
-    assert 'id="history-jump"' in html
+    # The date jump control is a custom month-grid calendar popover
+    # (a native date input cannot highlight which days have data).
+    assert 'id="history-cal-button"' in html
+    assert 'id="history-calendar"' in html
+    assert 'id="history-cal-grid"' in html
     assert 'id="history-newer"' in html
     assert 'id="history-latest"' in html
+    assert 'id="history-date"' not in html
     assert ".history-nav" in css
+    assert ".history-cal-day--available" in css
 
     # The jump flow calls the jump endpoint, pages forward with the
     # newer anchor, and can return to the live conversation.
     assert "/api/transcript/jump" in javascript
+    assert "/api/transcript/dates" in javascript
     assert "after_message=" in javascript
     assert "jumpToHistoryDate" in javascript
+    assert "loadHistoryDates" in javascript
+    assert "renderHistoryCalendar" in javascript
     assert "loadNewerMessages" in javascript
     assert "resetHistoryView" in javascript
 

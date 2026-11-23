@@ -508,6 +508,23 @@ def create_chat_app():
             }
         )
 
+    @app.get("/api/transcript/dates")
+    async def _transcript_dates():
+        """List the local calendar days that hold conversation history.
+
+        The chat's date-jump calendar uses this facet to highlight the
+        days that actually have messages and to clamp its month
+        navigation between the oldest and newest day, so users never
+        page through empty months.
+        """
+
+        try:
+            dates = web_server.ACTIVE_SESSION.available_dates()
+        except web_server.RuntimeConversationError as exc:
+            return _json_error(str(exc), status=400)
+
+        return _json_response({"dates": list(dates)})
+
     @app.get("/api/avatar")
     async def _avatar(request: Request):
         # T6: ?e=<emotion> serves the companion's variant photo for

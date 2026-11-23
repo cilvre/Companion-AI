@@ -95,20 +95,69 @@
         id="history-nav"
         class="history-nav"
       >
-        <input
-          type="date"
-          id="history-date"
-          class="history-date"
-          aria-label="Jump to a date in the conversation history"
-        />
+        <div class="history-cal-wrap">
+          <button
+            type="button"
+            id="history-cal-button"
+            class="history-cal-button"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            title="Jump to a day that has messages"
+          >
+            Pick a date...
+          </button>
 
-        <button
-          type="button"
-          id="history-jump"
-          class="history-jump"
-        >
-          Jump to date
-        </button>
+          <div
+            id="history-calendar"
+            class="history-calendar"
+            role="dialog"
+            aria-label="Choose a date in the conversation history"
+            hidden
+          >
+            <div class="history-cal-head">
+              <button
+                type="button"
+                id="history-cal-prev"
+                class="history-cal-nav"
+                aria-label="Previous month"
+              >
+                &#8249;
+              </button>
+
+              <span
+                id="history-cal-title"
+                class="history-cal-title"
+              ></span>
+
+              <button
+                type="button"
+                id="history-cal-next"
+                class="history-cal-nav"
+                aria-label="Next month"
+              >
+                &#8250;
+              </button>
+            </div>
+
+            <div
+              class="history-cal-weekdays"
+              aria-hidden="true"
+            >
+              <span>Su</span>
+              <span>Mo</span>
+              <span>Tu</span>
+              <span>We</span>
+              <span>Th</span>
+              <span>Fr</span>
+              <span>Sa</span>
+            </div>
+
+            <div
+              id="history-cal-grid"
+              class="history-cal-grid"
+            ></div>
+          </div>
+        </div>
 
         <button
           type="button"

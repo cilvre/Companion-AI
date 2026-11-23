@@ -2052,6 +2052,36 @@ class RuntimeConversationStore:
             exchange_kind=row[7],
         )
 
+    def message_dates(
+        self,
+    ):
+        """
+        Return the local calendar days that hold conversation messages.
+
+        Days are returned as "YYYY-MM-DD" strings in ascending order,
+        converted to the server's local time - the same local frame the
+        date-jump route interprets a picked date in. The browser uses
+        this facet to offer only days that actually hold data.
+        """
+
+        conn = self._connect()
+
+        try:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT
+                    date(created_at, 'localtime') AS day
+                FROM conversation_messages
+                WHERE day IS NOT NULL
+                ORDER BY day ASC
+                """
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        return tuple(row[0] for row in rows)
+
     def attach_message_image(
         self,
         message_id,

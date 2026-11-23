@@ -896,6 +896,23 @@ class CompanionSession:
 
             return entries, has_older, has_newer
 
+    def available_dates(self):
+        """
+        Return the local calendar days that hold durable messages.
+
+        Returns a tuple of "YYYY-MM-DD" strings in ascending order,
+        or an empty tuple when no durable history exists. The
+        date-jump calendar uses this to highlight only days with data.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return ()
+
+            return self._runtime_store.message_dates()
+
     def entries_after(
         self,
         entry_id: int,
