@@ -613,6 +613,27 @@ class CompanionSession:
 
             return True
 
+    def last_companion_message_id(self):
+        """Message id of the newest durable companion transcript entry.
+
+        Used to bind a turn's speech to its own message at synthesis
+        start: by synthesis end a newer turn may already have landed,
+        and "newest companion message" would then point at the wrong
+        one (live-test finding: an interrupted reply's audio attached
+        to the following message and was replaced there).
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            for entry in reversed(self._transcript):
+                if (
+                    entry.role == "companion"
+                    and entry.message_id is not None
+                ):
+                    return entry.message_id
+            return None
+
     def attach_speech_to_message(self, message_id, artifact_id):
         """Link a retained speech artifact to one specific durable message.
 

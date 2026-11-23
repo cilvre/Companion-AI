@@ -861,10 +861,21 @@ def create_chat_app():
         )
 
         if turn.response_text:
+            # Bind the audio to this reply's message now: submit()
+            # has already persisted the exchange, but by synthesis end
+            # a newer turn may have landed and "newest companion
+            # message" would then point at the wrong one.
             web_server._start_speech_background(
                 turn.response_text,
                 presentation=getattr(turn, "presentation", None),
                 emotion=getattr(turn, "emotion", None),
+                message_id=(
+                    getattr(
+                        web_server.ACTIVE_SESSION,
+                        "last_companion_message_id",
+                        lambda: None,
+                    )()
+                ),
             )
 
         presentation = getattr(turn, "presentation", None)

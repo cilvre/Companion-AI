@@ -400,18 +400,28 @@ def _turn_payload(turn):
     return payload
 
 
-def _retain_speech_artifact(artifact_id):
+def _retain_speech_artifact(artifact_id, message_id=None):
     """Attach a freshly retained speech artifact to its message.
 
-    Runs on the speech thread after playback. Attaching fails soft;
-    the retention cap then prunes the oldest overflow so the store
-    stays bounded without a separate maintenance pass.
+    Runs on the speech thread after playback. When `message_id` is
+    given the artifact is bound to that exact message (captured at
+    synthesis start); the newest-companion-message fallback is only
+    for callers without a binding, and races a newer turn landing
+    mid-synthesis. Attaching fails soft; the retention cap then
+    prunes the oldest overflow so the store stays bounded without a
+    separate maintenance pass.
     """
 
     try:
-        ACTIVE_SESSION.attach_last_speech_to_message(
-            artifact_id
-        )
+        if message_id is not None:
+            ACTIVE_SESSION.attach_speech_to_message(
+                message_id,
+                artifact_id,
+            )
+        else:
+            ACTIVE_SESSION.attach_last_speech_to_message(
+                artifact_id
+            )
         event_hub.publish("media_attached")
     except Exception as exc:
         print(f"Speech attach failed: {exc}")
@@ -503,6 +513,7 @@ def _speak_background_worker(
     presentation=None,
     emotion=None,
     generation=None,
+    message_id=None,
 ):
     # Text success survives speech failure: the turn has already been
     # delivered, so a synthesis error is logged, never propagated.
@@ -522,7 +533,7 @@ def _speak_background_worker(
             # instead left messages with an existing-but-orphaned WAV
             # (live-test finding C5).
             event_hub.publish("speech_discarded")
-        _retain_speech_artifact(artifact_id)
+        _retain_speech_artifact(artifact_id, message_id)
 
     try:
         AUDIO_OUTPUT.speak(
@@ -538,7 +549,12 @@ def _speak_background_worker(
         )
 
 
-def _start_speech_background(text, presentation=None, emotion=None):
+def _start_speech_background(
+    text,
+    presentation=None,
+    emotion=None,
+    message_id=None,
+):
     thread = Thread(
         target=_speak_background_worker,
         args=(
@@ -546,6 +562,7 @@ def _start_speech_background(text, presentation=None, emotion=None):
             presentation,
             emotion,
             _current_speech_generation(),
+            message_id,
         ),
         daemon=True,
         name="companion-tts",

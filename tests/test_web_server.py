@@ -147,7 +147,7 @@ def web_app(
     monkeypatch.setattr(
         web_server,
         "_start_speech_background",
-        lambda text, presentation=None, emotion=None: spoken.append(text),
+        lambda text, presentation=None, emotion=None, message_id=None: spoken.append(text),
     )
 
     monkeypatch.setattr(

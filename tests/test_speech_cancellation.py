@@ -81,7 +81,9 @@ def test_current_worker_retains(monkeypatch):
     monkeypatch.setattr(
         web_server,
         "_retain_speech_artifact",
-        attached.append,
+lambda artifact_id, message_id=None: attached.append(
+            (artifact_id, message_id),
+        ),
     )
 
     generation = web_server._current_speech_generation()
@@ -90,7 +92,7 @@ def test_current_worker_retains(monkeypatch):
         generation=generation,
     )
     assert recorder.calls == ["current reply"]
-    assert attached == ["artifact-1"]
+    assert attached == [("artifact-1", None)]
 
 
 def test_superseded_synthesis_links_artifact_but_signals_discard(monkeypatch):
@@ -108,7 +110,9 @@ def test_superseded_synthesis_links_artifact_but_signals_discard(monkeypatch):
     monkeypatch.setattr(
         web_server,
         "_retain_speech_artifact",
-        attached.append,
+lambda artifact_id, message_id=None: attached.append(
+            (artifact_id, message_id),
+        ),
     )
     monkeypatch.setattr(
         web_server.event_hub,
@@ -129,7 +133,7 @@ def test_superseded_synthesis_links_artifact_but_signals_discard(monkeypatch):
         "superseded reply",
         generation=generation,
     )
-    assert attached == ["artifact-late"]
+    assert attached == [("artifact-late", None)]
     assert "speech_discarded" in published
 
 
@@ -194,3 +198,34 @@ def test_browser_chunk_publisher_drops_stale_generation(tmp_path):
     assert published == []
 
 
+
+
+def test_worker_binds_artifact_to_its_own_message(monkeypatch):
+    """Live-test finding: an interrupted reply's audio was dropped or
+    attached to the *following* message — attach-at-end races a newer
+    turn landing mid-synthesis, and re-attach replaces the link. The
+    worker must bind the artifact to the message id captured at
+    synthesis start, even when the generation went stale."""
+    attached = []
+    monkeypatch.setattr(
+        web_server,
+        "_retain_speech_artifact",
+        lambda artifact_id, message_id=None: attached.append(
+            (artifact_id, message_id),
+        ),
+    )
+
+    class SlowOutput:
+        def speak(self, text, *, presentation=None, emotion=None, on_chunk=None, on_artifact):
+            web_server.cancel_speech()  # newer turn arrives mid-synthesis
+            on_artifact("artifact-mine")
+
+    monkeypatch.setattr(web_server, "AUDIO_OUTPUT", SlowOutput())
+
+    generation = web_server._current_speech_generation()
+    web_server._speak_background_worker(
+        "interrupted reply",
+        generation=generation,
+        message_id="msg-46",
+    )
+    assert attached == [("artifact-mine", "msg-46")]

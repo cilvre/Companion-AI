@@ -200,7 +200,7 @@ def patch_chat_doubles(monkeypatch, tmp_path):
     monkeypatch.setattr(
         web_server,
         "_start_speech_background",
-        lambda text, presentation=None, emotion=None: None,
+        lambda text, presentation=None, emotion=None, message_id=None: None,
     )
     monkeypatch.setattr(
         web_server,
