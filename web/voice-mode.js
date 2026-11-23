@@ -29,10 +29,12 @@ const VOICE_STATES = Object.freeze([
 // Stored as a single-line JSON string so the test suite can parse it.
 // Grace period between a reply landing and its first audio chunk
 // arriving. Streaming synthesis normally delivers the first chunk
-// well inside this window; if nothing ever plays, voice output is
-// unavailable (TTS service down, provider error) and the call must
-// fall back to text instead of waiting forever on a playing event.
-const SPEECH_ARRIVAL_GRACE_MS = 15000;
+// in 1-3 s; 30 s is far beyond the worst realistic first-chunk
+// latency (cold TTS, queued synthesis) while still rescuing the
+// call when voice output is dead (TTS down, provider error). If
+// audio arrives after the fallback fired, onSpeechStart re-syncs
+// the state machine and clears the hint.
+const SPEECH_ARRIVAL_GRACE_MS = 30000;
 
 const SILENCE_HALLUCINATIONS = new Set([
   "thank you",
@@ -672,6 +674,14 @@ class VoiceCallController {
     const self = this;
     // Audio is playing: the turn is not silent after all.
     this.clearSpeechWatchdog();
+    if (this.speechUnavailableHint && this.state === "listening") {
+      // Late audio after the watchdog already fell back to listening
+      // (slow first chunk): route through thinking so the state
+      // machine reflects that the companion is speaking. Gated on the
+      // hint so transcript play-button clicks during a call keep
+      // their existing no-state-change behavior.
+      this.transition("thinking");
+    }
     this.speechUnavailableHint = "";
     if (this.state === "thinking" || this.state === "interrupted") {
       this.transition("speaking");

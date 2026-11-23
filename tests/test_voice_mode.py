@@ -136,10 +136,13 @@ def test_silent_turn_watchdog_falls_back_to_listening():
     assert "this.armSpeechWatchdog();" in turn_body
     assert "if (!this.voiceEnabled)" in turn_body
 
-    # Cancelled when playback actually starts.
+    # Cancelled when playback actually starts, and late audio after
+    # the fallback re-syncs the state machine instead of playing
+    # silently in "listening".
     start_body = source.split("onSpeechStart(audio) {", 1)[1]
     start_body = start_body.split("\n  }", 1)[0]
     assert "this.clearSpeechWatchdog();" in start_body
+    assert 'if (this.speechUnavailableHint && this.state === "listening")' in start_body
 
     # The hint reaches the status line.
     assert "speechUnavailableHint" in source
