@@ -298,6 +298,60 @@ def test_barge_in_preroll_preserves_first_syllable():
     )
 
 
+def test_echo_guard_rejects_self_heard_turns():
+    """Live-test finding (checklist C2-C4): on speakers, the companion's
+    own playback crosses the barge gate and gets transcribed back as a
+    user turn, which the model then answers. The controller must compare
+    each transcribed utterance against the line it just spoke and drop
+    the match instead of submitting it."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    assert "looksLikeEcho(text)" in source
+    assert "this.noteEcho()" in source
+    # The guard runs in handleUtterance after transcription succeeds
+    # and before any turn is submitted.
+    utterance_body = source.split("handleUtterance(frames)", 1)[1]
+    assert utterance_body.index("looksLikeEcho(") < utterance_body.index(
+        "this.turnPending = true"
+    )
+    # The comparison baseline is the reply text returned by the turn.
+    assert "lastSpokenText" in source
+    assert "response_text" in source
+
+
+def test_echo_hint_surfaces_headphones_guidance():
+    """Repeated echo detections must surface a one-time headphones
+    hint in the call status line (user-chosen mitigation path)."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    assert "echoHint" in source
+    assert "headphones" in source.lower()
+    # The hint renders through the call status line, behind errors.
+    bar_body = source.split("function updateVoiceCallBar", 1)[1]
+    assert "controller.echoHint" in bar_body
+
+
+def test_barge_gate_hardened_after_live_test():
+    """The original 4x/0.012/4-frame gate let speaker output at the
+    end of a line self-interrupt on the Dell. The hardened values are
+    the recorded fix; this pins them so a future retune is deliberate."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+    block = re.search(
+        r"const BARGE_CONFIG = Object\.freeze\((.*?)\);",
+        source,
+        flags=re.DOTALL,
+    )
+    assert block
+    values = {
+        m.group(1): float(m.group(2))
+        for m in re.finditer(r"(\w+):\s*([0-9.]+)", block.group(1))
+    }
+    assert values["floorMultiplier"] >= 6
+    assert values["absoluteFloor"] >= 0.02
+    assert values["startFrames"] >= 5
+    assert values["graceMs"] >= 900
+
+
 def test_thinking_row_pins_transcript_to_bottom():
     # Punch #27: the thinking row appeared below the fold (its height
     # exceeded the near-bottom threshold), so the non-forced follow

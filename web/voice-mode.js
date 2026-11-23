@@ -174,12 +174,16 @@ const DEFAULT_DEPS = Object.freeze({
 // The gate is stricter than the utterance VAD - a higher multiplier
 // and a longer run-in - because the mic may still carry residual
 // playback, and a grace window after playback starts covers AEC
-// convergence and initial playback transients.
+// convergence and initial playback transients. Live testing on the
+// Dell (checklist C2-C4, 2026-11-23) showed speaker output at the
+// end of a line crossing the original 4x/0.012 gate, so the gate
+// was raised; the echo guard in handleUtterance is the backstop for
+// whatever still leaks through.
 const BARGE_CONFIG = Object.freeze({
-  floorMultiplier: 4,
-  absoluteFloor: 0.012,
-  startFrames: 4,
-  graceMs: 600,
+  floorMultiplier: 6,
+  absoluteFloor: 0.02,
+  startFrames: 5,
+  graceMs: 900,
   // Onset ramp kept ahead of the gate-crossing run: a word's first
   // frames (soft consonant attack) sit below the strict gate, so the
   // ring of recent frames is what actually reaches the STT head.
@@ -253,6 +257,13 @@ class VoiceCallController {
     this.processorNode = null;
     this.voiceEnabled = true;
     this.turnPending = false;
+    // Echo guard: the text of the reply most recently spoken by the
+    // companion. A transcribed utterance that is mostly words from
+    // this line is the companion's own voice returning through the
+    // mic, not a user turn.
+    this.lastSpokenText = "";
+    this.echoCount = 0;
+    this.echoHint = "";
     this.sseAbort = null;
     this.availabilityTimer = null;
     this.lastError = "";
@@ -344,6 +355,46 @@ class VoiceCallController {
     this.startAvailabilityPoll();
   }
 
+  // True when the transcribed text is mostly words from the line the
+  // companion just spoke - i.e. her own voice returning through the
+  // mic. Word containment (not exact match) because STT of echo is
+  // lossy and may capture only a tail fragment of the line.
+  looksLikeEcho(text) {
+    const spoken = this.lastSpokenText;
+    if (!spoken || !text) {
+      return false;
+    }
+    const norm = function (s) {
+      return s
+        .toLowerCase()
+        .replace(/[^a-z0-9' ]+/g, " ")
+        .split(/\s+/)
+        .filter(function (w) { return w.length > 0; });
+    };
+    const heard = norm(text);
+    if (heard.length === 0) {
+      return false;
+    }
+    const spokenWords = new Set(norm(spoken));
+    let hits = 0;
+    for (const word of heard) {
+      if (spokenWords.has(word)) {
+        hits += 1;
+      }
+    }
+    return hits / heard.length >= 0.6;
+  }
+
+  // Count an echo event and surface the headphones hint once enough
+  // have accumulated to be confident the room is echoey.
+  noteEcho() {
+    this.echoCount += 1;
+    if (this.echoCount >= 2 && !this.echoHint) {
+      this.echoHint =
+        "She keeps hearing her own voice — headphones make interruptions much more reliable.";
+    }
+  }
+
   // An utterance ended by endpoint or cap. Encode it with the same
   // helpers push-to-talk uses, transcribe, then submit through the
   // durable message path. Failures degrade to text chat; they never
@@ -377,6 +428,14 @@ class VoiceCallController {
       this.transition("listening");
       return;
     }
+    if (this.looksLikeEcho(text)) {
+      // The mic transcribed the companion's own playback. Discard it
+      // silently: sending it would inject a garbage turn (live-test
+      // finding: the model replied to its own echoed words).
+      this.noteEcho();
+      this.transition("listening");
+      return;
+    }
     this.turnPending = true;
     if (typeof addTemporaryUserMessage === "function") {
       addTemporaryUserMessage(text);
@@ -387,6 +446,12 @@ class VoiceCallController {
     const self = this;
     this.deps
       .sendMessage(text)
+      .then(function (body) {
+        const reply = body && body.turn && body.turn.response_text;
+        if (typeof reply === "string" && reply) {
+          self.lastSpokenText = reply;
+        }
+      })
       .catch(function (err) {
         self.turnPending = false;
         self.lastError = "Message could not be sent — continue in text above.";
@@ -779,6 +844,9 @@ function updateVoiceCallBar(controller) {
   if (status) {
     status.hidden = !active;
     let text = controller.lastError || "";
+    if (!text && active && controller.echoHint) {
+      text = controller.echoHint;
+    }
     if (!text && active && !controller.voiceEnabled) {
       text = "Voice output is off — replies will appear as text.";
     }
