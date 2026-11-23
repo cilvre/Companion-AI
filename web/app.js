@@ -805,6 +805,46 @@ function applyEntryImages(row, entry) {
 }
 
 
+function formatMessageTime(stamp) {
+  const now = new Date();
+  const hhmm = stamp.toLocaleTimeString(
+    [],
+    { hour: "2-digit", minute: "2-digit" }
+  );
+
+  if (stamp.toDateString() === now.toDateString()) {
+    return hhmm;
+  }
+
+  const dateOpts = { month: "short", day: "numeric" };
+
+  if (stamp.getFullYear() !== now.getFullYear()) {
+    dateOpts.year = "numeric";
+  }
+
+  return (
+    stamp.toLocaleDateString([], dateOpts)
+    + ` ${hhmm}`
+  );
+}
+
+
+function formatMessageTimestamp(stamp) {
+  return stamp.toLocaleString(
+    [],
+    {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }
+  );
+}
+
+
 function createMessageEntry(entry) {
   const row = document.createElement("div");
   row.className = `message-row ${entry.role}`;
@@ -819,6 +859,23 @@ function createMessageEntry(entry) {
     name.textContent = companionName;
   } else {
     name.textContent = "You";
+  }
+
+  // Every transcript entry carries its durable created_at (live tail,
+  // scrollback, and jump windows all serialize it). Show a muted time
+  // beside the name - with the date once the message is older than
+  // today - and keep the full stamp on hover. Entries without a
+  // timestamp (none expected from the durable store) simply omit it.
+  if (entry.created_at) {
+    const stamp = new Date(entry.created_at);
+
+    if (!Number.isNaN(stamp.getTime())) {
+      const time = document.createElement("span");
+      time.className = "message-time";
+      time.textContent = formatMessageTime(stamp);
+      time.title = formatMessageTimestamp(stamp);
+      name.appendChild(time);
+    }
   }
 
   const bubble = document.createElement("div");

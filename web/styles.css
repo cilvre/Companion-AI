@@ -549,6 +549,13 @@ button.settings-link:disabled {
   font-weight: 600;
 }
 
+.message-time {
+  margin-left: 8px;
+  font-weight: 400;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
 .message-bubble {
   padding: 13px 16px;
   border-radius: 18px;

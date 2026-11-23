@@ -1221,6 +1221,21 @@ def test_history_jump_ui_is_wired():
     assert "if (historyViewing)" in javascript
 
 
+def test_message_timestamps_are_displayed():
+    web_dir = Path(__file__).parent.parent / "web"
+    javascript = (web_dir / "app.js").read_text(encoding="utf-8")
+    css = (web_dir / "styles.css").read_text(encoding="utf-8")
+
+    # Each message row shows a muted time beside the name (with the
+    # date once the message predates today) and the full stamp on
+    # hover, built from the entry's durable created_at.
+    assert "formatMessageTime" in javascript
+    assert "formatMessageTimestamp" in javascript
+    assert "message-time" in javascript
+    assert "entry.created_at" in javascript
+    assert ".message-time" in css
+
+
 def test_conversation_panel_grid_rows_match_children():
     # The panel grid must keep one row track per direct child. When #28
     # added history-nav the panel still declared three rows for four
