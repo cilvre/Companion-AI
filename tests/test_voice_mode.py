@@ -117,6 +117,35 @@ def test_voice_mode_js_is_served(chat_client):
     assert "VOICE_TRANSITIONS_JSON" in body
 
 
+def test_silent_turn_watchdog_falls_back_to_listening():
+    """C6 degrade-path finding: voice_enabled is a user setting, not
+    a health check. With the TTS service down, no playback event ever
+    arrives and the call sat on "Thinking..." forever. The controller
+    must arm a watchdog when a turn completes expecting speech, fall
+    back to listening with a hint when it fires, and cancel it as
+    soon as audio actually starts."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    assert "SPEECH_ARRIVAL_GRACE_MS" in source
+    assert "armSpeechWatchdog()" in source
+    assert "clearSpeechWatchdog()" in source
+
+    # Armed only when speech is expected (voice enabled path).
+    turn_body = source.split("onTurnComplete() {", 1)[1]
+    turn_body = turn_body.split("\n  }", 1)[0]
+    assert "this.armSpeechWatchdog();" in turn_body
+    assert "if (!this.voiceEnabled)" in turn_body
+
+    # Cancelled when playback actually starts.
+    start_body = source.split("onSpeechStart(audio) {", 1)[1]
+    start_body = start_body.split("\n  }", 1)[0]
+    assert "this.clearSpeechWatchdog();" in start_body
+
+    # The hint reaches the status line.
+    assert "speechUnavailableHint" in source
+    assert "Voice output is unavailable" in source
+
+
 def test_stop_speech_releases_the_player_loop():
     """Live-test C4 repro: after a barge-in, the next reply's speech
     attached but never played and the call stayed stuck on "Thinking...".

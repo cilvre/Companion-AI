@@ -27,6 +27,13 @@ const VOICE_STATES = Object.freeze([
 // call is active. Every edge is explicit; anything not listed is
 // rejected, which keeps the UI honest about what can happen next.
 // Stored as a single-line JSON string so the test suite can parse it.
+// Grace period between a reply landing and its first audio chunk
+// arriving. Streaming synthesis normally delivers the first chunk
+// well inside this window; if nothing ever plays, voice output is
+// unavailable (TTS service down, provider error) and the call must
+// fall back to text instead of waiting forever on a playing event.
+const SPEECH_ARRIVAL_GRACE_MS = 15000;
+
 const SILENCE_HALLUCINATIONS = new Set([
   "thank you",
   "thanks",
@@ -281,6 +288,8 @@ class VoiceCallController {
     this.lastSpokenText = "";
     this.echoCount = 0;
     this.echoHint = "";
+    this.speechWatchdog = null;
+    this.speechUnavailableHint = "";
     this.sseAbort = null;
     this.availabilityTimer = null;
     this.lastError = "";
@@ -581,6 +590,33 @@ class VoiceCallController {
     // move us to speaking; stay in thinking until it does.
     if (!this.voiceEnabled) {
       this.transition("listening");
+      return;
+    }
+    // voice_enabled is a user setting, not a health check: with the
+    // TTS service down, no playback event ever arrives and the call
+    // would sit on "Thinking..." forever (C6 degrade-path finding).
+    // Arm a watchdog so a silent turn falls back to listening.
+    this.armSpeechWatchdog();
+  }
+
+  armSpeechWatchdog() {
+    this.clearSpeechWatchdog();
+    const self = this;
+    this.speechWatchdog = window.setTimeout(function () {
+      self.speechWatchdog = null;
+      if (self.state !== "thinking") {
+        return;
+      }
+      self.speechUnavailableHint =
+        "Voice output is unavailable right now — replies will appear as text.";
+      self.transition("listening");
+    }, SPEECH_ARRIVAL_GRACE_MS);
+  }
+
+  clearSpeechWatchdog() {
+    if (this.speechWatchdog) {
+      window.clearTimeout(this.speechWatchdog);
+      this.speechWatchdog = null;
     }
   }
 
@@ -634,6 +670,9 @@ class VoiceCallController {
 
   onSpeechStart(audio) {
     const self = this;
+    // Audio is playing: the turn is not silent after all.
+    this.clearSpeechWatchdog();
+    this.speechUnavailableHint = "";
     if (this.state === "thinking" || this.state === "interrupted") {
       this.transition("speaking");
     }
@@ -720,6 +759,7 @@ class VoiceCallController {
       window.clearInterval(this.availabilityTimer);
       this.availabilityTimer = null;
     }
+    this.clearSpeechWatchdog();
     this.vad.reset();
     this.turnPending = false;
   }
@@ -899,6 +939,9 @@ function updateVoiceCallBar(controller) {
     let text = controller.lastError || "";
     if (!text && active && controller.echoHint) {
       text = controller.echoHint;
+    }
+    if (!text && active && controller.speechUnavailableHint) {
+      text = controller.speechUnavailableHint;
     }
     if (!text && active && !controller.voiceEnabled) {
       text = "Voice output is off — replies will appear as text.";
