@@ -189,7 +189,9 @@ input {
   height: 100%;
   overflow: hidden;
   display: grid;
+  /* header / history-nav / transcript (scrolls) / composer */
   grid-template-rows:
+    auto
     auto
     minmax(0, 1fr)
     auto;

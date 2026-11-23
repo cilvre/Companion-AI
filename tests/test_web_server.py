@@ -91,6 +91,7 @@ class FakeSession:
 # The stdlib chat server was deleted; the shared chat_support adapter
 # (uvicorn-backed) provides the socket surface this suite expects.
 from tests.chat_support import make_chat_server
+import re
 
 
 @pytest.fixture
@@ -1186,6 +1187,41 @@ def test_history_jump_ui_is_wired():
     # A history window is frozen: live sync must not append into it,
     # and sending a message exits it.
     assert "if (historyViewing)" in javascript
+
+
+def test_conversation_panel_grid_rows_match_children():
+    # The panel grid must keep one row track per direct child. When #28
+    # added history-nav the panel still declared three rows for four
+    # children, so the transcript fell into an auto row and the nav
+    # collapsed behind the message boxes in chats with real history.
+    web_dir = Path(__file__).parent.parent / "web"
+    html = (web_dir / "index.html").read_text(encoding="utf-8")
+    css = (web_dir / "styles.css").read_text(encoding="utf-8")
+
+    panel = html.split('class="conversation-panel"', 1)[1].split(
+        "</section>", 1
+    )[0]
+    # Direct children: header, history-nav, transcript, composer-area.
+    depth = 0
+    children = 0
+    for match in re.finditer(r"<(/?)(header|div|form|nav|section|main)\b", panel):
+        if match.group(1):
+            depth -= 1
+        else:
+            if depth == 0:
+                children += 1
+            depth += 1
+    assert children == 4, f"panel child count changed: {children}"
+
+    rows = re.search(
+        r"\.conversation-panel\s*\{[^}]*grid-template-rows:\s*([^;]+);",
+        css,
+    )
+    assert rows is not None, "conversation-panel grid-template-rows missing"
+    tracks = [line.strip() for line in rows.group(1).splitlines() if line.strip()]
+    assert len(tracks) == children, (
+        f"grid rows ({len(tracks)}) no longer match panel children ({children})"
+    )
 
 
 def test_transcript_older_invalid_limit_is_400(
