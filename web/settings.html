@@ -31,6 +31,181 @@
     </header>
 
 
+    <section
+      id="memory-review-section"
+      class="settings-card"
+    >
+      <div class="settings-card-heading">
+        <div>
+          <div class="settings-title-row">
+            <h2>Memory review</h2>
+
+            <span
+              id="pending-memory-count"
+              class="settings-count-badge"
+            >
+              0 pending
+            </span>
+          </div>
+
+          <p>
+            Review things your companion has proposed
+            remembering. Nothing here becomes durable
+            memory until you approve it.
+          </p>
+        </div>
+
+        <span class="settings-section-icon"
+              aria-hidden="true">
+          ◈
+        </span>
+      </div>
+
+      <p
+        id="memory-review-loading"
+        class="settings-help"
+      >
+        Loading pending memories…
+      </p>
+
+      <p
+        id="memory-review-empty"
+        class="memory-review-empty"
+        hidden
+      >
+        No memories waiting for review.
+      </p>
+
+      <article
+        id="memory-review-card"
+        class="memory-review-card"
+        hidden
+      >
+        <div class="memory-review-header">
+          <span
+            id="memory-review-source"
+            class="memory-review-source"
+          ></span>
+
+          <span
+            id="memory-review-created"
+            class="memory-review-created"
+          ></span>
+        </div>
+
+        <dl class="memory-review-metadata">
+          <div>
+            <dt>Category</dt>
+            <dd id="memory-review-category"></dd>
+          </div>
+
+          <div>
+            <dt>Key</dt>
+            <dd id="memory-review-key"></dd>
+          </div>
+        </dl>
+
+        <div class="memory-review-proposal">
+          <span class="memory-review-label">
+            Proposed memory
+          </span>
+
+          <p id="memory-review-value"></p>
+        </div>
+
+        <div class="memory-review-evidence">
+          <span class="memory-review-label">
+            Why was this proposed?
+          </span>
+
+          <div
+            id="memory-review-evidence-exchange"
+            class="memory-evidence-exchange"
+            hidden
+          >
+            <div
+              id="memory-review-evidence-user-turn"
+              class="memory-evidence-turn"
+            >
+              <span class="memory-evidence-speaker">
+                You
+              </span>
+
+              <p id="memory-review-evidence-user"></p>
+            </div>
+
+            <div
+              id="memory-review-evidence-companion-turn"
+              class="memory-evidence-turn"
+            >
+              <span class="memory-evidence-speaker">
+                Companion
+              </span>
+
+              <p id="memory-review-evidence-companion"></p>
+            </div>
+          </div>
+
+          <p
+            id="memory-review-no-evidence"
+            class="memory-review-no-evidence"
+            hidden
+          >
+            No source exchange was recorded for this
+            proposal.
+          </p>
+        </div>
+
+        <div class="memory-review-actions">
+          <button
+            id="reject-memory"
+            class="secondary-button memory-reject-button"
+            type="button"
+          >
+            Reject
+          </button>
+
+          <button
+            id="later-memory"
+            class="secondary-button"
+            type="button"
+          >
+            Later
+          </button>
+
+          <button
+            id="remember-memory"
+            class="primary-button"
+            type="button"
+          >
+            Remember
+          </button>
+        </div>
+
+        <p class="settings-help memory-review-help">
+          Later leaves the proposal unchanged and
+          moves it behind the other items in this
+          review session.
+        </p>
+      </article>
+
+      <div class="settings-actions">
+        <span
+          id="memory-review-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <div
+        id="memory-review-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+    </section>
+
     <form
       id="microphone-settings-form"
       class="settings-form"
@@ -367,13 +542,13 @@
           <input
             id="identity-trigger"
             type="text"
-            placeholder="my companion woman"
+            placeholder="my companion"
             autocomplete="off"
           >
 
           <p class="settings-help">
             The phrase the model was trained to
-            recognize, e.g. "ava woman".
+            recognize, e.g. "samantha woman".
           </p>
         </div>
 
@@ -458,181 +633,6 @@
         ></div>
       </section>
     </form>
-
-    <section
-      id="memory-review-section"
-      class="settings-card"
-    >
-      <div class="settings-card-heading">
-        <div>
-          <div class="settings-title-row">
-            <h2>Memory review</h2>
-
-            <span
-              id="pending-memory-count"
-              class="settings-count-badge"
-            >
-              0 pending
-            </span>
-          </div>
-
-          <p>
-            Review things your companion has proposed
-            remembering. Nothing here becomes durable
-            memory until you approve it.
-          </p>
-        </div>
-
-        <span class="settings-section-icon"
-              aria-hidden="true">
-          ◈
-        </span>
-      </div>
-
-      <p
-        id="memory-review-loading"
-        class="settings-help"
-      >
-        Loading pending memories…
-      </p>
-
-      <p
-        id="memory-review-empty"
-        class="memory-review-empty"
-        hidden
-      >
-        No memories waiting for review.
-      </p>
-
-      <article
-        id="memory-review-card"
-        class="memory-review-card"
-        hidden
-      >
-        <div class="memory-review-header">
-          <span
-            id="memory-review-source"
-            class="memory-review-source"
-          ></span>
-
-          <span
-            id="memory-review-created"
-            class="memory-review-created"
-          ></span>
-        </div>
-
-        <dl class="memory-review-metadata">
-          <div>
-            <dt>Category</dt>
-            <dd id="memory-review-category"></dd>
-          </div>
-
-          <div>
-            <dt>Key</dt>
-            <dd id="memory-review-key"></dd>
-          </div>
-        </dl>
-
-        <div class="memory-review-proposal">
-          <span class="memory-review-label">
-            Proposed memory
-          </span>
-
-          <p id="memory-review-value"></p>
-        </div>
-
-        <div class="memory-review-evidence">
-          <span class="memory-review-label">
-            Why was this proposed?
-          </span>
-
-          <div
-            id="memory-review-evidence-exchange"
-            class="memory-evidence-exchange"
-            hidden
-          >
-            <div
-              id="memory-review-evidence-user-turn"
-              class="memory-evidence-turn"
-            >
-              <span class="memory-evidence-speaker">
-                You
-              </span>
-
-              <p id="memory-review-evidence-user"></p>
-            </div>
-
-            <div
-              id="memory-review-evidence-companion-turn"
-              class="memory-evidence-turn"
-            >
-              <span class="memory-evidence-speaker">
-                Companion
-              </span>
-
-              <p id="memory-review-evidence-companion"></p>
-            </div>
-          </div>
-
-          <p
-            id="memory-review-no-evidence"
-            class="memory-review-no-evidence"
-            hidden
-          >
-            No source exchange was recorded for this
-            proposal.
-          </p>
-        </div>
-
-        <div class="memory-review-actions">
-          <button
-            id="reject-memory"
-            class="secondary-button memory-reject-button"
-            type="button"
-          >
-            Reject
-          </button>
-
-          <button
-            id="later-memory"
-            class="secondary-button"
-            type="button"
-          >
-            Later
-          </button>
-
-          <button
-            id="remember-memory"
-            class="primary-button"
-            type="button"
-          >
-            Remember
-          </button>
-        </div>
-
-        <p class="settings-help memory-review-help">
-          Later leaves the proposal unchanged and
-          moves it behind the other items in this
-          review session.
-        </p>
-      </article>
-
-      <div class="settings-actions">
-        <span
-          id="memory-review-status"
-          class="settings-status"
-          role="status"
-          aria-live="polite"
-        ></span>
-      </div>
-
-      <div
-        id="memory-review-error"
-        class="ui-error"
-        role="alert"
-        hidden
-      ></div>
-    </section>
 
   </main>
 
