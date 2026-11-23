@@ -27,6 +27,23 @@ const VOICE_STATES = Object.freeze([
 // call is active. Every edge is explicit; anything not listed is
 // rejected, which keeps the UI honest about what can happen next.
 // Stored as a single-line JSON string so the test suite can parse it.
+const SILENCE_HALLUCINATIONS = new Set([
+  "thank you",
+  "thanks",
+  "bye",
+  "bye bye",
+  "thank you bye",
+  "thank you bye bye",
+  "you're welcome",
+  "thanks for watching",
+  "thank you for watching",
+  "thanks for listening",
+  "thank you for listening",
+  "please subscribe",
+  "goodnight",
+  "good night",
+]);
+
 const VOICE_TRANSITIONS_JSON = `{"off":["listening","error"],"listening":["thinking","muted","error","off"],"thinking":["speaking","listening","muted","error","off"],"speaking":["listening","interrupted","muted","error","off"],"muted":["listening","thinking","speaking","error","off"],"interrupted":["listening","thinking","muted","error","off"],"error":["listening","muted","off"]}`;
 
 const VOICE_TRANSITIONS = Object.freeze(JSON.parse(VOICE_TRANSITIONS_JSON));
@@ -355,6 +372,22 @@ class VoiceCallController {
     this.startAvailabilityPoll();
   }
 
+  // Whisper reliably invents short sign-off phrases over silence or
+  // non-speech audio (keyboard clicks, breathing, room noise). Live
+  // test finding: typing in the composer during a call produced
+  // "Thank you. Bye. Bye." as a user turn. Exact-match blocklist
+  // after normalization; a genuinely spoken "bye" mid-call is lost,
+  // but ending a call is the end-call button's job, not an utterance.
+  isSilenceHallucination(text) {
+    const norm = text
+      .toLowerCase()
+      .replace(/[^a-z0-9' ]+/g, " ")
+      .split(/\s+/)
+      .filter(function (w) { return w.length > 0; })
+      .join(" ");
+    return SILENCE_HALLUCINATIONS.has(norm);
+  }
+
   // True when the transcribed text is mostly words from the line the
   // companion just spoke - i.e. her own voice returning through the
   // mic. Word containment (not exact match) because STT of echo is
@@ -425,6 +458,12 @@ class VoiceCallController {
       return;
     }
     if (!text) {
+      this.transition("listening");
+      return;
+    }
+    if (this.isSilenceHallucination(text)) {
+      // Non-speech audio transcribed as a stock sign-off phrase.
+      // Drop it silently; it is not a user turn.
       this.transition("listening");
       return;
     }

@@ -314,6 +314,25 @@ def test_call_state_follows_real_playback_not_element_creation():
     assert "onSpeechStart(audio)" in tracked_body
 
 
+def test_silence_hallucinations_are_dropped_before_submitting():
+    """Live-test finding: during the C5 typing test the call produced
+    a user turn reading "Thank you. Bye. Bye." with no user speech -
+    Whisper's stock hallucination over non-speech audio. The
+    controller must drop known sign-off phrases before submitting,
+    and they must not count as echo (they share no words with the
+    spoken line, so the echo guard cannot catch them)."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    assert "SILENCE_HALLUCINATIONS" in source
+    assert "thank you bye bye" in source
+    assert "isSilenceHallucination(text)" in source
+    utterance_body = source.split("handleUtterance(frames)", 1)[1]
+    # Dropped before the turn is submitted, alongside the echo guard.
+    assert utterance_body.index("isSilenceHallucination(") < utterance_body.index(
+        "this.turnPending = true"
+    )
+
+
 def test_echo_guard_rejects_self_heard_turns():
     """Live-test finding (checklist C2-C4): on speakers, the companion's
     own playback crosses the barge gate and gets transcribed back as a
