@@ -93,12 +93,27 @@ def test_current_worker_retains(monkeypatch):
     assert attached == ["artifact-1"]
 
 
-def test_artifact_dropped_when_turn_supersedes_midflight(monkeypatch):
+def test_superseded_synthesis_links_artifact_but_signals_discard(monkeypatch):
+    """A newer turn arriving mid-synthesis must NOT orphan the WAV.
+
+    The reply text is already in the transcript, so the audio belongs
+    to that message and stays playable from the transcript (live-test
+    finding C5: the file existed but no message linked it). The
+    speech_discarded event still fires so the voice call leaves the
+    speaking state - auto-play is suppressed separately by the chunk
+    publisher's generation check.
+    """
     attached = []
+    published = []
     monkeypatch.setattr(
         web_server,
         "_retain_speech_artifact",
         attached.append,
+    )
+    monkeypatch.setattr(
+        web_server.event_hub,
+        "publish",
+        lambda name, data=None: published.append(name),
     )
 
     class SlowOutput:
@@ -114,7 +129,8 @@ def test_artifact_dropped_when_turn_supersedes_midflight(monkeypatch):
         "superseded reply",
         generation=generation,
     )
-    assert attached == []
+    assert attached == ["artifact-late"]
+    assert "speech_discarded" in published
 
 
 def test_cancel_route_bumps_generation(server):
@@ -176,3 +192,5 @@ def test_browser_chunk_publisher_drops_stale_generation(tmp_path):
         event_hub.publish = monkey
 
     assert published == []
+
+

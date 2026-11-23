@@ -514,11 +514,14 @@ def _speak_background_worker(
         if generation is not None and (
             generation != _current_speech_generation()
         ):
-            # Synthesis finished after a newer turn arrived: drop the
-            # link. The unlinked file is cleaned by startup reconcile.
-            print("Speech discarded as stale (newer turn started).")
+            # A newer turn started mid-synthesis. The reply text is
+            # already in the transcript, so the audio still belongs
+            # to that message: link it (playable from the transcript)
+            # but never auto-play - the streaming chunk path drops
+            # stale generations independently. Dropping the link
+            # instead left messages with an existing-but-orphaned WAV
+            # (live-test finding C5).
             event_hub.publish("speech_discarded")
-            return
         _retain_speech_artifact(artifact_id)
 
     try:

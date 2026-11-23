@@ -298,6 +298,22 @@ def test_barge_in_preroll_preserves_first_syllable():
     )
 
 
+def test_call_state_follows_real_playback_not_element_creation():
+    """Live-test finding: the speech hook fired on trackSpeechAudio,
+    which also runs for transcript play buttons that never play. A
+    rendered reply with an attached artifact pinned the call in
+    "speaking" forever (status bar stuck, no audio). The hook must
+    wait for the element's actual start event."""
+    source = VOICE_MODE_JS.read_text(encoding="utf-8")
+
+    hook_body = source.split("installSpeechHook()", 1)[1]
+    assert "onSpeechTracked(audio)" in hook_body
+    # The state transition is gated on the element actually playing.
+    tracked_body = source.split("onSpeechTracked(audio)", 1)[1]
+    assert 'addEventListener("playing"' in tracked_body
+    assert "onSpeechStart(audio)" in tracked_body
+
+
 def test_echo_guard_rejects_self_heard_turns():
     """Live-test finding (checklist C2-C4): on speakers, the companion's
     own playback crosses the barge gate and gets transcribed back as a

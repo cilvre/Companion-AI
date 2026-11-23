@@ -87,7 +87,12 @@ async def _read_json(request):
 
 
 def _serve_file(path, *, content_type=None):
-    """Preflight static serving: charset map, NO Cache-Control."""
+    """Preflight static serving: charset map, no-store.
+
+    no-store is deliberate: heuristic caching of app JS meant a
+    deployed fix silently never ran in a still-open browser tab
+    (voice-call echo guard, 2026-11-23 live test).
+    """
     path = Path(path)
     try:
         content = path.read_bytes()
@@ -101,7 +106,7 @@ def _serve_file(path, *, content_type=None):
             ".js": "application/javascript; charset=utf-8",
             ".css": "text/css; charset=utf-8",
         }.get(path.suffix.lower(), "application/octet-stream")
-    return _bytes_response(content, content_type=content_type, no_store=False)
+    return _bytes_response(content, content_type=content_type, no_store=True)
 
 
 def _send_static(filename):

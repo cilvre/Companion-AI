@@ -572,11 +572,25 @@ class VoiceCallController {
     const original = window.trackSpeechAudio;
     const hooked = function (audio) {
       const result = original.call(window, audio);
-      self.onSpeechStart(audio);
+      self.onSpeechTracked(audio);
       return result;
     };
     hooked.__voiceModeHooked = true;
     window.trackSpeechAudio = hooked;
+  }
+
+  // trackSpeechAudio runs when an element is *created*, which includes
+  // transcript play buttons that may never play. Transitioning on
+  // creation pinned the call in "speaking" forever whenever a reply
+  // rendered with an attached artifact (live-test finding). Wait for
+  // the element to actually start.
+  onSpeechTracked(audio) {
+    const self = this;
+    const onStart = function () {
+      audio.removeEventListener("playing", onStart);
+      self.onSpeechStart(audio);
+    };
+    audio.addEventListener("playing", onStart);
   }
 
   onSpeechStart(audio) {
