@@ -72,6 +72,11 @@ class CompanionRuntimeState:
         # can say "didn't come out" instead of vanishing silently.
         self._pending_photos = 0
         self._photo_failures = 0
+        # T6: the most recent emotion the companion declared this
+        # session, so the avatar can follow the mood. None until the
+        # first tagged reply; a missing tag keeps the previous value
+        # rather than snapping back to neutral.
+        self._emotion = None
 
     def begin_turn(self):
         with self._lock:
@@ -111,6 +116,16 @@ class CompanionRuntimeState:
                 "pending": self._pending_photos,
                 "failed": self._photo_failures,
             }
+
+    def set_emotion(self, emotion):
+        if emotion is None:
+            return
+        with self._lock:
+            self._emotion = emotion
+
+    def emotion(self):
+        with self._lock:
+            return self._emotion
 
 
 RUNTIME_STATE = CompanionRuntimeState()

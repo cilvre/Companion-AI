@@ -27,6 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.web_server as web_server
 from app import portrait
+from app.emotion import EMOTION_LABELS
 from app.companion import (
     effective_image_identity,
     write_image_identity_overlay,
@@ -310,6 +311,8 @@ def create_chat_app():
                     "avatar_url": (
                         "/api/avatar" if avatar_available else None
                     ),
+                    # T6: the avatar follows the companion's mood.
+                    "emotion": web_server.RUNTIME_STATE.emotion(),
                 },
                 "audio": {
                     "voice_enabled": audio_state.voice_enabled,
@@ -506,7 +509,20 @@ def create_chat_app():
         )
 
     @app.get("/api/avatar")
-    async def _avatar():
+    async def _avatar(request: Request):
+        # T6: ?e=<emotion> serves the companion's variant photo for
+        # that mood when one exists; the canonical portrait otherwise.
+        query = parse_qs(str(request.url.query))
+        emotion = query.get("e", [None])[0]
+
+        if emotion is not None:
+            variant = portrait.find_emotion_variant(
+                web_server.ACTIVE_COMPANION.data_dir,
+                emotion,
+            )
+            if variant is not None and variant.is_file():
+                return _serve_file(variant)
+
         avatar = web_server.ACTIVE_COMPANION.avatar_for()
         if avatar is None or not avatar.is_file():
             return _not_found()
@@ -601,6 +617,11 @@ def create_chat_app():
             {
                 "has_portrait": existing is not None,
                 "avatar_url": "/api/avatar",
+                # T6: which moods already have a variant photo.
+                "emotions": portrait.list_emotion_variants(
+                    web_server.ACTIVE_COMPANION.data_dir
+                ),
+                "emotion_labels": list(EMOTION_LABELS),
             }
         )
 
@@ -636,6 +657,64 @@ def create_chat_app():
                 "avatar_url": "/api/avatar",
             }
         )
+
+    @app.post("/api/portrait/emotion")
+    async def _portrait_emotion_upload(request: Request):
+        # T6: an emotive variant of the portrait, keyed by the closed
+        # emotion vocabulary. Same raw-body upload rules as the
+        # portrait itself; the emotion arrives as a query parameter.
+        query = parse_qs(str(request.url.query))
+        emotion = query.get("emotion", [None])[0]
+
+        if emotion not in EMOTION_LABELS:
+            return _json_error("Unknown emotion label.")
+
+        length = request.headers.get("content-length")
+        try:
+            length = int(length) if length is not None else -1
+        except ValueError:
+            return _json_error("Invalid Content-Length")
+        if length <= 0:
+            return _json_error("Portrait image body is required")
+        if length > portrait.MAX_PORTRAIT_BYTES:
+            return _json_error("Portrait image is too large")
+
+        content = await request.body()
+
+        try:
+            saved = portrait.save_emotion_variant(
+                web_server.ACTIVE_COMPANION.data_dir,
+                emotion,
+                content,
+            )
+        except portrait.PortraitError as exc:
+            return _json_error(str(exc), status=400)
+
+        return _json_response(
+            {
+                "ok": True,
+                "emotion": emotion,
+                "format": saved.suffix.lstrip("."),
+            }
+        )
+
+    @app.post("/api/portrait/emotion/remove")
+    async def _portrait_emotion_remove(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        emotion = payload.get("emotion")
+
+        if emotion not in EMOTION_LABELS:
+            return _json_error("Unknown emotion label.")
+
+        removed = portrait.delete_emotion_variant(
+            web_server.ACTIVE_COMPANION.data_dir,
+            emotion,
+        )
+        return _json_response({"ok": True, "removed": removed})
 
     @app.post("/api/portrait/remove")
     async def _portrait_remove():
@@ -759,6 +838,10 @@ def create_chat_app():
             return _json_error(
                 "The companion could not complete that turn.", status=500
             )
+
+        web_server.RUNTIME_STATE.set_emotion(
+            getattr(turn, "emotion", None)
+        )
 
         if turn.response_text:
             web_server._start_speech_background(

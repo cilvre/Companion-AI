@@ -7,8 +7,12 @@ import pytest
 from app.companion import CompanionProfile
 from app.portrait import (
     PortraitError,
+    delete_emotion_variant,
     delete_portrait,
+    find_emotion_variant,
     find_portrait,
+    list_emotion_variants,
+    save_emotion_variant,
     save_portrait,
     sniff_image_format,
     validate_portrait,
@@ -135,3 +139,71 @@ def test_creator_portrait_route_requires_created_companion(tmp_path):
         headers={"Content-Type": "application/octet-stream"},
     )
     assert response.status_code == 409
+
+
+# T6: emotion-keyed portrait variants.
+
+
+def test_emotion_variant_save_find_roundtrip(tmp_path):
+    assert find_emotion_variant(tmp_path, "playful") is None
+
+    saved = save_emotion_variant(tmp_path, "playful", PNG)
+    assert saved.name == "portrait.playful.png"
+    assert saved.read_bytes() == PNG
+
+    found = find_emotion_variant(tmp_path, "playful")
+    assert found == saved
+
+
+def test_emotion_variant_replaces_previous_format(tmp_path):
+    save_emotion_variant(tmp_path, "sad", PNG)
+    save_emotion_variant(tmp_path, "sad", JPEG)
+
+    assert find_emotion_variant(tmp_path, "sad").name == "portrait.sad.jpeg"
+    assert not (tmp_path / "portrait.sad.png").exists()
+
+
+def test_emotion_variant_rejects_unknown_label(tmp_path):
+    with pytest.raises(PortraitError, match="emotion"):
+        save_emotion_variant(tmp_path, "enjoyment", PNG)
+
+    # Path-ish labels can never escape the data directory.
+    with pytest.raises(PortraitError, match="emotion"):
+        save_emotion_variant(tmp_path, "../evil", PNG)
+
+    assert find_emotion_variant(tmp_path, "../evil") is None
+
+
+def test_emotion_variant_rejects_non_image(tmp_path):
+    with pytest.raises(PortraitError):
+        save_emotion_variant(tmp_path, "warm", b"GIF89a" + b"x" * 32)
+
+
+def test_list_emotion_variants_skips_unrelated_files(tmp_path):
+    save_emotion_variant(tmp_path, "warm", PNG)
+    save_emotion_variant(tmp_path, "teasing", WEBP)
+    save_portrait(tmp_path, PNG)
+    (tmp_path / "portrait.not-an-emotion.png").write_bytes(PNG)
+
+    assert list_emotion_variants(tmp_path) == {
+        "warm": "png",
+        "teasing": "webp",
+    }
+
+
+def test_delete_emotion_variant(tmp_path):
+    assert delete_emotion_variant(tmp_path, "warm") is False
+
+    save_emotion_variant(tmp_path, "warm", PNG)
+    assert delete_emotion_variant(tmp_path, "warm") is True
+    assert find_emotion_variant(tmp_path, "warm") is None
+
+
+def test_delete_portrait_sweeps_emotion_variants(tmp_path):
+    save_portrait(tmp_path, PNG)
+    save_emotion_variant(tmp_path, "warm", JPEG)
+
+    assert delete_portrait(tmp_path) is True
+
+    assert find_portrait(tmp_path) is None
+    assert find_emotion_variant(tmp_path, "warm") is None

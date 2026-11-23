@@ -292,6 +292,8 @@ def test_state_exposes_active_companion(
         "id": "rowan",
         "display_name": "Rowan",
         "avatar_url": "/api/avatar",
+        # T6: mood-keyed portrait variants; no tagged reply yet.
+        "emotion": None,
     }
 
     # Milestone 8 #33: the server-side pipewire fallback banner was
@@ -1629,6 +1631,180 @@ def test_portrait_upload_overrides_served_avatar(
     )
     assert status == 200
     assert content == PORTRAIT_PNG
+
+
+EMOTION_PNG = b"\x89PNG\r\n\x1a\n" + b"emotion-png" * 4
+
+
+def test_emotion_variant_upload_and_avatar(
+    web_app,
+    tmp_path,
+):
+    server, _, _, _ = web_app
+
+    status, _, content = raw_request(
+        server,
+        "POST",
+        "/api/portrait/emotion?emotion=playful",
+        body=EMOTION_PNG,
+    )
+    assert status == 200
+    payload = json.loads(content.decode("utf-8"))
+    assert payload["ok"] is True
+    assert payload["emotion"] == "playful"
+
+    stored = tmp_path / "companion-data" / "portrait.playful.png"
+    assert stored.read_bytes() == EMOTION_PNG
+
+    # The variant is served for its mood...
+    status, _, content = raw_request(
+        server,
+        "GET",
+        "/api/avatar?e=playful",
+    )
+    assert status == 200
+    assert content == EMOTION_PNG
+
+    # ...while other moods fall back to the canon portrait.
+    status, _, content = raw_request(
+        server,
+        "GET",
+        "/api/avatar?e=sad",
+    )
+    assert status == 200
+    assert content == b"avatar-bytes"
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/portrait",
+    )
+    assert payload["emotions"] == {"playful": "png"}
+    assert "playful" in payload["emotion_labels"]
+
+
+def test_emotion_variant_upload_rejects_bad_label(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/emotion?emotion=enjoyment",
+    )
+    assert status == 400
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/emotion",
+    )
+    assert status == 400
+
+
+def test_emotion_variant_remove(web_app, tmp_path):
+    server, _, _, _ = web_app
+
+    raw_request(
+        server,
+        "POST",
+        "/api/portrait/emotion?emotion=warm",
+        body=EMOTION_PNG,
+    )
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/emotion/remove",
+        {"emotion": "warm"},
+    )
+    assert status == 200
+    assert payload["removed"] is True
+
+    assert not (
+        tmp_path / "companion-data" / "portrait.warm.png"
+    ).exists()
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/emotion/remove",
+        {"emotion": "warm"},
+    )
+    assert payload["removed"] is False
+
+
+def test_emotion_variant_remove_rejects_bad_label(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/portrait/emotion/remove",
+        {"emotion": "nope"},
+    )
+    assert status == 400
+
+
+def test_turn_records_emotion_in_state(
+    web_app,
+    monkeypatch,
+):
+    server, fake_session, _, _ = web_app
+
+    def submit_with_emotion(text, *, source="text"):
+        return CompanionTurn(
+            user_text=text,
+            response_text="hi",
+            source=source,
+            kind="conversation",
+            emotion="teasing",
+        )
+
+    monkeypatch.setattr(
+        fake_session,
+        "submit",
+        submit_with_emotion,
+    )
+
+    status, payload = json_request(
+        server,
+        "POST",
+        "/api/message",
+        {"text": "hello"},
+    )
+    assert status == 200
+
+    status, payload = json_request(
+        server,
+        "GET",
+        "/api/state",
+    )
+    assert payload["companion"]["emotion"] == "teasing"
+
+
+def test_settings_ui_has_emotive_photo_card(web_app):
+    server, _, _, _ = web_app
+
+    status, _, content = request(
+        server,
+        "GET",
+        "/settings",
+    )
+    html = content.decode("utf-8")
+
+    assert status == 200
+    assert "emotion-variants-form" in html
+    assert "emotion-select" in html
+
+    status, _, content = request(
+        server,
+        "GET",
+        "/settings.js",
+    )
+    script = content.decode("utf-8")
+
+    assert "loadEmotionVariants" in script
+    assert "/api/portrait/emotion" in script
 
 
 def test_portrait_upload_rejects_non_image(web_app):

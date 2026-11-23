@@ -3,7 +3,7 @@
   "path": "/api/state",
   "payload": null,
   "response": {
-    "body_len": 589,
+    "body_len": 606,
     "content_type": "application/json",
     "json": {
       "audio": {
@@ -13,6 +13,7 @@
       "companion": {
         "avatar_url": "/api/avatar",
         "display_name": "Contract",
+        "emotion": null,
         "id": "contractcompanion"
       },
       "online": true,

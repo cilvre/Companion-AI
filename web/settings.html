@@ -228,6 +228,93 @@
     </form>
 
     <form
+      id="emotion-variants-form"
+      class="settings-form"
+    >
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Emotive photos</h2>
+            <p>
+              Optional photos shown while your
+              companion is in that mood. The chat
+              portrait fades to the matching photo
+              and back on its own.
+            </p>
+          </div>
+
+          <span class="settings-section-icon"
+                aria-hidden="true">
+            🎭
+          </span>
+        </div>
+
+        <div class="settings-field">
+          <label for="emotion-select">
+            Mood
+          </label>
+
+          <select id="emotion-select"></select>
+
+          <label for="emotion-file">
+            Photo for this mood
+          </label>
+
+          <div class="settings-device-row">
+            <input
+              id="emotion-file"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            >
+          </div>
+
+          <img
+            id="emotion-preview"
+            class="portrait-preview"
+            alt="Emotive photo preview"
+            hidden
+          >
+
+          <p class="settings-help">
+            PNG, JPEG, or WebP, up to 8 MB. Leave
+            a mood without a photo and the normal
+            portrait is shown instead.
+          </p>
+        </div>
+
+        <div class="settings-actions">
+          <button
+            id="save-emotion"
+            class="primary-button"
+            type="submit"
+            disabled
+          >
+            Save mood photo
+          </button>
+
+          <span
+            id="emotion-settings-status"
+            class="settings-status"
+            role="status"
+            aria-live="polite"
+          ></span>
+        </div>
+
+        <ul
+          id="emotion-variant-list"
+          class="emotion-variant-list"
+        ></ul>
+
+        <div
+          id="emotion-settings-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
+
+    <form
       id="image-identity-form"
       class="settings-form"
     >

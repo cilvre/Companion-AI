@@ -994,6 +994,84 @@ function resampleTo16k(
 }
 
 
+
+/* T6: two stacked <img> layers crossfade when the emotion changes.
+   The incoming image is preloaded so the fade never shows a half
+   picture; a failed load leaves the current image untouched. */
+const avatarLayerA = document.querySelector(
+  "#companion-avatar"
+);
+
+const avatarLayerB = document.querySelector(
+  "#companion-avatar-b"
+);
+
+let avatarActiveLayer = null;
+
+function avatarSrcFor(baseUrl, emotion) {
+  if (!emotion) {
+    return baseUrl;
+  }
+
+  return `${baseUrl}?e=${encodeURIComponent(emotion)}`;
+}
+
+function hideCompanionAvatars() {
+  for (const layer of [avatarLayerA, avatarLayerB]) {
+    layer.classList.remove("avatar-visible");
+    layer.hidden = true;
+    layer.removeAttribute("src");
+  }
+
+  avatarActiveLayer = null;
+}
+
+function showCompanionAvatar(src, alt) {
+  if (
+    avatarActiveLayer
+    && avatarActiveLayer.getAttribute("src") === src
+  ) {
+    avatarActiveLayer.alt = alt;
+    return;
+  }
+
+  const incoming = (
+    avatarActiveLayer === avatarLayerA
+      ? avatarLayerB
+      : avatarLayerA
+  );
+
+  const outgoing = avatarActiveLayer;
+
+  const preload = new Image();
+
+  preload.onload = () => {
+    incoming.src = src;
+    incoming.alt = alt;
+    incoming.hidden = false;
+
+    // Force a layout pass so the fade starts from opacity 0.
+    void incoming.offsetWidth;
+
+    incoming.classList.add("avatar-visible");
+
+    if (outgoing) {
+      outgoing.classList.remove("avatar-visible");
+    }
+
+    avatarActiveLayer = incoming;
+  };
+
+  preload.onerror = () => {
+    // A missing variant should never blank the portrait; the server
+    // fallback already covers the normal case, so this is a dead
+    // server or a broken file. Leave the current image standing.
+  };
+
+  preload.src = src;
+}
+
+
 function encodeMonoWav16k(samples) {
   const bytesPerSample = 2;
   const dataLength = (
@@ -1158,10 +1236,6 @@ async function loadState() {
       `Type a message to ${companionName}…`
     );
 
-    const avatar = document.querySelector(
-      "#companion-avatar"
-    );
-
     const placeholder = (
       document.querySelector(
         "#avatar-placeholder"
@@ -1169,20 +1243,19 @@ async function loadState() {
     );
 
     if (state.companion.avatar_url) {
-      if (
-        avatar.getAttribute("src")
-        !== state.companion.avatar_url
-      ) {
-        avatar.src = (
-          state.companion.avatar_url
-        );
-      }
-
-      avatar.alt = `${companionName} portrait`;
-      avatar.hidden = false;
+      // T6: the shown photo follows the companion's mood. The server
+      // falls back to the canon portrait when no variant exists for
+      // the emotion, so the query is only a hint.
+      showCompanionAvatar(
+        avatarSrcFor(
+          state.companion.avatar_url,
+          state.companion.emotion
+        ),
+        `${companionName} portrait`
+      );
       placeholder.hidden = true;
     } else {
-      avatar.hidden = true;
+      hideCompanionAvatars();
       placeholder.hidden = false;
       placeholder.textContent = (
         companionName.charAt(0).toUpperCase()

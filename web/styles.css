@@ -112,6 +112,7 @@ input {
 }
 
 .portrait-frame {
+  position: relative;
   width: 100%;
   aspect-ratio: 411 / 536;
   overflow: hidden;
@@ -127,6 +128,14 @@ input {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.portrait-frame img.avatar-visible {
+  opacity: 1;
 }
 
 .avatar-placeholder {
@@ -288,6 +297,39 @@ input {
   font-size: 0.82rem;
   color: var(--text-soft, #b8b5b0);
   font-style: italic;
+}
+
+.emotion-variant-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.emotion-variant-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 0.82rem;
+}
+
+.emotion-variant-list button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0;
+}
+
+.emotion-variant-list button:hover {
+  color: var(--danger, #c0392b);
 }
 
 .portrait-preview {

@@ -1122,7 +1122,258 @@ clearIdentityButton.addEventListener(
 );
 
 
+/* T6: emotive photos. Each mood may have its own portrait variant;
+   the chat fades to the matching photo while that emotion is active. */
+const emotionForm = document.querySelector(
+  "#emotion-variants-form"
+);
+
+const emotionSelect = document.querySelector(
+  "#emotion-select"
+);
+
+const emotionFile = document.querySelector(
+  "#emotion-file"
+);
+
+const emotionPreview = document.querySelector(
+  "#emotion-preview"
+);
+
+const saveEmotionButton = document.querySelector(
+  "#save-emotion"
+);
+
+const emotionSettingsStatus = document.querySelector(
+  "#emotion-settings-status"
+);
+
+const emotionSettingsError = document.querySelector(
+  "#emotion-settings-error"
+);
+
+const emotionVariantList = document.querySelector(
+  "#emotion-variant-list"
+);
+
+
+function showEmotionSettingsError(message) {
+  emotionSettingsError.textContent = message;
+  emotionSettingsError.hidden = false;
+}
+
+
+function clearEmotionSettingsError() {
+  emotionSettingsError.textContent = "";
+  emotionSettingsError.hidden = true;
+}
+
+
+function setEmotionSettingsStatus(message) {
+  emotionSettingsStatus.textContent = message;
+}
+
+
+function showEmotionPreview(src) {
+  emotionPreview.src = src;
+  emotionPreview.hidden = false;
+}
+
+
+function hideEmotionPreview() {
+  emotionPreview.removeAttribute("src");
+  emotionPreview.hidden = true;
+}
+
+
+function renderEmotionVariantList(emotions) {
+  emotionVariantList.textContent = "";
+
+  for (const [emotion, format] of Object.entries(emotions)) {
+    const item = document.createElement("li");
+
+    const label = document.createElement("span");
+    label.textContent = emotion;
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "\u00d7";
+    remove.title = `Remove the ${emotion} photo`;
+    remove.dataset.emotion = emotion;
+
+    item.append(label, remove);
+    emotionVariantList.append(item);
+  }
+}
+
+
+async function loadEmotionVariants() {
+  try {
+    const payload = await fetchJSON("/api/portrait");
+
+    const labels = payload.emotion_labels || [];
+
+    emotionSelect.textContent = "";
+
+    for (const label of labels) {
+      const option = document.createElement("option");
+      option.value = label;
+      option.textContent = label;
+      emotionSelect.append(option);
+    }
+
+    renderEmotionVariantList(payload.emotions || {});
+    refreshEmotionPreview();
+  } catch {
+    // The card stays usable even if the status probe fails.
+  }
+}
+
+
+function refreshEmotionPreview() {
+  const emotion = emotionSelect.value;
+
+  if (!emotion) {
+    hideEmotionPreview();
+    return;
+  }
+
+  // The avatar route serves the variant when one exists; a companion
+  // without one just sees the canon photo, which is harmless here.
+  showEmotionPreview(
+    `/api/avatar?e=${encodeURIComponent(emotion)}&t=${Date.now()}`
+  );
+}
+
+
+emotionSelect.addEventListener(
+  "change",
+  () => {
+    clearEmotionSettingsError();
+    setEmotionSettingsStatus("");
+
+    emotionFile.value = "";
+    saveEmotionButton.disabled = true;
+
+    refreshEmotionPreview();
+  }
+);
+
+
+emotionFile.addEventListener(
+  "change",
+  () => {
+    clearEmotionSettingsError();
+    setEmotionSettingsStatus("");
+
+    const file = emotionFile.files[0];
+
+    saveEmotionButton.disabled = !file;
+
+    if (file) {
+      showEmotionPreview(
+        URL.createObjectURL(file)
+      );
+    } else {
+      refreshEmotionPreview();
+    }
+  }
+);
+
+
+emotionForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+
+    clearEmotionSettingsError();
+    setEmotionSettingsStatus("");
+
+    const emotion = emotionSelect.value;
+    const file = emotionFile.files[0];
+
+    if (!emotion || !file) {
+      showEmotionSettingsError(
+        "Pick a mood and choose an image first."
+      );
+      return;
+    }
+
+    saveEmotionButton.disabled = true;
+
+    try {
+      await fetchJSON(
+        `/api/portrait/emotion?emotion=${encodeURIComponent(emotion)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+          },
+          body: file,
+        }
+      );
+
+      setEmotionSettingsStatus("Saved.");
+
+      emotionFile.value = "";
+
+      const payload = await fetchJSON("/api/portrait");
+      renderEmotionVariantList(payload.emotions || {});
+      refreshEmotionPreview();
+
+    } catch (error) {
+      showEmotionSettingsError(
+        error.message
+        || "Could not save the mood photo."
+      );
+    } finally {
+      saveEmotionButton.disabled = !emotionFile.files[0];
+    }
+  }
+);
+
+
+emotionVariantList.addEventListener(
+  "click",
+  async (event) => {
+    const button = event.target.closest("button[data-emotion]");
+
+    if (!button) {
+      return;
+    }
+
+    clearEmotionSettingsError();
+    setEmotionSettingsStatus("");
+
+    const emotion = button.dataset.emotion;
+
+    try {
+      await fetchJSON("/api/portrait/emotion/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emotion }),
+      });
+
+      const payload = await fetchJSON("/api/portrait");
+      renderEmotionVariantList(payload.emotions || {});
+
+      if (emotionSelect.value === emotion) {
+        refreshEmotionPreview();
+      }
+
+      setEmotionSettingsStatus("Removed.");
+    } catch (error) {
+      showEmotionSettingsError(
+        error.message
+        || "Could not remove the mood photo."
+      );
+    }
+  }
+);
+
+
 loadSettings();
 loadMemoryReview();
 loadPortrait();
 loadImageIdentity();
+loadEmotionVariants();
