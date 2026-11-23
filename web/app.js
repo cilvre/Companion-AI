@@ -80,6 +80,13 @@ function stopCompanionSpeech() {
     }
   }
   activeSpeechAudios.clear();
+  // A paused element never fires "ended", so the player loop must be
+  // released here: leaving speechActiveChunk pointing at a paused
+  // element made every later playNextSpeechChunk() return early and
+  // silently queue chunks forever (live-test C4 repro: after a
+  // barge-in, the next reply's audio attached but never played and
+  // the call stayed stuck on "Thinking...").
+  speechActiveChunk = null;
 }
 
 // Browser-played streaming speech (milestone 7 refactor): the server

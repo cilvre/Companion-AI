@@ -117,6 +117,18 @@ def test_voice_mode_js_is_served(chat_client):
     assert "VOICE_TRANSITIONS_JSON" in body
 
 
+def test_stop_speech_releases_the_player_loop():
+    """Live-test C4 repro: after a barge-in, the next reply's speech
+    attached but never played and the call stayed stuck on "Thinking...".
+    A paused Audio never fires "ended", so stopCompanionSpeech must
+    clear speechActiveChunk itself - otherwise playNextSpeechChunk
+    returns early forever and every later chunk queues silently."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    body = source.split("function stopCompanionSpeech()", 1)[1]
+    body = body.split("\n}", 1)[0]
+    assert "speechActiveChunk = null;" in body
+
+
 def test_transcript_initial_scroll_is_instant():
     # Reopening a chat must land at the newest message: the forced
     # scroll-to-bottom has to bypass CSS smooth behavior, or the
