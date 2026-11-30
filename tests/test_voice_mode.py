@@ -149,6 +149,22 @@ def test_silent_turn_watchdog_falls_back_to_listening():
     assert "Voice output is unavailable" in source
 
 
+def test_chat_transcript_photos_open_lightbox():
+    """Live-test B4 finding: clicking a photo in the chat transcript did
+    nothing - the lightbox only existed on the gallery page. The chat
+    page must carry the lightbox element and transcript images must
+    wire click/keyboard handlers that open it."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="lightbox"' in html
+    assert 'id="lightbox-close"' in html
+
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    body = source.split("function buildMessageImages(artifactIds)", 1)[1]
+    body = body.split("\n}", 1)[0]
+    assert "openChatLightbox(image)" in body
+    assert 'addEventListener("keydown"' in body
+
+
 def test_stop_speech_releases_the_player_loop():
     """Live-test C4 repro: after a barge-in, the next reply's speech
     attached but never played and the call stayed stuck on "Thinking...".

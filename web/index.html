@@ -321,6 +321,35 @@
     </section>
   </main>
 
+  <div
+    id="lightbox"
+    class="lightbox"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Photo preview"
+    hidden
+  >
+    <button
+      type="button"
+      id="lightbox-close"
+      class="lightbox-close"
+      aria-label="Close preview"
+    >
+      ✕
+    </button>
+    <figure class="lightbox-figure">
+      <img
+        id="lightbox-image"
+        class="lightbox-image"
+        alt=""
+      />
+      <figcaption
+        id="lightbox-caption"
+        class="lightbox-caption"
+      ></figcaption>
+    </figure>
+  </div>
+
   <script src="/app.js"></script>
   <script src="/voice-mode.js"></script>
 </body>

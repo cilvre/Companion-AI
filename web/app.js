@@ -591,6 +591,50 @@ function stripPhotoMarkers(text) {
 }
 
 
+const chatLightbox = document.getElementById("lightbox");
+const chatLightboxImage = document.getElementById("lightbox-image");
+const chatLightboxCaption = document.getElementById("lightbox-caption");
+const chatLightboxClose = document.getElementById("lightbox-close");
+
+
+function openChatLightbox(image) {
+  if (!chatLightbox) {
+    return;
+  }
+  chatLightboxImage.src = image.src;
+  chatLightboxImage.alt = image.alt || "Generated image";
+  chatLightboxCaption.textContent = image.alt || "Generated image";
+  chatLightbox.hidden = false;
+  document.body.classList.add("lightbox-open");
+  chatLightboxClose.focus();
+}
+
+
+function closeChatLightbox() {
+  if (!chatLightbox) {
+    return;
+  }
+  chatLightbox.hidden = true;
+  chatLightboxImage.removeAttribute("src");
+  document.body.classList.remove("lightbox-open");
+}
+
+
+if (chatLightboxClose) {
+  chatLightboxClose.addEventListener("click", closeChatLightbox);
+  chatLightbox.addEventListener("click", (event) => {
+    if (event.target === chatLightbox) {
+      closeChatLightbox();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !chatLightbox.hidden) {
+      closeChatLightbox();
+    }
+  });
+}
+
+
 function buildMessageImages(artifactIds) {
   const images = document.createElement("div");
   images.className = "message-images";
@@ -604,6 +648,18 @@ function buildMessageImages(artifactIds) {
     );
     image.alt = "Generated image";
     image.loading = "lazy";
+    // Transcript photos open the same lightbox the gallery page
+    // uses; live-test B4 finding: clicking a photo in chat did
+    // nothing because only the gallery had the lightbox.
+    image.tabIndex = 0;
+    image.style.cursor = "zoom-in";
+    image.addEventListener("click", () => openChatLightbox(image));
+    image.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openChatLightbox(image);
+      }
+    });
     images.appendChild(image);
   }
 
