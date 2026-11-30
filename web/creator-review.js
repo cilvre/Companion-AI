@@ -415,9 +415,8 @@ function renderCreatorCompletion(
         );
       } catch (error) {
         audioStatus.textContent = (
-          "Their greeting is saved as the first "
-          + "message of the conversation, but your "
-          + "browser did not play it automatically."
+          "The greeting audio could not be "
+          + "generated. You can try again."
         );
 
         showCreatorError(
@@ -427,8 +426,25 @@ function renderCreatorCompletion(
       }
     };
 
+    // A persistent replay/retry button: autoplay is one-shot, and
+    // when server-side synthesis fails (e.g. TTS out of GPU memory
+    // right after voice-candidate generation) the greeting's chat
+    // audio never attaches either - without this button there was
+    // no way to retry the greeting at all (live-test A5 finding).
+    const playButton = document.createElement(
+      "button"
+    );
+
+    playButton.type = "button";
+    playButton.className = "secondary-button";
+    playButton.textContent = "Play greeting";
+    playButton.addEventListener("click", () => {
+      play();
+    });
+
     section.append(
-      audioStatus
+      audioStatus,
+      playButton
     );
 
     if (autoplay) {

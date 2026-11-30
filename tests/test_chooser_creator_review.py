@@ -2639,24 +2639,23 @@ def test_completion_screen_offers_direct_chat_entry(
     assert 'id="creator-enter-chat-button"' in html
 
 
-def test_completion_screen_has_no_greeting_replay_button(
+def test_completion_screen_offers_greeting_play_retry(
     chooser_server,
 ):
     javascript = creator_javascript(
         chooser_server
     )
 
-    # The greeting now opens the conversation with attached audio for
-    # in-chat replay, so the completion screen must not keep a
-    # redundant replay button. Autoplay remains.
-    assert "Play greeting again" not in javascript
-
+    # Live-test A5 finding: when server-side greeting synthesis fails
+    # (e.g. TTS out of GPU memory right after candidate generation),
+    # the chat message has no audio to replay either, and a one-shot
+    # autoplay left no retry path at all. The completion screen must
+    # keep a persistent Play greeting button.
+    assert 'playButton.textContent = "Play greeting"' in javascript
     assert "playCreatorReadyGreetingAudio" in javascript
 
-    assert (
-        "Their greeting is saved as the first "
-        in javascript
-    )
+    # The old copy blamed the browser for a server-side failure.
+    assert "did not play it automatically" not in javascript
 
 
 def test_creation_seeds_ready_greeting_as_first_message(
