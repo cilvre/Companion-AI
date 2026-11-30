@@ -750,24 +750,6 @@ function renderFinalReview(
     guidance
   );
 
-  if (review.synthesis_edited) {
-    const edited = document.createElement(
-      "p"
-    );
-
-    edited.className = (
-      "creator-review-saved"
-    );
-
-    edited.textContent = (
-      "Manual review changes saved."
-    );
-
-    introduction.appendChild(
-      edited
-    );
-  }
-
   questionsRoot.appendChild(
     introduction
   );
@@ -862,6 +844,15 @@ function renderFinalReview(
   status.className = (
     "creator-review-saved"
   );
+
+  // The save confirmation belongs beside the Save button, not at
+  // the top of a long review form - live-test A2 finding: the note
+  // rendered above the fold and looked like nothing happened.
+  if (review.synthesis_edited) {
+    status.textContent = (
+      "Manual review changes saved."
+    );
+  }
 
   actions.append(
     save,
