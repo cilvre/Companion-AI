@@ -318,3 +318,51 @@ def test_renderer_includes_emotion_declaration_contract():
         "automatically removes the tag"
         in prompt
     )
+
+
+class TestPhotoCapabilitySection:
+    """Milestone-12 punch: creator-built companions shipped with no
+    photo-marker guidance, so the model never learned the [photo:]
+    mechanism (Ava's hand-written template has it; the creator
+    renderer did not)."""
+
+    def test_renderer_emits_photo_section_between_markers(self):
+        prompt = render_runtime_prompt(
+            "Rowan",
+            synthesis(),
+        )
+        assert "{{PHOTO_CAPABILITY_BEGIN}}" in prompt
+        assert "{{PHOTO_CAPABILITY_END}}" in prompt
+        begin = prompt.index("{{PHOTO_CAPABILITY_BEGIN}}")
+        end = prompt.index("{{PHOTO_CAPABILITY_END}}")
+        assert begin < end
+        section = prompt[begin:end]
+        assert "[photo:" in section
+        assert "PHOTOS OF YOURSELF" in section
+
+    def test_photo_section_markers_appear_once_each(self):
+        prompt = render_runtime_prompt(
+            "Rowan",
+            synthesis(),
+        )
+        assert prompt.count("{{PHOTO_CAPABILITY_BEGIN}}") == 1
+        assert prompt.count("{{PHOTO_CAPABILITY_END}}") == 1
+
+    def test_runtime_gate_drops_section_when_images_disabled(self):
+        """The renderer always emits; the runtime gate decides."""
+        from app.prompt import _apply_photo_capability
+
+        prompt = render_runtime_prompt(
+            "Rowan",
+            synthesis(),
+        )
+        kept = _apply_photo_capability(
+            prompt, image_enabled=True
+        )
+        assert "[photo:" in kept
+        assert "{{PHOTO_CAPABILITY_BEGIN}}" not in kept
+        dropped = _apply_photo_capability(
+            prompt, image_enabled=False
+        )
+        assert "[photo:" not in dropped
+        assert "{{PHOTO_CAPABILITY" not in dropped

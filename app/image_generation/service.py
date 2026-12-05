@@ -40,6 +40,34 @@ from app.image_generation.templates import (
 DEFAULT_POLL_INTERVAL = 2.0
 DEFAULT_TIMEOUT = 180.0
 
+# A cold ComfyUI render (model staged to VRAM after idle) measured
+# ~5 minutes on the 3090box, well past the warm budget above, while
+# warm renders run ~60s. The first render after an idle period gets
+# this longer budget so a genuine cold start is not killed as a
+# timeout; renders soon after a success keep the tight warm budget so
+# real hangs still fail fast.
+DEFAULT_COLD_TIMEOUT = 420.0
+COLD_AFTER_IDLE_SECONDS = 900.0
+
+# Process-global because PhotoService is constructed per request:
+# monotonic time of the last successful render, or None if this
+# process has never completed one (treated as cold).
+_last_success_monotonic = None
+
+
+def note_render_success(now=None):
+    """Record a successful render (marks the provider warm)."""
+    global _last_success_monotonic
+    _last_success_monotonic = (
+        time.monotonic() if now is None else now
+    )
+
+
+def reset_provider_warmth():
+    """Forget warmth state (tests; also usable after a provider swap)."""
+    global _last_success_monotonic
+    _last_success_monotonic = None
+
 
 class PhotoServiceError(Exception):
     """Construction-time misconfiguration (not a generation failure)."""
@@ -59,6 +87,7 @@ class PhotoService:
         *,
         poll_interval=DEFAULT_POLL_INTERVAL,
         timeout=DEFAULT_TIMEOUT,
+        cold_timeout=DEFAULT_COLD_TIMEOUT,
         sleep=time.sleep,
         store_root=None,
     ):
@@ -72,10 +101,19 @@ class PhotoService:
             timeout, (int, float)
         ) or timeout <= 0:
             raise PhotoServiceError("timeout must be positive")
+        if (
+            isinstance(cold_timeout, bool)
+            or not isinstance(cold_timeout, (int, float))
+            or cold_timeout < timeout
+        ):
+            raise PhotoServiceError(
+                "cold_timeout must be >= timeout"
+            )
 
         self._provider = provider
         self._poll_interval = float(poll_interval)
         self._timeout = float(timeout)
+        self._cold_timeout = float(cold_timeout)
         self._sleep = sleep
         self._store_root = store_root
 
@@ -96,6 +134,18 @@ class PhotoService:
             return lister()
         except Exception:
             return None
+
+    def _effective_budget(self, started):
+        """Warm budget after a recent success, cold budget after idle.
+
+        Cold means this process never completed a render, or the last
+        one is older than COLD_AFTER_IDLE_SECONDS. Tests can pin the
+        choice by injecting equal timeout/cold_timeout.
+        """
+        last = _last_success_monotonic
+        if last is not None and (started - last) < COLD_AFTER_IDLE_SECONDS:
+            return self._timeout
+        return max(self._timeout, self._cold_timeout)
 
     def request_photo(
         self,
@@ -165,7 +215,7 @@ class PhotoService:
                 "detail": str(exc),
             }
 
-        deadline = started + self._timeout
+        deadline = started + self._effective_budget(started)
 
         while job.state in ("queued", "running"):
             if time.monotonic() >= deadline:
@@ -220,6 +270,8 @@ class PhotoService:
                 "error_code": "generation_failed",
                 "detail": f"generation succeeded but storing failed: {exc}",
             }
+
+        note_render_success()
 
         return {
             "ok": True,

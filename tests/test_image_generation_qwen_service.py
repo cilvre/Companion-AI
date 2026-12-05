@@ -296,6 +296,7 @@ def test_service_timeout(tmp_path):
         provider,
         poll_interval=0.005,
         timeout=0.02,
+        cold_timeout=0.02,
         sleep=time.sleep,
         store_root=tmp_path,
     )
@@ -318,3 +319,57 @@ def test_service_rejects_bad_companion():
 def test_service_requires_provider():
     with pytest.raises(PhotoServiceError):
         PhotoService(None)
+
+
+class TestWarmColdBudget:
+    """Milestone-12 punch: cold ComfyUI renders (~5 min model staging)
+    must not be killed by the warm 180s budget, while warm renders keep
+    the tight budget so real hangs fail fast."""
+
+    def test_never_succeeded_is_cold(self):
+        from app.image_generation import service as svc
+
+        svc.reset_provider_warmth()
+        provider = ComfyUIProvider(qwen_config(), transport=FakeTransport())
+        service = PhotoService(
+            provider,
+            timeout=10.0,
+            cold_timeout=420.0,
+            sleep=lambda _s: None,
+        )
+        assert service._effective_budget(time.monotonic()) == 420.0
+
+    def test_recent_success_is_warm(self):
+        from app.image_generation import service as svc
+
+        now = time.monotonic()
+        svc.note_render_success(now=now)
+        provider = ComfyUIProvider(qwen_config(), transport=FakeTransport())
+        service = PhotoService(
+            provider,
+            timeout=10.0,
+            cold_timeout=420.0,
+            sleep=lambda _s: None,
+        )
+        assert service._effective_budget(now + 60.0) == 10.0
+
+    def test_idle_beyond_window_is_cold(self):
+        from app.image_generation import service as svc
+
+        now = time.monotonic()
+        svc.note_render_success(now=now)
+        provider = ComfyUIProvider(qwen_config(), transport=FakeTransport())
+        service = PhotoService(
+            provider,
+            timeout=10.0,
+            cold_timeout=420.0,
+            sleep=lambda _s: None,
+        )
+        idle = svc.COLD_AFTER_IDLE_SECONDS + 1.0
+        assert service._effective_budget(now + idle) == 420.0
+        svc.reset_provider_warmth()
+
+    def test_cold_timeout_below_timeout_rejected(self):
+        provider = ComfyUIProvider(qwen_config(), transport=FakeTransport())
+        with pytest.raises(PhotoServiceError):
+            PhotoService(provider, timeout=10.0, cold_timeout=5.0)

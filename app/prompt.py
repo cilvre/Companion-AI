@@ -1,5 +1,9 @@
 from app.config import ACTIVE_COMPANION
-from app.prompt_template import PROMPT_MARKERS
+from app.prompt_template import (
+    PHOTO_CAPABILITY_BEGIN,
+    PHOTO_CAPABILITY_END,
+    PROMPT_MARKERS,
+)
 
 from app.memory import (
     format_companion_memories,
@@ -42,10 +46,6 @@ def _load_companion_prompt_template():
         )
 
     return template
-
-
-PHOTO_CAPABILITY_BEGIN = "{{PHOTO_CAPABILITY_BEGIN}}"
-PHOTO_CAPABILITY_END = "{{PHOTO_CAPABILITY_END}}"
 
 
 def _strip_marker_line(template, index):
