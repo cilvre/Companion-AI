@@ -30,6 +30,12 @@ const chooserTrashList = document.querySelector(
   "#chooser-trash-list"
 );
 
+const chooserManageButton = document.querySelector(
+  "#chooser-manage"
+);
+
+let manageMode = false;
+
 const deleteDraftDialog = document.querySelector(
   "#creator-draft-delete-dialog"
 );
@@ -511,6 +517,7 @@ function buildCompanionCard(companion) {
     + " to the trash (recoverable)"
   );
   remove.disabled = chooserBusy;
+  remove.hidden = !manageMode;
   remove.addEventListener(
     "click",
     () => deleteCompanion(companion, card)
@@ -1330,6 +1337,56 @@ async function loadTrash() {
   }
 }
 
+
+function setManageMode(on) {
+  manageMode = on;
+
+  if (chooserManageButton) {
+    chooserManageButton.setAttribute(
+      "aria-pressed",
+      on ? "true" : "false"
+    );
+    chooserManageButton.textContent = on ? "Done" : "Manage";
+  }
+
+  document.querySelectorAll(
+    ".chooser-card-delete"
+  ).forEach((button) => {
+    button.hidden = !on;
+  });
+
+  if (on && chooserTrashList && chooserTrash
+      && !chooserTrash.hidden) {
+    // Entering manage mode opens the trash panel when entries
+    // exist, so restore is one click away.
+    chooserTrashList.hidden = false;
+    if (chooserTrashToggle) {
+      chooserTrashToggle.setAttribute(
+        "aria-expanded",
+        "true"
+      );
+    }
+  }
+
+  if (!on && chooserTrashList) {
+    // Leaving manage mode collapses the trash panel again.
+    chooserTrashList.hidden = true;
+    if (chooserTrashToggle) {
+      chooserTrashToggle.setAttribute(
+        "aria-expanded",
+        "false"
+      );
+    }
+  }
+}
+
+
+if (chooserManageButton) {
+  chooserManageButton.addEventListener(
+    "click",
+    () => setManageMode(!manageMode)
+  );
+}
 
 if (chooserTrashToggle && chooserTrashList) {
   chooserTrashToggle.addEventListener(

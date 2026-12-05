@@ -267,3 +267,8 @@ def test_chooser_ui_wires_delete_and_trash():
     assert "chooser-card-delete" in js
     assert 'id="chooser-trash"' in html
     assert 'id="chooser-trash-list"' in html
+    # Delete buttons stay hidden until Manage mode is engaged.
+    assert "chooser-manage" in js
+    assert "setManageMode" in js
+    assert 'remove.hidden = !manageMode' in js
+    assert 'id="chooser-manage"' in html

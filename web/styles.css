@@ -1639,6 +1639,28 @@ select {
   border-color: rgba(255, 120, 120, 0.5);
 }
 
+.chooser-manage-row {
+  display: flex;
+  justify-content: center;
+  margin: 18px auto 0;
+}
+
+.chooser-manage {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 7px 20px;
+  cursor: pointer;
+}
+
+.chooser-manage[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--panel-deep);
+}
+
 .chooser-trash {
   margin: 18px auto 0;
   max-width: 720px;
