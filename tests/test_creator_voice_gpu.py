@@ -298,3 +298,40 @@ class TestWebStateSwapMarkers:
         web, gpu_swap = self._web_state()
         web.end_voice_design_swap(failed=True)
         assert gpu_swap() is None
+
+
+class TestSwapScriptFailureRollback:
+    """G #12 finding: the to-design swap stops the runtime speech
+    service before starting VoiceDesign. If VoiceDesign never becomes
+    healthy, the script must restart the runtime TTS before failing -
+    otherwise the user is left with no speech at all while the banner
+    claims 'Speech is still available'."""
+
+    SCRIPT = "scripts/run-voice-design-swap.sh"
+
+    def test_to_design_failure_rolls_back_to_runtime_tts(self):
+        from pathlib import Path
+
+        source = Path(self.SCRIPT).read_text(encoding="utf-8")
+        # Locate the to-design health-wait failure branch.
+        branch = source.split(
+            'if ! wait_healthy "$DESIGN_HEALTH_URL"; then', 1
+        )
+        assert len(branch) == 2, "to-design health-wait branch missing"
+        failure_body = branch[1].split("fi", 1)[0]
+        # Rollback must restart the runtime TTS before exiting 1.
+        assert "run-tts.sh" in failure_body
+        assert "exit 1" in failure_body
+
+    def test_to_runtime_failure_leaves_design_stopped(self):
+        from pathlib import Path
+
+        source = Path(self.SCRIPT).read_text(encoding="utf-8")
+        branch = source.split(
+            'if ! wait_healthy "$TTS_HEALTH_URL"; then', 1
+        )
+        assert len(branch) == 2, "to-runtime health-wait branch missing"
+        failure_body = branch[1].split("fi", 1)[0]
+        # No rollback here by design: the marker stays set so startup
+        # reconciliation retries the swap-back.
+        assert "run-voice-design.sh" not in failure_body

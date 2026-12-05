@@ -62,6 +62,11 @@ if [ "$DIRECTION" = "to-design" ]; then
   nohup "$SCRIPT_DIR/run-voice-design.sh" > "$DESIGN_LOG" 2>&1 &
   stage waiting_ready
   if ! wait_healthy "$DESIGN_HEALTH_URL"; then
+    # The runtime speech service was stopped above and the design
+    # service failed to come up: without this rollback the user is
+    # left with no speech at all while the banner claims otherwise.
+    # Best-effort: restart the runtime TTS, then still fail the swap.
+    nohup "$SCRIPT_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
     echo "voice design service did not become healthy; check $DESIGN_LOG" >&2
     exit 1
   fi
