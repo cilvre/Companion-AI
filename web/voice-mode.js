@@ -522,7 +522,7 @@ class VoiceCallController {
       })
       .catch(function (err) {
         self.turnPending = false;
-        self.lastError = "Message could not be sent — continue in text above.";
+        self.lastError = "The companion could not respond — try again, or continue in text above.";
         if (self.state === "thinking") {
           self.transition("error");
         }
