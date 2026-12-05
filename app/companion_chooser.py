@@ -56,7 +56,8 @@ from app.speech_text import (
     prepare_text_for_speech,
 )
 
-from app.companion import CompanionProfile
+from app.companion import CompanionProfile, load_companion
+from app.companion_deletion import CompanionTrash
 from app.companion_creation import (
     CompanionCreationConflict,
     create_companion,
@@ -3072,6 +3073,7 @@ class CompanionChooserState:
         creator_voice_delivery_provisioner=None,
         creator_voice_gpu_swap=None,
         model_target_factory=None,
+        companion_trash=None,
     ):
         if (
             creator_ready_greeting_generator
@@ -3216,6 +3218,7 @@ class CompanionChooserState:
         self._selected_event = Event()
         self._ordered = tuple(ordered)
         self._profiles = profiles
+        self._companion_trash = companion_trash
         self._selected = None
         self._created_companion = None
         self._created_draft_id = None
@@ -6206,6 +6209,92 @@ class CompanionChooserState:
     ) -> CompanionProfile | None:
         with self._lock:
             return self._selected
+
+    def _trash(self):
+        """Trash facade, defaulting to the real path layout."""
+
+        if self._companion_trash is None:
+            self._companion_trash = CompanionTrash()
+        return self._companion_trash
+
+    def delete_companion(self, companion_id):
+        """Move one companion to the trash and drop it from the chooser.
+
+        Deleting the active companion clears the selection so the
+        browser returns to the chooser; the caller is responsible for
+        clearing the remember-last pointer in application settings.
+        """
+
+        companion_id = str(companion_id or "").strip()
+
+        with self._lock:
+            companion = self._profiles.get(companion_id)
+
+        if companion is None:
+            raise KeyError(companion_id)
+
+        meta = self._trash().delete(
+            companion_id,
+            display_name=companion.display_name,
+        )
+
+        with self._lock:
+            self._profiles.pop(companion_id, None)
+            self._ordered = tuple(
+                item
+                for item in self._ordered
+                if item.id != companion_id
+            )
+            was_selected = (
+                self._selected is not None
+                and self._selected.id == companion_id
+            )
+            if was_selected:
+                self._selected = None
+                self._selected_event.clear()
+
+        return {
+            "meta": meta,
+            "was_selected": was_selected,
+        }
+
+    def list_trash(self):
+        return self._trash().list()
+
+    def restore_companion(self, companion_id):
+        """Restore a trashed companion back into the chooser list."""
+
+        companion_id = str(companion_id or "").strip()
+
+        with self._lock:
+            if companion_id in self._profiles:
+                raise RuntimeError(
+                    "A companion with this id already exists"
+                )
+
+        meta = self._trash().restore(companion_id)
+
+        companion = load_companion(companion_id)
+
+        with self._lock:
+            self._profiles[companion.id] = companion
+            self._ordered = tuple(
+                sorted(
+                    (*self._ordered, companion),
+                    key=lambda item: (
+                        item.display_name.casefold(),
+                        item.id,
+                    ),
+                )
+            )
+
+        return meta
+
+    def purge_companion(self, companion_id):
+        """Permanently delete one trashed companion."""
+
+        companion_id = str(companion_id or "").strip()
+        return self._trash().purge(companion_id)
 
     def wait_for_selection(
         self,

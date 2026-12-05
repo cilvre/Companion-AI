@@ -18,6 +18,18 @@ const chooserError = document.querySelector(
   "#chooser-error"
 );
 
+const chooserTrash = document.querySelector(
+  "#chooser-trash"
+);
+
+const chooserTrashToggle = document.querySelector(
+  "#chooser-trash-toggle"
+);
+
+const chooserTrashList = document.querySelector(
+  "#chooser-trash-list"
+);
+
 const deleteDraftDialog = document.querySelector(
   "#creator-draft-delete-dialog"
 );
@@ -486,10 +498,29 @@ function buildCompanionCard(companion) {
     )
   );
 
+  const remove = document.createElement(
+    "button"
+  );
+
+  remove.className = "chooser-card-delete";
+  remove.type = "button";
+  remove.textContent = "Delete";
+  remove.title = (
+    "Move "
+    + companion.display_name
+    + " to the trash (recoverable)"
+  );
+  remove.disabled = chooserBusy;
+  remove.addEventListener(
+    "click",
+    () => deleteCompanion(companion, card)
+  );
+
   card.append(
     portrait,
     copy,
-    button
+    button,
+    remove
   );
 
   return card;
@@ -1116,7 +1147,206 @@ if (rememberLastCheckbox) {
   );
 }
 
+async function deleteCompanion(companion, card) {
+  // Companion deletion is recoverable from the trash, so a light
+  // confirm is enough (no typed-name gate).
+  const ok = window.confirm(
+    `Move ${companion.display_name} to the trash? `
+    + "You can restore them from the trash later."
+  );
+  if (!ok) {
+    return;
+  }
+
+  clearChooserError();
+  chooserBusy = true;
+
+  try {
+    const response = await fetch(
+      "/api/companion/delete",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companion_id: companion.id }),
+      }
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error || "Could not delete the companion."
+      );
+    }
+
+    card.remove();
+
+    if (payload.was_selected) {
+      // The active companion is gone; the page has no chat to
+      // return to, so a reload lands cleanly on the chooser.
+      window.location.reload();
+      return;
+    }
+
+    chooserStatus.textContent = (
+      `${companion.display_name} moved to the trash.`
+    );
+
+    loadTrash();
+  } catch (error) {
+    showChooserError(
+      error.message || "Could not delete the companion."
+    );
+  } finally {
+    chooserBusy = false;
+  }
+}
+
+
+function buildTrashRow(entry) {
+  const row = document.createElement("div");
+  row.className = "chooser-trash-row";
+
+  const label = document.createElement("span");
+  label.className = "chooser-trash-name";
+  label.textContent = entry.display_name || entry.id;
+
+  const restore = document.createElement("button");
+  restore.className = "chooser-trash-action";
+  restore.type = "button";
+  restore.textContent = "Restore";
+  restore.addEventListener("click", async () => {
+    restore.disabled = true;
+    try {
+      const response = await fetch(
+        "/api/companion/restore",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ companion_id: entry.id }),
+        }
+      );
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          payload.error || "Could not restore the companion."
+        );
+      }
+      row.remove();
+      loadCompanions();
+      loadTrash();
+      chooserStatus.textContent = (
+        `${entry.display_name || entry.id} restored.`
+      );
+    } catch (error) {
+      restore.disabled = false;
+      showChooserError(
+        error.message || "Could not restore the companion."
+      );
+    }
+  });
+
+  const purge = document.createElement("button");
+  purge.className = "chooser-trash-action chooser-trash-purge";
+  purge.type = "button";
+  purge.textContent = "Delete forever";
+  purge.addEventListener("click", async () => {
+    const ok = window.confirm(
+      `Delete ${entry.display_name || entry.id} forever? `
+      + "This cannot be undone."
+    );
+    if (!ok) {
+      return;
+    }
+    purge.disabled = true;
+    try {
+      const response = await fetch(
+        "/api/companion/purge",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ companion_id: entry.id }),
+        }
+      );
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          payload.error || "Could not delete forever."
+        );
+      }
+      row.remove();
+      if (!chooserTrashList.querySelector(".chooser-trash-row")) {
+        chooserTrash.hidden = true;
+      }
+    } catch (error) {
+      purge.disabled = false;
+      showChooserError(
+        error.message || "Could not delete forever."
+      );
+    }
+  });
+
+  row.append(label, restore, purge);
+  return row;
+}
+
+
+async function loadTrash() {
+  if (!chooserTrash || !chooserTrashList) {
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/trash");
+    const payload = await response.json();
+    if (!response.ok) {
+      return;
+    }
+
+    const rows = Array.isArray(payload.trash)
+      ? payload.trash
+      : [];
+
+    chooserTrashList.replaceChildren();
+
+    for (const entry of rows) {
+      chooserTrashList.appendChild(
+        buildTrashRow(entry)
+      );
+    }
+
+    if (rows.length === 0) {
+      chooserTrash.hidden = true;
+      return;
+    }
+
+    chooserTrash.hidden = false;
+    chooserTrashToggle.textContent = (
+      `Trash (${rows.length})`
+    );
+  } catch (_error) {
+    // Trash listing is auxiliary; a failure hides the panel.
+    chooserTrash.hidden = true;
+  }
+}
+
+
+if (chooserTrashToggle && chooserTrashList) {
+  chooserTrashToggle.addEventListener(
+    "click",
+    () => {
+      const open = chooserTrashList.hidden;
+      chooserTrashList.hidden = !open;
+      chooserTrashToggle.setAttribute(
+        "aria-expanded",
+        open ? "true" : "false"
+      );
+    }
+  );
+}
+
 loadCompanions();
 loadCreatorDrafts();
 initializeModelStatus();
 loadStartupPreference();
+loadTrash();

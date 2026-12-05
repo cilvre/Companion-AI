@@ -1623,6 +1623,74 @@ select {
   margin-top: auto;
 }
 
+.chooser-card-delete {
+  align-self: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.chooser-card-delete:hover:not(:disabled) {
+  color: #ff9a9a;
+  border-color: rgba(255, 120, 120, 0.5);
+}
+
+.chooser-trash {
+  margin: 18px auto 0;
+  max-width: 720px;
+}
+
+.chooser-trash-toggle {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-deep);
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.chooser-trash-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chooser-trash-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-deep);
+}
+
+.chooser-trash-name {
+  flex: 1;
+  color: var(--text);
+}
+
+.chooser-trash-action {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.82rem;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.chooser-trash-purge:hover:not(:disabled) {
+  color: #ff9a9a;
+  border-color: rgba(255, 120, 120, 0.5);
+}
+
 .chooser-new-card {
   min-height: 360px;
   border-style: dashed;

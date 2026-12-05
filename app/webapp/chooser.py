@@ -1554,6 +1554,82 @@ def create_chooser_app(container):
             return err
         return _handle_select(container, payload)
 
+    @app.get("/api/trash")
+    async def _get_trash():
+        try:
+            rows = container.chooser_state.list_trash()
+        except Exception as exc:
+            return _json_error(str(exc), status=500)
+        return _json_response({"trash": rows})
+
+    @app.post("/api/companion/delete")
+    async def _post_companion_delete(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        companion_id = payload.get("companion_id")
+        if not isinstance(companion_id, str) or not companion_id.strip():
+            return _json_error("companion_id is required", status=400)
+        try:
+            result = container.chooser_state.delete_companion(
+                companion_id
+            )
+        except KeyError:
+            return _json_error("Companion not found", status=404)
+        except Exception as exc:
+            return _json_error(str(exc), status=409)
+
+        # Deleting the active companion clears the remember-last
+        # pointer so startup does not reopen a companion that no
+        # longer exists (user decision, 2026-12-05).
+        if result.get("was_selected"):
+            try:
+                container.application_settings.update(
+                    last_companion_id=None
+                )
+            except (TypeError, ValueError):
+                pass
+
+        return _json_response(
+            {
+                "ok": True,
+                "deleted": result["meta"],
+                "was_selected": result["was_selected"],
+            }
+        )
+
+    @app.post("/api/companion/restore")
+    async def _post_companion_restore(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        companion_id = payload.get("companion_id")
+        if not isinstance(companion_id, str) or not companion_id.strip():
+            return _json_error("companion_id is required", status=400)
+        try:
+            meta = container.chooser_state.restore_companion(
+                companion_id
+            )
+        except Exception as exc:
+            return _json_error(str(exc), status=409)
+        return _json_response({"ok": True, "restored": meta})
+
+    @app.post("/api/companion/purge")
+    async def _post_companion_purge(request: Request):
+        payload, err = await _payload(request)
+        if err is not None:
+            return err
+        companion_id = payload.get("companion_id")
+        if not isinstance(companion_id, str) or not companion_id.strip():
+            return _json_error("companion_id is required", status=400)
+        try:
+            result = container.chooser_state.purge_companion(
+                companion_id
+            )
+        except Exception as exc:
+            return _json_error(str(exc), status=409)
+        return _json_response({"ok": True, "purged": result["id"]})
+
     @app.get("/api/startup-preference")
     async def _get_startup_preference():
         state = container.application_settings.state()
