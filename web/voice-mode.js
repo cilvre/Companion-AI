@@ -419,14 +419,31 @@ class VoiceCallController {
     if (heard.length === 0) {
       return false;
     }
-    const spokenWords = new Set(norm(spoken));
-    let hits = 0;
-    for (const word of heard) {
-      if (spokenWords.has(word)) {
-        hits += 1;
+    const spokenWords = norm(spoken);
+    // Echo is a fragment of her own audio, so its words appear in her
+    // line as a CONTIGUOUS run, in order. Scattered word overlap is
+    // just on-topic conversation: live-test C2 finding - with her
+    // talking about hugs, every genuine reply mentioning "hug" shared
+    // 60%+ scattered words with her line and was silently dropped.
+    // Require a contiguous common run covering most of the utterance.
+    let bestRun = 0;
+    for (let i = 0; i < heard.length; i++) {
+      for (let j = 0; j < spokenWords.length; j++) {
+        let run = 0;
+        while (
+          i + run < heard.length &&
+          j + run < spokenWords.length &&
+          heard[i + run] === spokenWords[j + run]
+        ) {
+          run += 1;
+        }
+        if (run > bestRun) {
+          bestRun = run;
+        }
       }
     }
-    return hits / heard.length >= 0.6;
+    const minRun = Math.max(2, Math.ceil(heard.length * 0.6));
+    return bestRun >= minRun;
   }
 
   // Count an echo event and surface the headphones hint once enough
@@ -486,6 +503,7 @@ class VoiceCallController {
       this.transition("listening");
       return;
     }
+    this.echoCount = 0;
     this.turnPending = true;
     if (typeof addTemporaryUserMessage === "function") {
       addTemporaryUserMessage(text);

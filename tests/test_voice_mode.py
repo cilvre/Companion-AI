@@ -414,6 +414,23 @@ def test_echo_guard_rejects_self_heard_turns():
     assert "response_text" in source
 
 
+def test_echo_guard_requires_contiguous_run():
+    """Live-test C2 finding: the original guard counted scattered word
+    overlap, so on-topic replies sharing words with her line (talking
+    about hugs -> 'send me one anyway') were dropped as echo and the
+    call stopped recognizing speech. Echo must be a contiguous run of
+    her words, not scattered overlap."""
+    source = (WEB_DIR / "voice-mode.js").read_text(encoding="utf-8")
+    body = source.split("looksLikeEcho(text) {", 1)[1]
+    body = body.split("\n  }", 1)[0]
+    # Contiguous-run detection, not a Set membership count.
+    assert "bestRun" in body
+    assert "minRun" in body
+    assert "new Set(norm(spoken))" not in body
+    # Genuine passes decay the counter so the hint needs repeated echo.
+    assert "this.echoCount = 0;" in source
+
+
 def test_echo_hint_surfaces_headphones_guidance():
     """Repeated echo detections must surface a one-time headphones
     hint in the call status line (user-chosen mitigation path)."""
