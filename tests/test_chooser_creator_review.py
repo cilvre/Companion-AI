@@ -2897,3 +2897,126 @@ def test_creation_attaches_greeting_audio_for_in_chat_replay(
     assert artifact_store.load_record(
         artifact_id
     ) is not None
+
+
+def test_ready_greeting_play_repairs_missing_audio_link(
+    chooser_server,
+    tmp_path,
+    monkeypatch,
+):
+    """Milestone-12 punch: a TTS outage during creation left the
+    seeded greeting permanently text-only - the completion screen's
+    Play-greeting synthesized audio but nothing re-linked it to the
+    greeting message. created_ready_greeting_audio() must now repair
+    the link whenever it returns a path."""
+
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    redirect_browser_creation_storage(
+        monkeypatch,
+        tmp_path,
+    )
+
+    complete_browser_creator_with_voice(
+        chooser_server
+    )
+
+    post_json(
+        chooser_server,
+        "/api/creator/create",
+        {},
+    )
+
+    state = (
+        chooser_server
+        .chooser_state
+    )
+
+    created = state.created_companion()
+
+    message_id = (
+        state
+        ._created_ready_greeting_message_id
+    )
+
+    assert message_id is not None
+
+    finalized = SimpleNamespace(
+        id=created.id,
+        display_name=(
+            created.display_name
+        ),
+        voice_provider="qwen",
+        voice_name=(
+            "runtime-rowan-test"
+        ),
+        runtime_db_path=(
+            created.runtime_db_path
+        ),
+    )
+
+    audio_path = (
+        tmp_path
+        / "repaired-greeting.wav"
+    )
+
+    audio_path.write_bytes(
+        b"RIFF"
+        + (b"\x00" * 4)
+        + b"WAVE"
+        + b"repaired-greeting"
+    )
+
+    with state._lock:
+        state._created_companion = (
+            finalized
+        )
+
+        # Simulate the outage outcome: audio exists (e.g. played
+        # later) but the message link was never created.
+        state._created_ready_audio_path = (
+            audio_path
+        )
+
+    from app.runtime_conversation import (
+        RuntimeConversationStore,
+    )
+
+    store = RuntimeConversationStore(
+        created.runtime_db_path
+    )
+
+    assert store.load_message_speech(
+        message_id
+    ) is None
+
+    served = state.created_ready_greeting_audio(
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=object(),
+            )
+        )
+    )
+
+    assert Path(served) == Path(audio_path)
+
+    # The play call repaired the link.
+    assert store.load_message_speech(
+        message_id
+    ) is not None
+
+    # Idempotent: a second play does not duplicate or replace.
+    first = store.load_message_speech(
+        message_id
+    )
+    state.created_ready_greeting_audio(
+        SimpleNamespace(
+            state=lambda: SimpleNamespace(
+                speech_provider=object(),
+            )
+        )
+    )
+    assert store.load_message_speech(
+        message_id
+    ) == first

@@ -2218,3 +2218,23 @@ def test_portrait_settings_ui_is_wired(web_app):
 
     assert "/api/portrait" in javascript
     assert "/api/portrait/remove" in javascript
+
+
+def test_failed_speech_message_offers_retry():
+    """Milestone-12 punch: a companion message whose speech synthesis
+    failed had no retry affordance - the regenerate button only ever
+    appeared on messages that already had retained speech. The newest
+    spoken-text companion message without a speech control must get a
+    retry button (shared factory with 'say it differently')."""
+    web_dir = Path(__file__).parent.parent / "web"
+    javascript = (web_dir / "app.js").read_text(encoding="utf-8")
+
+    # Shared factory used by both affordances.
+    assert "function buildRegenerateButton(" in javascript
+    assert "retry speech" in javascript
+
+    # The no-audio path: newest companion row with a messageId but no
+    # speech control gets the retry button.
+    assert '!row.querySelector(".message-speech")' in javascript
+    assert "noSpeech" in javascript
+    assert "buildRegenerateButton(\n          noSpeech.dataset.messageId" in javascript

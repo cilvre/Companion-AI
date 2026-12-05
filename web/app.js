@@ -667,6 +667,67 @@ function buildMessageImages(artifactIds) {
 }
 
 
+function buildRegenerateButton(messageId, label) {
+  // Shared "fresh take" action: re-synthesizes the message's stored
+  // text with a new seed and replaces its speech link. Used both as
+  // "say it differently" on the latest spoken message and as
+  // "retry speech" on a companion message whose synthesis failed
+  // (milestone-12 punch: a failed synthesis had no retry affordance
+  // at all). On success the transcript poll rebuilds the row's
+  // control from the new link, so the button removes itself.
+  const again = document.createElement("button");
+  again.className = "speech-regenerate";
+  again.type = "button";
+  again.textContent = label;
+  again.title = "Re-generate this message's speech";
+  again.addEventListener("click", async () => {
+    again.disabled = true;
+    again.textContent = "\u2026";
+    try {
+      const response = await fetch("/api/speech/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message_id: messageId }),
+      });
+      if (!response.ok) {
+        again.disabled = false;
+        again.textContent = "\u26A0 could not regenerate";
+        return;
+      }
+
+      // Play the new take immediately: a silent swap leaves the
+      // user unsure whether anything happened.
+      const body = await response.json();
+      const newId = body?.speech?.artifact_id;
+
+      if (newId && voiceToggle.checked) {
+        const take = trackSpeechAudio(
+          new Audio(
+            "/api/speech?artifact_id="
+            + encodeURIComponent(newId)
+          )
+        );
+        const sliderValue = Number(volumeSlider.value);
+        if (Number.isFinite(sliderValue)) {
+          take.volume = Math.min(
+            Math.max(sliderValue / 100, 0),
+            1
+          );
+        }
+        stopOtherSpeechExcept(take);
+        take.play().catch(() => {});
+      }
+
+      again.remove();
+    } catch (error) {
+      again.disabled = false;
+      again.textContent = "\u26A0 could not regenerate";
+    }
+  });
+  return again;
+}
+
+
 function buildSpeechControl(artifactId, messageId, isLatest) {
   // Play-from-history control for one retained speech artifact.
   // Playback fetches the stored WAV: instant, identical to what was
@@ -718,60 +779,12 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
   wrap.appendChild(play);
 
   if (isLatest) {
-    const again = document.createElement("button");
-    again.className = "speech-regenerate";
-    again.type = "button";
-    again.textContent = "\u21BB say it differently";
-    again.title = "Re-generate this message's speech";
-    again.addEventListener("click", async () => {
-      again.disabled = true;
-      again.textContent = "\u2026";
-      try {
-        const response = await fetch("/api/speech/regenerate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message_id: messageId }),
-        });
-        if (!response.ok) {
-          again.textContent = "\u26A0 could not regenerate";
-          again.disabled = false;
-          return;
-        }
-
-        // Play the new take immediately: a silent swap leaves the
-        // user unsure whether anything happened.
-        const body = await response.json();
-        const newId = body?.speech?.artifact_id;
-
-        if (
-          newId
-          && voiceToggle.checked
-        ) {
-          const take = trackSpeechAudio(
-            new Audio(
-              "/api/speech?artifact_id="
-              + encodeURIComponent(newId)
-            )
-          );
-          const sliderValue = Number(volumeSlider.value);
-          if (Number.isFinite(sliderValue)) {
-            take.volume = Math.min(
-              Math.max(sliderValue / 100, 0),
-              1
-            );
-          }
-          stopOtherSpeechExcept(take);
-          take.play().catch(() => {});
-        }
-
-        // The transcript poll picks up the replaced speech link
-        // and rebuilds this row's control.
-        again.remove();
-      } catch (error) {
-        again.textContent = "\u26A0 could not regenerate";
-      }
-    });
-    wrap.appendChild(again);
+    wrap.appendChild(
+      buildRegenerateButton(
+        messageId,
+        "\u21BB say it differently"
+      )
+    );
   }
 
   return wrap;
@@ -1447,48 +1460,49 @@ function markLatestCompanionSpeechRegenerate() {
     const messageId = latest.dataset.messageId;
 
     if (speech && messageId) {
-      const again = document.createElement("button");
-      again.className = "speech-regenerate";
-      again.type = "button";
-      again.textContent = "\u21BB say it differently";
-      again.title = "Re-generate this message's speech";
-      again.addEventListener("click", async () => {
-        again.disabled = true;
-        again.textContent = "\u2026";
-        try {
-          const response = await fetch("/api/speech/regenerate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message_id: messageId }),
-          });
+      speech.appendChild(
+        buildRegenerateButton(
+          messageId,
+          "\u21BB say it differently"
+        )
+      );
+    }
+  }
 
-          if (!response.ok) {
-            again.disabled = false;
-            again.textContent = "\u21BB say it differently";
-            showError("Speech could not be regenerated.");
-            return;
-          }
+  // Milestone-12 punch: a companion message whose speech synthesis
+  // failed has no audio control at all, so it offered no way to
+  // retry. The newest spoken-text companion message without retained
+  // speech gets a "retry speech" button; the backend regenerates
+  // from the message's stored text, and the poll rebuilds the row
+  // once the link exists.
+  let noSpeech = null;
 
-          // Play the new take immediately: a silent swap leaves the
-          // user unsure whether anything happened.
-          const body = await response.json();
-          const newId = body?.speech?.artifact_id;
+  for (const row of rows) {
+    const messageId = row.dataset.messageId;
+    const bubble = row.querySelector(".message-bubble");
 
-          if (newId) {
-            trackSpeechAudio(
-              new Audio(
-                "/api/speech?artifact_id="
-                + encodeURIComponent(newId)
-              )
-            ).play().catch(() => {});
-          }
-        } catch (error) {
-          again.disabled = false;
-          again.textContent = "\u21BB say it differently";
-          showError("Speech could not be regenerated.");
-        }
-      });
-      speech.appendChild(again);
+    if (
+      messageId
+      && !row.querySelector(".message-speech")
+      && !row.querySelector(".speech-regenerate")
+      && !row.classList.contains("message-row-empty")
+      && bubble
+      && bubble.textContent.trim().length > 0
+    ) {
+      noSpeech = row;
+    }
+  }
+
+  if (noSpeech) {
+    const column = noSpeech.querySelector(".message-column");
+
+    if (column) {
+      column.appendChild(
+        buildRegenerateButton(
+          noSpeech.dataset.messageId,
+          "\u21BB retry speech"
+        )
+      );
     }
   }
 }

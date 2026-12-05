@@ -5469,34 +5469,50 @@ class CompanionChooserState:
             if companion is None:
                 return
 
-            artifact = SpeechArtifactStore(
-                companion.id
-            ).store(
-                data=data,
-                provenance=SpeechProvenance(
-                    provider_id=(
-                        companion.voice_provider
-                        or "unknown"
-                    ),
-                    model=(
-                        companion.voice_name
-                        or "unknown"
-                    ),
-                    voice_id=(
-                        companion.voice_name
-                        or "unknown"
-                    ),
-                ),
-            )
-
-            RuntimeConversationStore(
-                companion.runtime_db_path
-            ).attach_message_speech(
+            self._store_and_attach_greeting_audio(
+                companion,
                 message_id,
-                artifact.artifact_id,
+                data,
             )
         except Exception:
             return
+
+    def _store_and_attach_greeting_audio(
+        self,
+        companion,
+        message_id,
+        data,
+    ):
+        """Retain greeting audio and link it to the seeded message."""
+
+        artifact = SpeechArtifactStore(
+            companion.id
+        ).store(
+            data=data,
+            provenance=SpeechProvenance(
+                provider_id=(
+                    companion.voice_provider
+                    or "unknown"
+                ),
+                model=(
+                    companion.voice_name
+                    or "unknown"
+                ),
+                voice_id=(
+                    companion.voice_name
+                    or "unknown"
+                ),
+            ),
+        )
+
+        RuntimeConversationStore(
+            companion.runtime_db_path
+        ).attach_message_speech(
+            message_id,
+            artifact.artifact_id,
+        )
+
+        return artifact.artifact_id
 
     def created_companion(
         self,
@@ -5589,6 +5605,9 @@ class CompanionChooserState:
             ).expanduser()
 
             if cached_path.is_file():
+                self._ensure_ready_greeting_attached(
+                    companion, cached_path
+                )
                 return cached_path
 
         if (
@@ -5675,7 +5694,46 @@ class CompanionChooserState:
                 output_path
             )
 
+        self._ensure_ready_greeting_attached(
+            companion, output_path
+        )
         return output_path
+
+    def _ensure_ready_greeting_attached(
+        self,
+        companion,
+        audio_path,
+    ):
+        """Link the Ready greeting's audio when the link is missing.
+
+        Fail-soft and idempotent: an existing link is left alone, and
+        any failure here must not break playback (the caller still
+        has a valid file to serve).
+        """
+
+        with self._lock:
+            message_id = (
+                self._created_ready_greeting_message_id
+            )
+
+        if message_id is None:
+            return
+
+        try:
+            store = RuntimeConversationStore(
+                companion.runtime_db_path
+            )
+
+            if store.load_message_speech(message_id) is not None:
+                return
+
+            self._store_and_attach_greeting_audio(
+                companion,
+                message_id,
+                Path(audio_path).read_bytes(),
+            )
+        except Exception:
+            return
 
     def serialized_model_status(
         self,
