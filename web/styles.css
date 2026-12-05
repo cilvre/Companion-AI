@@ -808,6 +808,16 @@ button.settings-link:disabled {
   font-size: 0.86rem;
 }
 
+.speech-advisory {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(224, 168, 86, 0.12);
+  border: 1px solid rgba(224, 168, 86, 0.35);
+  color: #e6c089;
+  font-size: 0.86rem;
+}
+
 @media (max-width: 850px) {
   .app-shell {
     height: 100dvh;

@@ -25,6 +25,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.speech_health import SPEECH_HEALTH
+
 import app.web_server as web_server
 from app import portrait
 from app.emotion import EMOTION_LABELS
@@ -191,8 +193,12 @@ def _handle_speech_regenerate(payload):
         else:
             host_output = provider.synthesize(request)
     except Exception as exc:
+        SPEECH_HEALTH.record_failure()
         print(f"\nREGENERATE ERROR: {exc}\n")
         return _json_error("Speech could not be regenerated.", status=502)
+
+    if host_output:
+        SPEECH_HEALTH.record_success()
 
     if not host_output:
         return _json_error("Speech could not be regenerated.", status=502)
@@ -319,6 +325,9 @@ def create_chat_app():
                     "volume": audio_state.volume,
                 },
                 "settings": web_server._serialize_application_settings(),
+                # Milestone 12: a wedged voice service surfaces here
+                # instead of degrading silently.
+                "speech_advisory": SPEECH_HEALTH.advisory,
             }
         )
 

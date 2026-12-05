@@ -1,10 +1,24 @@
 import importlib
 import os
 import sys
+import warnings
 from threading import Thread
 from urllib.parse import urlsplit
 
 import requests
+
+# Milestone 12 cosmetic: the transcription/audio native stack
+# (ctranslate2 via faster_whisper) leaves one multiprocessing
+# semaphore registered when the interpreter exits, so
+# multiprocessing.resource_tracker prints a "1 leaked semaphore"
+# UserWarning at uvicorn shutdown. It is harmless (the OS reclaims
+# the resource) and only appears on shutdown. Silence exactly that
+# message; every other warning still surfaces.
+warnings.filterwarnings(
+    "ignore",
+    message=r".*leaked semaphore.*",
+    module=r"multiprocessing\.resource_tracker",
+)
 
 from app.builtin_speech_provider_catalog import (
     BuiltinSpeechProviderCatalog,

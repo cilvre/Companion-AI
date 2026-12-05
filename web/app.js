@@ -1336,6 +1336,26 @@ async function fetchJSON(
 }
 
 
+function updateSpeechAdvisory(advisory) {
+  const banner = document.querySelector(
+    "#speech-advisory"
+  );
+
+  if (!banner) {
+    return;
+  }
+
+  if (!advisory || !advisory.message) {
+    banner.hidden = true;
+    banner.textContent = "";
+    return;
+  }
+
+  banner.textContent = advisory.message;
+  banner.hidden = false;
+}
+
+
 async function loadState() {
   try {
     const state = await fetchJSON(
@@ -1343,6 +1363,7 @@ async function loadState() {
     );
 
     updatePhotoPresentation(state.photos);
+    updateSpeechAdvisory(state.speech_advisory);
 
     onlineDot.classList.remove(
       "offline"

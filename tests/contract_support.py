@@ -38,6 +38,7 @@ VOLATILE_KEYS = frozenset(
         "operation_id",
         "seed",
         "session_id",
+        "speech_advisory",
         "timestamp",
         "updated_at",
     }

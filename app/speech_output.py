@@ -6,6 +6,7 @@ from app.config import (
     COMPANION_DISPLAY_NAME,
 )
 from app.audio import play_audio
+from app.speech_health import SPEECH_HEALTH
 from app.speech_provider import (
     SpeechSynthesisRequest,
     resolve_runtime_speech_provider,
@@ -203,6 +204,11 @@ def speak_companion(
             synth_seconds = (
                 _time.monotonic() - synth_started
             )
+        except Exception:
+            SPEECH_HEALTH.record_failure()
+            raise
+        else:
+            SPEECH_HEALTH.record_success()
         finally:
             if player is not None:
                 player.finish()
@@ -262,9 +268,15 @@ def speak_companion(
     import time as _time
 
     synth_started = _time.monotonic()
-    host_output = provider.synthesize(
-        request
-    )
+    try:
+        host_output = provider.synthesize(
+            request
+        )
+    except Exception:
+        SPEECH_HEALTH.record_failure()
+        raise
+    else:
+        SPEECH_HEALTH.record_success()
     synth_seconds = _time.monotonic() - synth_started
 
     if not host_output:

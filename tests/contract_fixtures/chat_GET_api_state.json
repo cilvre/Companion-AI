@@ -34,6 +34,7 @@
         "retained_speech_cap": 100,
         "startup_companion_mode": "choose"
       },
+      "speech_advisory": "<VOLATILE>",
       "status": "ready"
     },
     "status": 200
