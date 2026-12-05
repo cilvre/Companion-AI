@@ -1645,20 +1645,12 @@ select {
   margin: 18px auto 0;
 }
 
-.chooser-manage {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  padding: 7px 20px;
-  cursor: pointer;
-}
-
+/* The Manage button borrows the System Setup button's secondary
+   styling; this only marks the engaged (pressed) state. */
 .chooser-manage[aria-pressed="true"] {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--panel-deep);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
 }
 
 .chooser-trash {
