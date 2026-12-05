@@ -102,7 +102,20 @@ def test_restore_refuses_over_existing(tmp_path):
         trash.restore("kaori")
 
 
-def test_purge_removes_entry(tmp_path):
+def _backdate_trash_entry(data_home, companion_id, days):
+    """Rewrite deleted_at so the entry looks N days old."""
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    meta_path = trash_home(data_home) / companion_id / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["deleted_at"] = (
+        datetime.now(timezone.utc) - timedelta(days=days)
+    ).isoformat()
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+
+def test_purge_blocked_inside_recovery_window(tmp_path):
     definitions = tmp_path / "defs"
     data_home = tmp_path / "data"
     _make_companion(definitions, data_home, "kaori", "Kaori")
@@ -111,6 +124,32 @@ def test_purge_removes_entry(tmp_path):
         definitions_dir=definitions, data_home=data_home
     )
     trash.delete("kaori")
+
+    with pytest.raises(CompanionDeletionError) as excinfo:
+        trash.purge("kaori")
+    assert "30" in str(excinfo.value) or "day" in str(excinfo.value)
+
+    # Still trashed and still restorable.
+    assert (trash_home(data_home) / "kaori").is_dir()
+    rows = trash.list()
+    assert rows[0]["purge_available"] is False
+    assert rows[0]["purge_available_in_days"] == 30
+
+
+def test_purge_allowed_after_recovery_window(tmp_path):
+    definitions = tmp_path / "defs"
+    data_home = tmp_path / "data"
+    _make_companion(definitions, data_home, "kaori", "Kaori")
+
+    trash = CompanionTrash(
+        definitions_dir=definitions, data_home=data_home
+    )
+    trash.delete("kaori")
+    _backdate_trash_entry(data_home, "kaori", 31)
+
+    rows = trash.list()
+    assert rows[0]["purge_available"] is True
+
     trash.purge("kaori")
 
     assert not (trash_home(data_home) / "kaori").exists()

@@ -941,6 +941,13 @@ async function loadCreatorDrafts() {
 async function loadCompanions() {
   clearChooserError();
 
+  // This may run again after a restore, so drop the previously
+  // rendered companion cards first (the new-companion card and
+  // draft cards are positioned separately and stay).
+  document.querySelectorAll(
+    "#chooser-grid .chooser-card:not(.chooser-new-card):not(.chooser-draft-card)"
+  ).forEach((card) => card.remove());
+
   try {
     const response = await fetch(
       "/api/companions"
@@ -1213,6 +1220,7 @@ async function deleteCompanion(companion, card) {
 function buildTrashRow(entry) {
   const row = document.createElement("div");
   row.className = "chooser-trash-row";
+  let pendingTrashNote = null;
 
   const label = document.createElement("span");
   label.className = "chooser-trash-name";
@@ -1257,6 +1265,26 @@ function buildTrashRow(entry) {
   purge.className = "chooser-trash-action chooser-trash-purge";
   purge.type = "button";
   purge.textContent = "Delete forever";
+
+  if (!entry.purge_available) {
+    // The 30-day recovery window is enforced server-side too;
+    // the UI just makes the wait visible instead of failing.
+    purge.disabled = true;
+    purge.title = (
+      "Permanent deletion unlocks in "
+      + (entry.purge_available_in_days ?? 30)
+      + " day(s)"
+    );
+
+    const note = document.createElement("span");
+    note.className = "chooser-trash-note";
+    note.textContent =
+      "recoverable for "
+      + (entry.purge_available_in_days ?? 30)
+      + " more day(s)";
+    pendingTrashNote = note;
+  }
+
   purge.addEventListener("click", async () => {
     const ok = window.confirm(
       `Delete ${entry.display_name || entry.id} forever? `
@@ -1294,6 +1322,11 @@ function buildTrashRow(entry) {
   });
 
   row.append(label, restore, purge);
+
+  if (pendingTrashNote) {
+    row.append(pendingTrashNote);
+  }
+
   return row;
 }
 

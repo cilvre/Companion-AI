@@ -1713,6 +1713,17 @@ select {
   border-color: rgba(255, 120, 120, 0.5);
 }
 
+.chooser-trash-purge:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chooser-trash-note {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
 .chooser-new-card {
   min-height: 360px;
   border-style: dashed;

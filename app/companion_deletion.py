@@ -197,6 +197,14 @@ class CompanionTrash:
                 age_days is not None
                 and age_days > RECOVERY_WINDOW_DAYS
             )
+            meta["purge_available"] = (
+                age_days is not None
+                and age_days >= RECOVERY_WINDOW_DAYS
+            )
+            if age_days is not None and not meta["purge_available"]:
+                meta["purge_available_in_days"] = (
+                    RECOVERY_WINDOW_DAYS - age_days
+                )
             rows.append(meta)
 
         rows.sort(key=lambda row: row.get("deleted_at") or "")
@@ -276,6 +284,36 @@ class CompanionTrash:
         if not entry.is_dir():
             raise CompanionDeletionError(
                 "No trashed companion with this id."
+            )
+
+        meta = self._load_meta(entry)
+
+        age_days = None
+        try:
+            deleted_at = datetime.fromisoformat(
+                meta["deleted_at"]
+            )
+            age_days = max(
+                0,
+                (datetime.now(timezone.utc) - deleted_at).days,
+            )
+        except (KeyError, ValueError, TypeError):
+            pass
+
+        if age_days is None:
+            raise CompanionDeletionError(
+                "This trash entry has no readable deletion date, "
+                "so its recovery window cannot be verified. "
+                "Remove the trash folder manually if you are "
+                "certain it should go."
+            )
+
+        if age_days < RECOVERY_WINDOW_DAYS:
+            remaining = RECOVERY_WINDOW_DAYS - age_days
+            raise CompanionDeletionError(
+                f"Permanent deletion unlocks in {remaining} more "
+                "day(s). The 30-day recovery window keeps "
+                "accidental deletions recoverable."
             )
 
         shutil.rmtree(str(entry))
