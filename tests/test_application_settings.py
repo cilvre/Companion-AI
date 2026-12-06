@@ -252,7 +252,7 @@ def test_persisted_shape_is_plain_json(
         "creator_model": None,
         "default_companion_id": None,
         "image_enabled": False,
-        "image_endpoint": "http://192.168.1.92:8189",
+        "image_endpoint": "http://127.0.0.1:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
         "last_companion_id": None,

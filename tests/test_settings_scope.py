@@ -84,7 +84,7 @@ def test_runtime_payload_hides_preflight_infrastructure():
         "startup_companion_mode": "choose",
         "default_companion_id": None,
         "image_enabled": False,
-        "image_endpoint": "http://192.168.1.92:8189",
+        "image_endpoint": "http://127.0.0.1:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",
         "image_strength": 0.9,
         "retained_speech_cap": 100,

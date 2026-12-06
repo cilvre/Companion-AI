@@ -32,6 +32,14 @@ VALID_STARTUP_COMPANION_MODES = frozenset(
     }
 )
 
+# Fallback only: the configured image_endpoint setting is the source of
+# truth for the ComfyUI address (user decision, 2026-12-05). Site IPs
+# must never be baked into code; this default applies only when nothing
+# has ever been configured, and ComfyUI is expected local to the
+# services host.
+DEFAULT_IMAGE_ENDPOINT = "http://127.0.0.1:8189"
+
+
 SETTING_FIELDS = frozenset(
     {
         "microphone_mode",
@@ -83,7 +91,7 @@ class ApplicationSettings:
         | None
     ) = None
     image_enabled: bool = False
-    image_endpoint: str = "http://192.168.1.92:8189"
+    image_endpoint: str = DEFAULT_IMAGE_ENDPOINT
     image_lora: str = "vlnry_v5b_ship.safetensors"
     image_strength: float = 0.9
     retained_speech_cap: int = 100
@@ -278,7 +286,7 @@ def _settings_from_mapping(
 
     image_endpoint = values.get(
         "image_endpoint",
-        "http://192.168.1.92:8189",
+        DEFAULT_IMAGE_ENDPOINT,
     )
     if not isinstance(image_endpoint, str) or not image_endpoint.strip():
         raise ValueError("image_endpoint must be a non-empty string")
