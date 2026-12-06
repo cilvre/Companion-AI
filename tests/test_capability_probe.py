@@ -148,3 +148,20 @@ def test_deployment_profile_rejects_unknown_value(tmp_path, monkeypatch):
     store = ApplicationSettingsStore(tmp_path / "settings.json")
     with pytest.raises(ValueError, match="deployment_profile"):
         store.update(deployment_profile="quantum")
+
+
+def test_shared_capability_route_mounts_on_any_app():
+    """Both webapp phases mount GET /api/capability from shared_routes."""
+
+    from fastapi import FastAPI
+
+    from app.webapp.shared_routes import mount_capability_route
+
+    app = FastAPI()
+    mount_capability_route(app, lambda: {"hardware": "cpu"})
+    paths = {
+        route.path
+        for route in app.routes
+        if hasattr(route, "path")
+    }
+    assert "/api/capability" in paths

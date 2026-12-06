@@ -26,6 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.capability_probe import CAPABILITY
+from app.webapp.shared_routes import mount_capability_route
 from app.speech_health import SPEECH_HEALTH
 
 import app.web_server as web_server
@@ -341,20 +342,13 @@ def create_chat_app():
             }
         )
 
-    @app.get("/api/capability")
-    async def _capability():
-        # Settings page view: re-probe synchronously so the page shows
-        # fresh results after the user fixes an endpoint.
+    def _capability_probe():
         CAPABILITY.set_settings_provider(
             lambda: web_server.APPLICATION_SETTINGS.state()
         )
-        try:
-            report = await run_in_threadpool(CAPABILITY.refresh)
-        except Exception as exc:
-            return _json_error(
-                f"Capability probe failed: {exc}", status=500
-            )
-        return _json_response({"capability": report})
+        return CAPABILITY.refresh()
+
+    mount_capability_route(app, _capability_probe)
 
     @app.get("/api/settings")
     async def _settings():

@@ -25,13 +25,13 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.companion_chooser as chooser
 from app import portrait
 from app.capability_probe import build_report
+from app.webapp.shared_routes import mount_capability_route
 from app.webapp.auth import install_token_auth
 
 
@@ -1251,18 +1251,10 @@ def create_chooser_app(container):
     async def _api_recommendations():
         return _serve_preflight_recommendations(container)
 
-    @app.get("/api/capability")
-    async def _api_capability():
-        # System Setup view: re-probe synchronously so the page shows
-        # fresh results after the user changes an endpoint or profile.
-        settings = container.application_settings.state()
-        try:
-            report = await run_in_threadpool(build_report, settings)
-        except Exception as exc:
-            return _json_error(
-                f"Capability probe failed: {exc}", status=500
-            )
-        return _json_response({"capability": report})
+    mount_capability_route(
+        app,
+        lambda: build_report(container.application_settings.state()),
+    )
 
     @app.get("/")
     async def _root():
