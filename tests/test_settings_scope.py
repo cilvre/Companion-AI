@@ -274,6 +274,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
+        "deployment_profile",
         "remember_last_companion",
         "last_companion_id",
     }

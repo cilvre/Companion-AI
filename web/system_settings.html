@@ -591,6 +591,56 @@
         </div>
       </div>
 
+      <div class="settings-field">
+        <label for="deployment-profile">
+          Deployment profile
+        </label>
+
+        <select
+          id="deployment-profile"
+          name="deployment_profile"
+        >
+          <option value="auto">
+            Auto-detect
+          </option>
+          <option value="nvidia">
+            NVIDIA (CUDA)
+          </option>
+          <option value="amd-rocm">
+            AMD (ROCm)
+          </option>
+          <option value="mac-mps">
+            Apple Silicon (MPS)
+          </option>
+          <option value="cpu">
+            CPU only
+          </option>
+          <option value="external">
+            External services (thin client)
+          </option>
+        </select>
+
+        <p class="settings-help">
+          Auto-detect uses whatever hardware this probe finds.
+          Choose an explicit profile to override detection on
+          machines where the probe cannot see the right device.
+        </p>
+
+        <p
+          id="capability-summary"
+          class="settings-help"
+        >
+          Not checked yet.
+        </p>
+
+        <span
+          id="deployment-profile-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
       <div class="settings-actions">
         <button
           id="refresh-hardware"

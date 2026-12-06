@@ -25,6 +25,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.capability_probe import CAPABILITY
 from app.speech_health import SPEECH_HEALTH
 
 import app.web_server as web_server
@@ -299,6 +300,12 @@ def create_chat_app():
 
     @app.get("/api/state")
     async def _state():
+        # Milestone 13: first poll kicks off the one-shot capability
+        # probe in the background; it never blocks this endpoint.
+        CAPABILITY.set_settings_provider(
+            lambda: web_server.APPLICATION_SETTINGS.state()
+        )
+        CAPABILITY.ensure_started()
         audio_state = web_server.AUDIO_OUTPUT.state()
         avatar = web_server.ACTIVE_COMPANION.avatar_for()
         avatar_available = bool(avatar is not None and avatar.is_file())
@@ -328,8 +335,26 @@ def create_chat_app():
                 # Milestone 12: a wedged voice service surfaces here
                 # instead of degrading silently.
                 "speech_advisory": SPEECH_HEALTH.advisory,
+                # Milestone 13: hardware/endpoint probe result, once
+                # available (None until the background probe lands).
+                "capability_advisory": CAPABILITY.advisory,
             }
         )
+
+    @app.get("/api/capability")
+    async def _capability():
+        # Settings page view: re-probe synchronously so the page shows
+        # fresh results after the user fixes an endpoint.
+        CAPABILITY.set_settings_provider(
+            lambda: web_server.APPLICATION_SETTINGS.state()
+        )
+        try:
+            report = await run_in_threadpool(CAPABILITY.refresh)
+        except Exception as exc:
+            return _json_error(
+                f"Capability probe failed: {exc}", status=500
+            )
+        return _json_response({"capability": report})
 
     @app.get("/api/settings")
     async def _settings():

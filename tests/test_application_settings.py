@@ -251,6 +251,7 @@ def test_persisted_shape_is_plain_json(
         "creator_compute_resource_id": None,
         "creator_model": None,
         "default_companion_id": None,
+        "deployment_profile": "auto",
         "image_enabled": False,
         "image_endpoint": "http://127.0.0.1:8189",
         "image_lora": "vlnry_v5b_ship.safetensors",

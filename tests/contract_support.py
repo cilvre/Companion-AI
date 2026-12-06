@@ -28,6 +28,7 @@ from tests.chat_support import make_chat_server
 VOLATILE_KEYS = frozenset(
     {
         "artifact_id",
+        "capability_advisory",
         "completed_at",
         "content_hash",
         "created_at",

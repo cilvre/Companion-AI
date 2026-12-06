@@ -39,6 +39,8 @@ VALID_STARTUP_COMPANION_MODES = frozenset(
 # services host.
 DEFAULT_IMAGE_ENDPOINT = "http://127.0.0.1:8189"
 
+from app.capability_probe import VALID_DEPLOYMENT_PROFILES
+
 
 SETTING_FIELDS = frozenset(
     {
@@ -54,6 +56,7 @@ SETTING_FIELDS = frozenset(
         "creator_compute_resource_id",
         "chat_model",
         "speech_provider",
+        "deployment_profile",
         "image_enabled",
         "image_endpoint",
         "image_lora",
@@ -90,6 +93,7 @@ class ApplicationSettings:
         SpeechProviderSelection
         | None
     ) = None
+    deployment_profile: str = "auto"
     image_enabled: bool = False
     image_endpoint: str = DEFAULT_IMAGE_ENDPOINT
     image_lora: str = "vlnry_v5b_ship.safetensors"
@@ -280,6 +284,19 @@ def _settings_from_mapping(
             "when startup_companion_mode is choose"
         )
 
+    deployment_profile = values.get(
+        "deployment_profile",
+        "auto",
+    )
+    if not isinstance(deployment_profile, str):
+        raise TypeError("deployment_profile must be a string")
+    deployment_profile = deployment_profile.strip()
+    if deployment_profile not in VALID_DEPLOYMENT_PROFILES:
+        raise ValueError(
+            "deployment_profile must be one of: "
+            + ", ".join(sorted(VALID_DEPLOYMENT_PROFILES))
+        )
+
     image_enabled = values.get("image_enabled", False)
     if not isinstance(image_enabled, bool):
         raise TypeError("image_enabled must be a boolean")
@@ -350,6 +367,7 @@ def _settings_from_mapping(
     )
 
     return ApplicationSettings(
+        deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
         microphone_device_id=(
             microphone_device_id

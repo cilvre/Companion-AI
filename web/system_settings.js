@@ -159,6 +159,18 @@ const hardwareError = document.querySelector(
   "#hardware-error"
 );
 
+const deploymentProfile = document.querySelector(
+  "#deployment-profile"
+);
+
+const capabilitySummary = document.querySelector(
+  "#capability-summary"
+);
+
+const deploymentProfileStatus = document.querySelector(
+  "#deployment-profile-status"
+);
+
 
 const performanceRecommendations = document.querySelector(
   "#performance-recommendations"
@@ -306,6 +318,41 @@ function formatBytes(value) {
   );
 
   return `${gib.toFixed(1)} GiB`;
+}
+
+
+function renderCapability(report) {
+  if (!capabilitySummary) {
+    return;
+  }
+
+  if (!report) {
+    capabilitySummary.textContent = "Probe not available.";
+    return;
+  }
+
+  const profile = report.profile || {};
+  const services = report.services || {};
+
+  const serviceLabel = (name) => {
+    const status = (services[name] || {}).status || "unknown";
+    return `${name}: ${status}`;
+  };
+
+  capabilitySummary.textContent =
+    `Detected ${report.hardware} - profile ${profile.effective} ` +
+    `(${profile.source}). ` +
+    `${serviceLabel("chat")}, ${serviceLabel("voice")}, ` +
+    `${serviceLabel("image")}.`;
+}
+
+
+async function refreshCapability() {
+  const payload = await fetchJSON(
+    "/api/capability"
+  );
+
+  renderCapability(payload.capability);
 }
 
 
@@ -1791,6 +1838,13 @@ async function loadSystemSetup() {
     || null
   );
 
+  if (deploymentProfile) {
+    deploymentProfile.value = (
+      settings.deployment_profile
+      || "auto"
+    );
+  }
+
   modelProvider.value = (
     savedModelProvider
       ? savedModelProvider.provider_id
@@ -1997,6 +2051,45 @@ modelDeployment.addEventListener(
     renderCreatorComputeResourceSelection();
   }
 );
+
+
+if (deploymentProfile) {
+  deploymentProfile.addEventListener(
+    "change",
+    async () => {
+      if (deploymentProfileStatus) {
+        deploymentProfileStatus.textContent = "Saving...";
+      }
+
+      try {
+        await fetchJSON(
+          "/api/settings",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              deployment_profile: deploymentProfile.value,
+            }),
+          }
+        );
+
+        if (deploymentProfileStatus) {
+          deploymentProfileStatus.textContent = "Saved.";
+        }
+
+        await refreshCapability();
+      } catch (error) {
+        if (deploymentProfileStatus) {
+          deploymentProfileStatus.textContent =
+            error.message
+            || "Could not save the deployment profile.";
+        }
+      }
+    }
+  );
+}
 
 
 creatorModel.addEventListener(

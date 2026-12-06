@@ -1336,6 +1336,26 @@ async function fetchJSON(
 }
 
 
+function updateCapabilityAdvisory(advisory) {
+  const banner = document.querySelector(
+    "#capability-advisory"
+  );
+
+  if (!banner) {
+    return;
+  }
+
+  if (!advisory || !advisory.message) {
+    banner.hidden = true;
+    banner.textContent = "";
+    return;
+  }
+
+  banner.textContent = advisory.message;
+  banner.hidden = false;
+}
+
+
 function updateSpeechAdvisory(advisory) {
   const banner = document.querySelector(
     "#speech-advisory"
@@ -1364,6 +1384,7 @@ async function loadState() {
 
     updatePhotoPresentation(state.photos);
     updateSpeechAdvisory(state.speech_advisory);
+    updateCapabilityAdvisory(state.capability_advisory);
 
     onlineDot.classList.remove(
       "offline"
