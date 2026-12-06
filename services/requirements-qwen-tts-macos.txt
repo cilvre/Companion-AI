@@ -1,0 +1,22 @@
+# Qwen-TTS speech sidecar - macOS (Apple Silicon).
+#
+# The Linux lock (requirements-qwen-tts.txt) pins the CUDA 13 wheel
+# chain (nvidia-*-cu13, triton) which does not exist on macOS. On
+# Apple Silicon the plain PyPI torch already ships MPS, so the sidecar
+# installs the same core stack without the CUDA pins.
+#
+# Install (from the repo root):
+#   python3.12 -m venv ~/companion-workspace/qwen-tts/venv
+#   ~/companion-workspace/qwen-tts/venv/bin/pip install \
+#       -r services/requirements-qwen-tts-macos.txt
+#
+# torch/torchaudio are deliberately unpinned here: they arrive as
+# dependencies of qwen-tts at the newest MPS-capable PyPI build.
+# Re-pin after a verified end-to-end run on Apple Silicon.
+qwen-tts==0.1.1
+transformers==4.57.3
+accelerate==1.12.0
+soundfile==0.14.0
+librosa==1.0.0
+fastapi==0.142.1
+uvicorn==0.54.0
