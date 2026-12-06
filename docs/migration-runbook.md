@@ -1,0 +1,108 @@
+# Migration Runbook — moving companion-ai to a new machine
+
+This is the checklist for relocating a live companion-ai install (for
+example, the Dell laptop -> the rebuilt 3090box, or onto the MacBook).
+It is the acceptance test for the portability work: a clean move should
+need **zero code edits**, only file copies and settings edits.
+
+Run the doctor on the OLD host first to capture what is currently wired
+up, and again on the NEW host as the final gate.
+
+```
+.venv/bin/python -m app.doctor
+```
+
+## 1. On the old host — stop services and note config
+
+1. Stop the web app: `./run_web.sh stop`
+2. Stop the TTS service (Ctrl-C its terminal, or `pkill -f qwen_tts_service`).
+3. Note the endpoints in `~/.local/share/companion-ai/settings.json`
+   (`image_endpoint`, chat model `endpoint_url`, speech provider).
+   You will re-point these on the new host.
+
+## 2. Copy the code
+
+```
+git clone <repo-url> ~/companion-workspace/companion-ai
+# or rsync the existing checkout if you have uncommitted local data
+```
+
+Then bootstrap the venv:
+
+```
+cd ~/companion-workspace/companion-ai
+./install.sh
+```
+
+## 3. Copy the data (the part git does NOT track)
+
+The entire runtime data home must move. Default location:
+`~/.local/share/companion-ai/` (override: `COMPANION_DATA_HOME`).
+
+```
+# from the old host -> new host
+rsync -a ~/.local/share/companion-ai/ newhost:~/.local/share/companion-ai/
+```
+
+That directory holds everything user-generated:
+- `settings.json` — application settings (endpoints, model selection)
+- `companions/<id>/` — per-companion data homes (memory DBs, transcripts)
+- `creator-drafts/` — in-progress creator sessions
+- `speech/qwen/voices/` — cloned/designed voice profiles
+- speech artifacts (generated greeting/response audio)
+- `trash/` — deleted companions still inside the 30-day window
+
+**Companion definitions:** `ava` is git-tracked. Any companions you
+created locally (kaori/rowan/mara/etc.) live under the repo `companions/`
+directory but may be untracked — copy them explicitly if `git status`
+shows them as untracked and you want them:
+
+```
+rsync -a companions/ newhost:~/companion-workspace/companion-ai/companions/
+```
+
+## 4. Copy the model + voice assets
+
+These are large and live outside the repo:
+
+- **Chat model:** re-download in LM Studio on the new host (simplest),
+  or copy LM Studio's model dir (`~/.cache/lm-studio/models`).
+- **Qwen TTS models:** the CustomVoice / VoiceDesign / Base model dirs.
+  Copy `~/companion-workspace/qwen-tts/models/` or let them re-download
+  from the HF cache (`~/.cache/huggingface/hub`).
+- **TTS venv:** recreate on the new host (do NOT copy the venv — it is
+  not portable). See `services/launch/run-tts.sh` header for the venv
+  and model env vars.
+
+## 5. Re-point endpoints on the new host
+
+Open System Setup (or edit `settings.json`) and set:
+- Chat model endpoint -> the new host's LM Studio (often
+  `http://127.0.0.1:1234/v1`).
+- `image_endpoint` -> the new ComfyUI. If ComfyUI is now local to this
+  box (the 3090box case), set `http://127.0.0.1:8189`.
+- Speech provider endpoint -> the local TTS (`http://127.0.0.1:9000`).
+
+## 6. Start services and verify
+
+```
+services/launch/run-tts.sh &        # or via the supervisor (inc 3)
+./run_web.sh start
+.venv/bin/python -m app.doctor      # must be 0 failed
+```
+
+The doctor is the gate: **0 failed** means the migration is healthy.
+Warnings (e.g. no GPU on a CPU-only box) are acceptable and expected
+where hardware is intentionally degraded.
+
+## Gotchas
+
+- **Do not copy Python venvs between machines** — recreate them.
+- **CUDA vs ROCm vs MPS:** the TTS venv's torch build must match the new
+  host's GPU vendor. Recreate the venv with the right torch on the new
+  hardware rather than copying.
+- **Voice profile x-vector paths:** voice profiles store absolute paths
+  into the data home; keep the data home at the same path on the new
+  host, or re-extract voices if you must relocate it.
+- **Trash window:** companions in `trash/` keep their 30-day recovery
+  clock based on `deleted_at`; moving hosts does not reset it.
