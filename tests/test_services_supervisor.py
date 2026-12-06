@@ -1,0 +1,209 @@
+"""Unit tests for the cross-platform service supervisor (milestone 13 inc 3).
+
+No real processes are launched: pid liveness and port checks are
+monkeypatched, and the state dir points at a tmp data home.
+"""
+
+import os
+
+import pytest
+
+from app import services as svc
+
+
+@pytest.fixture
+def state_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(tmp_path))
+    return tmp_path / "services"
+
+
+def _spec(name="web", port=8765):
+    return svc.ServiceSpec(
+        name=name,
+        argv=["python", "x.py"],
+        cwd=svc.REPO_ROOT,
+        port=port,
+    )
+
+
+def test_pid_roundtrip(state_home):
+    assert svc.read_pid("web") is None
+    svc.write_pid("web", 4242)
+    assert svc.read_pid("web") == 4242
+    svc.clear_pid("web")
+    assert svc.read_pid("web") is None
+
+
+def test_read_pid_ignores_garbage(state_home):
+    svc.write_pid("web", 1)
+    svc.pid_path("web").write_text("not-a-pid")
+    assert svc.read_pid("web") is None
+
+
+def test_pid_alive_rejects_nonpositive():
+    assert svc.pid_alive(0) is False
+    assert svc.pid_alive(-1) is False
+
+
+def test_status_stopped(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: False)
+    assert _spec().status()["state"] == "stopped"
+
+
+def test_status_running(state_home, monkeypatch):
+    svc.write_pid("web", 555)
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    assert _spec().status()["state"] == "running"
+
+
+def test_status_starting(state_home, monkeypatch):
+    svc.write_pid("web", 555)
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: False)
+    assert _spec().status()["state"] == "starting"
+
+
+def test_status_running_external(state_home, monkeypatch):
+    # Port held but no live pid of ours -> external.
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    assert _spec().status()["state"] == "running-external"
+
+
+def test_start_dry_run_launches_nothing(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: False)
+
+    def boom(*a, **k):
+        raise AssertionError("_spawn must not run on dry-run")
+
+    monkeypatch.setattr(svc, "_spawn", boom)
+    result = svc.start_service(_spec(), dry_run=True)
+    assert result["action"] == "dry-run"
+    assert result["argv"] == ["python", "x.py"]
+
+
+def test_start_already_running(state_home, monkeypatch):
+    svc.write_pid("web", 555)
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    result = svc.start_service(_spec())
+    assert result["action"] == "already-running"
+
+
+def test_start_refuses_external(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    result = svc.start_service(_spec())
+    assert result["action"] == "refused-external"
+
+
+def test_start_reports_failed_on_early_exit(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: False)
+    monkeypatch.setattr(svc, "_spawn", lambda spec: 999)
+    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
+    result = svc.start_service(_spec())
+    assert result["action"] == "failed"
+    assert "exited early" in result["detail"]
+
+
+def test_start_success_when_port_opens(state_home, monkeypatch):
+    # Port closed until the service is spawned, then it accepts.
+    state = {"spawned": False}
+
+    def fake_port_open(**kw):
+        return state["spawned"]
+
+    def fake_spawn(spec):
+        state["spawned"] = True
+        return 999
+
+    monkeypatch.setattr(svc, "port_open", fake_port_open)
+    monkeypatch.setattr(svc, "_spawn", fake_spawn)
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: True)
+    result = svc.start_service(_spec())
+    assert result["action"] == "started"
+    assert svc.read_pid("web") == 999
+
+
+def test_stop_not_running(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: False)
+    result = svc.stop_service(_spec())
+    assert result["action"] == "not-running"
+
+
+def test_stop_refuses_external_without_force(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    monkeypatch.setattr(svc, "pid_listening_on", lambda port: 777)
+    result = svc.stop_service(_spec())
+    assert result["action"] == "refused-external"
+    assert "--force" in result["detail"]
+
+
+def test_stop_force_adopts_external(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+    monkeypatch.setattr(svc, "pid_listening_on", lambda port: 777)
+    terminated = []
+    monkeypatch.setattr(svc, "_terminate", lambda pid: terminated.append(pid))
+    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
+    result = svc.stop_service(_spec(), force=True)
+    assert result["action"] == "stopped-external"
+    assert terminated == [777]
+
+
+def test_stop_graceful(state_home, monkeypatch):
+    svc.write_pid("web", 555)
+    state = {"alive": True}
+    monkeypatch.setattr(svc, "port_open", lambda **kw: True)
+
+    def fake_alive(pid):
+        return state["alive"]
+
+    def fake_terminate(pid):
+        state["alive"] = False
+
+    monkeypatch.setattr(svc, "pid_alive", fake_alive)
+    monkeypatch.setattr(svc, "_terminate", fake_terminate)
+    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
+    result = svc.stop_service(_spec())
+    assert result["action"] == "stopped"
+    assert svc.read_pid("web") is None
+
+
+def test_tail_log_missing_file(state_home):
+    # Use tts (log lives under the tmp data home) not web (whose
+    # default log is the historical /tmp path that may exist).
+    assert "(no log at" in svc.tail_log("tts")
+
+
+def test_tail_log_returns_last_lines(state_home, monkeypatch):
+    log = svc.log_path("tts")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("l1\nl2\nl3\nl4\n")
+    assert svc.tail_log("tts", lines=2) == "l3\nl4"
+
+
+def test_profile_tts_args_map():
+    assert svc.PROFILE_TTS_ARGS["cpu"] == ["--device", "cpu", "--dtype", "float32"]
+    assert svc.PROFILE_TTS_ARGS["mac-mps"] == ["--device", "mps", "--dtype", "float32"]
+    assert svc.PROFILE_TTS_ARGS["nvidia"] == []
+
+
+def test_external_profile_omits_tts(monkeypatch):
+    monkeypatch.setattr(svc, "effective_profile", lambda: "external")
+    specs = svc.build_specs()
+    assert "web" in specs
+    assert "tts" not in specs
+
+
+def test_build_specs_web_port_from_env(monkeypatch):
+    monkeypatch.setenv("COMPANION_WEB_PORT", "9999")
+    monkeypatch.setattr(svc, "effective_profile", lambda: "external")
+    specs = svc.build_specs()
+    assert specs["web"].port == 9999
