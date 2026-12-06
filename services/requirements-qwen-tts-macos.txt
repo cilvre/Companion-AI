@@ -10,9 +10,10 @@
 #   ~/companion-workspace/qwen-tts/venv/bin/pip install \
 #       -r services/requirements-qwen-tts-macos.txt
 #
-# torch/torchaudio are deliberately unpinned here: they arrive as
-# dependencies of qwen-tts at the newest MPS-capable PyPI build.
-# Re-pin after a verified end-to-end run on Apple Silicon.
+# torch/torchaudio pinned after the verified MacBook M1 Pro run
+# (synthesis on MPS: 7.8s wav, healthy RMS, 2026-12-26).
+torch==2.15.0
+torchaudio==2.11.1
 qwen-tts==0.1.1
 transformers==4.57.3
 accelerate==1.12.0
