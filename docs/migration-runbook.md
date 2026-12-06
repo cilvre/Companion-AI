@@ -27,11 +27,12 @@ git clone <repo-url> ~/companion-workspace/companion-ai
 # or rsync the existing checkout if you have uncommitted local data
 ```
 
-Then bootstrap the venv:
+Then bootstrap both Python environments and fetch the speech models:
 
 ```
 cd ~/companion-workspace/companion-ai
-./install.sh
+scripts/bootstrap.sh              # app venv + sidecar venv + models
+# variants: --runtime-only, --skip-models, --force-venv
 ```
 
 ## 3. Copy the data (the part git does NOT track)
@@ -86,7 +87,7 @@ Open System Setup (or edit `settings.json`) and set:
 ## 6. Start services and verify
 
 ```
-services/launch/run-tts.sh &        # or via the supervisor (inc 3)
+scripts/run-tts.sh &              # or via the supervisor (inc 3)
 ./run_web.sh start
 .venv/bin/python -m app.doctor      # must be 0 failed
 ```
@@ -101,8 +102,12 @@ where hardware is intentionally degraded.
 - **CUDA vs ROCm vs MPS:** the TTS venv's torch build must match the new
   host's GPU vendor. Recreate the venv with the right torch on the new
   hardware rather than copying.
-- **Voice profile x-vector paths:** voice profiles store absolute paths
-  into the data home; keep the data home at the same path on the new
-  host, or re-extract voices if you must relocate it.
+- **Voice profiles are portable:** each voice dir holds only
+  metadata.json / provisioning.json / reference.txt / reference.wav /
+  xvec.npy - no absolute paths. A plain copy works.
+- **settings.json stores absolute helper-script paths** (the x-vector
+  extract flow and voice-design swap scripts point into the repo's
+  scripts/ directory). If the repo lands at a different path on the new
+  host, re-run those creator flows once or edit the stored paths.
 - **Trash window:** companions in `trash/` keep their 30-day recovery
   clock based on `deleted_at`; moving hosts does not reset it.
