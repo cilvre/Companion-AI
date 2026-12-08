@@ -1163,6 +1163,27 @@ def _run_fastapi_chat_server(companion, *, host, port):
     except Exception as exc:
         print(f"Speech orphan reconcile skipped: {exc}")
 
+    # Warm the transcription model on a background thread. The first
+    # mic recording otherwise cold-loads Whisper on the request path
+    # (MacBook validation: the whole UI stalled ~15s on first use).
+    # Daemon thread: never blocks startup, failure is silent because
+    # the lazy path in app.transcription still works on demand.
+    def _warm_transcription():
+        try:
+            from app.transcription import _get_whisper
+
+            _get_whisper()
+        except Exception as exc:
+            print(f"Whisper warmup skipped: {exc}")
+
+    import threading
+
+    threading.Thread(
+        target=_warm_transcription,
+        daemon=True,
+        name="whisper-warmup",
+    ).start()
+
     from app.webapp.chat import create_chat_app
 
     # The /api/exit route reads the uvicorn server from this holder to

@@ -10,6 +10,7 @@
         "voice_enabled": true,
         "volume": 0.8
       },
+      "capability_advisory": "<VOLATILE>",
       "companion": {
         "avatar_url": "/api/avatar",
         "display_name": "Contract",
@@ -34,7 +35,9 @@
         "retained_speech_cap": 100,
         "startup_companion_mode": "choose"
       },
-      "capability_advisory": "<VOLATILE>",
+      "speech": {
+        "pending": 0
+      },
       "speech_advisory": "<VOLATILE>",
       "status": "ready"
     },

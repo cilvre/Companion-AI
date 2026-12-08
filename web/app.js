@@ -423,6 +423,12 @@ function beginInitialScrollSettle() {
   });
 });
 
+// Milestone-13 punch: /api/state carries the speech-pending count
+// (synthesis runs on a background thread and can lag the reply text
+// badly on cold models). The transcript button logic reads this to
+// show "on its way" instead of an instant "retry speech".
+let speechPendingCount = 0;
+
 let photoFailureShown = false;
 let photoFailureTimer = null;
 
@@ -1383,6 +1389,7 @@ async function loadState() {
     );
 
     updatePhotoPresentation(state.photos);
+    speechPendingCount = (state.speech && state.speech.pending) || 0;
     updateSpeechAdvisory(state.speech_advisory);
     updateCapabilityAdvisory(state.capability_advisory);
 
@@ -1476,7 +1483,7 @@ async function loadState() {
 
 function markLatestCompanionSpeechRegenerate() {
   // Only the newest companion message with retained speech offers
-  // "say it again": older messages keep play-from-history only.
+  // "say it differently": older messages keep play-from-history only.
   const rows = transcript.querySelectorAll(
     ".message-row.companion"
   );
@@ -1489,19 +1496,32 @@ function markLatestCompanionSpeechRegenerate() {
     }
   }
 
+  // Sweep every regenerate button and pending hint, then re-add the
+  // one that belongs to the current state. The old cleanup only
+  // touched non-latest rows, so a "retry speech" button added while
+  // speech was missing survived the speech landing late (cold model)
+  // and blocked "say it differently" until a page refresh. A button
+  // mid-click (disabled, waiting on the regenerate response) stays.
   for (const row of rows) {
-    const again = row.querySelector(".speech-regenerate");
-
-    if (again && row !== latest) {
-      again.remove();
+    for (const stale of row.querySelectorAll(
+      ".speech-regenerate, .speech-pending-hint"
+    )) {
+      if (stale.disabled) {
+        continue;
+      }
+      stale.remove();
     }
   }
 
-  if (latest && !latest.querySelector(".speech-regenerate")) {
+  if (latest) {
     const speech = latest.querySelector(".message-speech");
     const messageId = latest.dataset.messageId;
 
-    if (speech && messageId) {
+    if (
+      speech
+      && messageId
+      && !latest.querySelector(".speech-regenerate")
+    ) {
       speech.appendChild(
         buildRegenerateButton(
           messageId,
@@ -1539,12 +1559,22 @@ function markLatestCompanionSpeechRegenerate() {
     const column = noSpeech.querySelector(".message-column");
 
     if (column) {
-      column.appendChild(
-        buildRegenerateButton(
-          noSpeech.dataset.messageId,
-          "\u21BB retry speech"
-        )
-      );
+      if (speechPendingCount > 0) {
+        // The server still has this turn's synthesis in flight. A
+        // cold model (MPS first run) can take tens of seconds; an
+        // instant retry button read as a failure.
+        const hint = document.createElement("div");
+        hint.className = "speech-pending-hint";
+        hint.textContent = "\u2026 speech on its way";
+        column.appendChild(hint);
+      } else {
+        column.appendChild(
+          buildRegenerateButton(
+            noSpeech.dataset.messageId,
+            "\u21BB retry speech"
+          )
+        );
+      }
     }
   }
 }

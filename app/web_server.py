@@ -72,6 +72,12 @@ class CompanionRuntimeState:
         # can say "didn't come out" instead of vanishing silently.
         self._pending_photos = 0
         self._photo_failures = 0
+        # Milestone-13 punch: speech synthesis runs on a background
+        # thread and can lag the reply text badly on cold models (MPS
+        # first-synthesis). The browser needs to tell "still cooking"
+        # from "failed" so it shows a pending hint instead of an
+        # immediate retry affordance. Mirrors the photo counters.
+        self._pending_speech = 0
         # T6: the most recent emotion the companion declared this
         # session, so the avatar can follow the mood. None until the
         # first tagged reply; a missing tag keeps the previous value
@@ -116,6 +122,18 @@ class CompanionRuntimeState:
                 "pending": self._pending_photos,
                 "failed": self._photo_failures,
             }
+
+    def begin_speech(self):
+        with self._lock:
+            self._pending_speech += 1
+
+    def end_speech(self):
+        with self._lock:
+            self._pending_speech = max(0, self._pending_speech - 1)
+
+    def speech_status(self):
+        with self._lock:
+            return {"pending": self._pending_speech}
 
     def set_emotion(self, emotion):
         if emotion is None:
@@ -547,6 +565,8 @@ def _speak_background_worker(
         print(
             f"\nTTS ERROR: {exc}\n"
         )
+    finally:
+        RUNTIME_STATE.end_speech()
 
 
 def _start_speech_background(
@@ -555,6 +575,10 @@ def _start_speech_background(
     emotion=None,
     message_id=None,
 ):
+    # Register the pending count before the thread starts so the
+    # browser's next /api/state poll already sees it (same ordering
+    # guarantee as begin_photos).
+    RUNTIME_STATE.begin_speech()
     thread = Thread(
         target=_speak_background_worker,
         args=(

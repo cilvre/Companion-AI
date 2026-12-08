@@ -1595,6 +1595,36 @@ def test_runtime_state_tracks_photo_progress():
     assert state.photo_status() == {"pending": 1, "failed": 0}
 
 
+def test_runtime_state_tracks_speech_pending():
+    # Milestone-13 punch: synthesis outlives the turn on cold/slow
+    # models; the state poll's speech counter lets the browser show
+    # a pending hint instead of an instant retry affordance.
+    state = web_server.CompanionRuntimeState()
+
+    assert state.speech_status() == {"pending": 0}
+
+    state.begin_speech()
+    state.begin_speech()
+    assert state.speech_status() == {"pending": 2}
+
+    state.end_speech()
+    assert state.speech_status() == {"pending": 1}
+
+    # A stray end can never drive the counter negative.
+    state.end_speech()
+    state.end_speech()
+    assert state.speech_status() == {"pending": 0}
+
+
+def test_state_endpoint_exposes_speech_status(web_app):
+    server, _, _, _ = web_app
+
+    status, payload = json_request(server, "GET", "/api/state")
+
+    assert status == 200
+    assert payload["speech"] == {"pending": 0}
+
+
 def test_state_endpoint_exposes_photo_status(web_app):
     server, _, _, _ = web_app
 
@@ -2236,5 +2266,10 @@ def test_failed_speech_message_offers_retry():
     # The no-audio path: newest companion row with a messageId but no
     # speech control gets the retry button.
     assert '!row.querySelector(".message-speech")' in javascript
-    assert "noSpeech" in javascript
-    assert "buildRegenerateButton(\n          noSpeech.dataset.messageId" in javascript
+    assert 'noSpeech' in javascript
+    assert "buildRegenerateButton(\n            noSpeech.dataset.messageId" in javascript
+
+    # Milestone-13 punch: while the server still has synthesis in
+    # flight the row shows a pending hint instead of the retry button.
+    assert "speechPendingCount" in javascript
+    assert "speech-pending-hint" in javascript

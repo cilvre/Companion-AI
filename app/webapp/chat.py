@@ -317,6 +317,10 @@ def create_chat_app():
                 # Punch #35: photo renders outlive the turn, so the
                 # state poll carries their progress.
                 "photos": web_server.RUNTIME_STATE.photo_status(),
+                # Milestone-13 punch: speech synthesis outlives the
+                # turn the same way on slow/cold models; the browser
+                # shows a pending hint instead of an instant retry.
+                "speech": web_server.RUNTIME_STATE.speech_status(),
                 "companion": {
                     "id": web_server.ACTIVE_COMPANION.id,
                     "display_name": (
