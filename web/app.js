@@ -766,6 +766,11 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
       if (Number.isFinite(sliderValue)) {
         audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
       }
+      // A clip that already played to the end left the tracked set
+      // (removed on "ended"), so a replay would be invisible to
+      // stopOtherSpeechExcept and could overlap the next playback.
+      // Re-register before playing; Set.add is idempotent.
+      trackSpeechAudio(audio);
       stopOtherSpeechExcept(audio);
       audio.currentTime = 0;
       audio.play();
