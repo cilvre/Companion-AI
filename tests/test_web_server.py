@@ -44,6 +44,7 @@ class FakeSession:
         text,
         *,
         source="text",
+        image=None,
     ):
         response = f"Reply to {text}"
 

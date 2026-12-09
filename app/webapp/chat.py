@@ -27,6 +27,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.capability_probe import CAPABILITY
 from app.vision_probe import VISION_PROBE
+from app.conversation import image_context_note
+from app.message_images import (
+    MessageImageError,
+    MessageImageStore,
+    decode_upload,
+)
 from app.webapp.shared_routes import mount_capability_route
 from app.speech_health import SPEECH_HEALTH
 
@@ -843,7 +849,17 @@ def create_chat_app():
         try:
             record = gallery.get_image(artifact_id)
             if record is None:
-                return _json_error("Image not found", status=404)
+                # Not a gallery photo: may be a user upload attached
+                # to a message (M14 F2). Same route serves both.
+                loaded = MessageImageStore(
+                    web_server.ACTIVE_COMPANION.id
+                ).load(artifact_id)
+                if loaded is None:
+                    return _json_error("Image not found", status=404)
+                content, upload_record = loaded
+                return _bytes_response(
+                    content, content_type=upload_record["mime"]
+                )
             content = gallery.read_image_bytes(artifact_id)
         except web_server.ImageArtifactError as exc:
             return _json_error(f"Image could not be read: {exc}", status=500)
@@ -902,12 +918,39 @@ def create_chat_app():
         if not text:
             return _json_error("text must not be empty")
 
+        # Optional user-attached image (M14 F2). Uploads are always
+        # stored and shown on the user's own bubble - the user did send
+        # it - but the image only reaches the model when the stored
+        # chat_model.accepts_images is true. Anything else degrades to
+        # text with a visible note; the deep guard in conversation.py
+        # is the last line of defense.
+        image = None
+        image_artifact_id = None
+        image_note = None
+        if payload.get("image") is not None:
+            try:
+                image = decode_upload(payload["image"])
+            except MessageImageError as exc:
+                return _json_error(str(exc))
+            selection = (
+                web_server.APPLICATION_SETTINGS.state().chat_model
+            )
+            if selection is None or selection.accepts_images is not True:
+                image_note = image_context_note(False)
+            else:
+                image_note = image_context_note(True)
+
         # New turn: invalidate speech from earlier turns (barge-in,
         # increment 1). The worker started below captures the new value.
         web_server.cancel_speech()
         web_server.RUNTIME_STATE.begin_turn()
+        submit_kwargs = {}
+        if image is not None and image_note == image_context_note(True):
+            submit_kwargs["image"] = image
         try:
-            turn = web_server.ACTIVE_SESSION.submit(text, source=source)
+            turn = web_server.ACTIVE_SESSION.submit(
+                text, source=source, **submit_kwargs
+            )
         except Exception as exc:
             web_server.RUNTIME_STATE.end_turn()
             print(f"\nWEB TURN ERROR: {exc}\n")
@@ -918,6 +961,29 @@ def create_chat_app():
         web_server.RUNTIME_STATE.set_emotion(
             getattr(turn, "emotion", None)
         )
+
+        if image is not None:
+            # The exchange is durable now, so the user message exists
+            # and can carry the artifact link (transcript enrichment
+            # picks it up on the next poll). Fails soft: a missing
+            # attachment must not lose the turn's reply.
+            try:
+                image_artifact_id = MessageImageStore(
+                    web_server.ACTIVE_COMPANION.id
+                ).store(
+                    data=image["data"],
+                    mime=image["mime"],
+                    name=image["name"],
+                )
+                attach = getattr(
+                    web_server.ACTIVE_SESSION,
+                    "attach_image_to_last_user_message",
+                    None,
+                )
+                if callable(attach):
+                    attach(image_artifact_id, caption=image["name"])
+            except Exception:
+                image_artifact_id = None
 
         if turn.response_text:
             # Bind the audio to this reply's message now: submit()
@@ -947,7 +1013,10 @@ def create_chat_app():
             web_server._start_photos_background(turn)
 
         try:
-            return _json_response({"turn": web_server._turn_payload(turn)})
+            turn_payload = web_server._turn_payload(turn)
+            if image_note is not None:
+                turn_payload["image_note"] = image_note
+            return _json_response({"turn": turn_payload})
         finally:
             # Keep "thinking" true until the response is actually sent;
             # TTS continues independently in its background thread.

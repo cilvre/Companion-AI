@@ -128,7 +128,7 @@ class _ContractSession:
         self.next_id += 1
         self.entries.append(entry)
 
-    def submit(self, text, *, source="text"):
+    def submit(self, text, *, source="text", image=None):
         response = f"Reply to {text}"
         self._append(role="user", text=text, source=source, kind="conversation")
         self._append(

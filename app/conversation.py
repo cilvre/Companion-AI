@@ -17,6 +17,7 @@ from app.lmstudio_context import (
     lmstudio_api_host_from_url,
     serialize_lmstudio_context,
 )
+from app.message_images import image_data_url
 from app.prompt import build_system_prompt
 
 # ============================================================
@@ -45,6 +46,50 @@ def trim_conversation_history(history, max_messages):
 # Companion conversation
 # ============================================================
 
+def attach_image_to_messages(messages, image):
+    """Rewrite the final user message into OpenAI content parts.
+
+    ``image`` is {"data": bytes, "mime": str}. Returns
+    (messages, attached) where attached is False when no user message
+    exists to carry the image. Only the current turn is rewritten;
+    history messages stay plain strings.
+    """
+    messages = list(messages)
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if message.get("role") != "user":
+            continue
+        text = message.get("content")
+        if not isinstance(text, str):
+            text = ""
+        messages[index] = {
+            **message,
+            "content": [
+                {"type": "text", "text": text},
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": image_data_url(
+                            image["mime"], image["data"]
+                        )
+                    },
+                },
+            ],
+        }
+        return messages, True
+    return messages, False
+
+
+def image_context_note(attached):
+    """Visible line telling the UI what happened to an attachment."""
+    if attached:
+        return "Image attached: the model received your image."
+    return (
+        "Image not sent: the chat model is not confirmed for images, "
+        "so only your text was delivered."
+    )
+
+
 def _generate_durable_response(
     user_text,
     *,
@@ -52,6 +97,7 @@ def _generate_durable_response(
     runtime_store,
     include_temporal_context=False,
     current_at=None,
+    image=None,
 ):
     api_host = (
         lmstudio_api_host_from_url(
@@ -91,11 +137,20 @@ def _generate_durable_response(
             )
         )
 
-    messages = (
+    messages = list(
         serialize_lmstudio_context(
             context.messages
         )
     )
+
+    if image is not None:
+        selection = APPLICATION_SETTINGS.state().chat_model
+        if selection is not None and selection.accepts_images is True:
+            messages, _attached = attach_image_to_messages(
+                messages, image
+            )
+        # When the model is not confirmed for images the request
+        # proceeds text-only; the caller reports the drop visibly.
 
     return generate_response(
         messages
@@ -109,6 +164,7 @@ def ask_companion(
     runtime_store=None,
     include_temporal_context=False,
     current_at=None,
+    image=None,
 ):
 
     global conversation_history
@@ -143,6 +199,16 @@ def ask_companion(
             }
         )
 
+        if image is not None:
+            selection = APPLICATION_SETTINGS.state().chat_model
+            if (
+                selection is not None
+                and selection.accepts_images is True
+            ):
+                messages, _attached = attach_image_to_messages(
+                    messages, image
+                )
+
         answer, reasoning = (
             generate_response(
                 messages
@@ -159,6 +225,7 @@ def ask_companion(
                     include_temporal_context
                 ),
                 current_at=current_at,
+                image=image,
             )
         )
 

@@ -109,8 +109,12 @@ def _ask_companion_for_turn(
     runtime_store=None,
     include_temporal_context=False,
     current_at=None,
+    image=None,
 ):
     kwargs = {}
+
+    if image is not None:
+        kwargs["image"] = image
 
     if turn_guidance is not None:
         kwargs[
@@ -144,6 +148,7 @@ def process_companion_turn(
     runtime_store=None,
     include_temporal_context=False,
     current_at=None,
+    image=None,
 ) -> CompanionTurn:
     """
     Process one textual companion turn.
@@ -205,6 +210,7 @@ def process_companion_turn(
                     include_temporal_context
                 ),
                 current_at=current_at,
+                image=image,
             )
         )
     else:
@@ -221,6 +227,7 @@ def process_companion_turn(
                     include_temporal_context
                 ),
                 current_at=current_at,
+                image=image,
             )
         )
 

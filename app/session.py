@@ -365,14 +365,19 @@ class CompanionSession:
         user_text: str,
         *,
         source: str = "text",
+        image=None,
     ) -> CompanionTurn:
         with self._lock:
             self._ensure_runtime_opened()
 
             if self._runtime_store is None:
+                legacy_kwargs = {}
+                if image is not None:
+                    legacy_kwargs["image"] = image
                 turn = process_companion_turn(
                     user_text,
                     source=source,
+                    **legacy_kwargs,
                 )
 
                 self._append_turn(turn)
@@ -419,6 +424,9 @@ class CompanionSession:
                     self._runtime_store
                 ),
             }
+
+            if image is not None:
+                processing_kwargs["image"] = image
 
             temporal_pending = (
                 self._restored_temporal_pending
@@ -536,6 +544,49 @@ class CompanionSession:
             for entry in reversed(self._transcript):
                 if (
                     entry.role == "companion"
+                    and entry.message_id is not None
+                ):
+                    message_id = entry.message_id
+                    break
+
+            if message_id is None:
+                return False
+
+            try:
+                self._runtime_store.attach_message_image(
+                    message_id,
+                    artifact_id,
+                    caption=caption,
+                )
+            except Exception:
+                return False
+
+            return True
+
+    def attach_image_to_last_user_message(
+        self,
+        artifact_id,
+        caption=None,
+    ):
+        """Link an uploaded image to the newest durable user message.
+
+        Mirror of attach_last_image_to_message for user-attached
+        images (M14 F2): the upload belongs to the turn the user just
+        sent, so the transcript shows it on their own bubble. Fails
+        soft like its companion method.
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return False
+
+            message_id = None
+
+            for entry in reversed(self._transcript):
+                if (
+                    entry.role == "user"
                     and entry.message_id is not None
                 ):
                     message_id = entry.message_id
