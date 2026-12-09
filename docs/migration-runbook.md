@@ -177,3 +177,33 @@ enabled on fileserver). Verify every copied file with `sha256sum` on both ends.
 - **ComfyUI is a systemd service on the 3090box** (`systemctl
   stop/start comfyui`); the app degrades image to `degraded` while it
   is down and recovers to `ok` without an app restart.
+
+## M15: side-by-side chat backends on the 3090box
+
+The chat provider is selected by the stored `chat_model.provider_id`
+(`lmstudio` | `llamacpp` | `vllm`); no env vars are required. To exercise
+the non-LM-Studio backends locally:
+
+- **Free VRAM first.** `systemctl stop comfyui.service` (holds ~17 GB VRAM
+  + ~22 GB RAM; vLLM OOMs on RAM otherwise). Stop the TTS service too if
+  serving a large vLLM model. Restart both when done.
+- **llama.cpp** (prebuilt CUDA binaries, no cmake/nvcc on the box):
+  `/data/llama.cpp/llama-b12110/llama-server --model <gguf> [--mmproj
+  <mmproj>] --host 0.0.0.0 --port 10001 --ctx-size 8192 --jinja`. Use
+  ABSOLUTE paths; launching two servers with `cd x && a & b &` runs the
+  second from the wrong cwd. Models in `/data/models`.
+- **vLLM** (`/data/bench/vllm-venv/bin/vllm`, v0.35.0):
+  `vllm serve <hf-safetensors-dir> --port 10003 --max-model-len 8192
+  --gpu-memory-utilization 0.88`. vLLM cannot read GGUF (needs HF
+  safetensors). `--max-model-len` must be >= 8192: the companion system
+  prompt is ~26k chars (~5.2k tokens); 4096 returns 400. For a vision
+  model add `--limit-mm-per-prompt '{"image":1}'`. Cold start ~1.5-3 min.
+- **Point the app** at a backend by writing `chat_model` in
+  `~/.local/share/companion-ai/settings.json` (provider_id, model_key =
+  the served model id/path, endpoint_url = server root, accepts_images
+  true/false), then `./run_web.sh restart`. The web service needs
+  `XDG_RUNTIME_DIR=/run/user/1000
+  PULSE_SERVER=unix:/run/user/1000/pulse/native` or PortAudio crashes.
+- **Context accounting:** non-lmstudio providers use a heuristic token
+  estimator (llama.cpp reads served n_ctx from /props; vLLM uses an
+  8192 default window). LM Studio keeps exact SDK token counts.
