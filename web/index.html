@@ -253,6 +253,24 @@
           ></textarea>
 
           <button
+            id="image-button"
+            class="image-button"
+            type="button"
+            title="Attach an image to your message"
+            aria-label="Attach image"
+            hidden
+          >
+            <span aria-hidden="true">🖼</span>
+          </button>
+
+          <input
+            id="image-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+          >
+
+          <button
             id="send-button"
             class="send-button"
             type="submit"
@@ -260,6 +278,20 @@
             Send
           </button>
         </form>
+
+        <div
+          id="image-attachment"
+          class="image-attachment"
+          hidden
+        ></div>
+
+        <p
+          id="composer-note"
+          class="composer-note"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
 
         <div class="control-strip">
           <button

@@ -215,6 +215,20 @@ def patch_chat_doubles(monkeypatch, tmp_path):
         web_server.CompanionRuntimeState(),
     )
 
+    # M14 F2: /api/state kicks a background vision probe against the
+    # active chat endpoint. The doubles' endpoint is unreachable, so
+    # the probe thread would race the response and make the recorded
+    # vision_probe field non-deterministic. The golden fixture
+    # records null; keep it null.
+    from app.vision_probe import VISION_PROBE
+
+    monkeypatch.setattr(
+        VISION_PROBE, "ensure_started", lambda: None
+    )
+    # A prior test's /api/state may already have landed a probe result
+    # on the process-wide singleton; the golden fixture records null,
+    # so clear it for a deterministic replay.
+    monkeypatch.setattr(VISION_PROBE, "_result", None)
 
 
 def start_chat_server(monkeypatch, tmp_path):

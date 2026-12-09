@@ -307,6 +307,28 @@ const sendButton = document.querySelector(
   "#send-button"
 );
 
+const imageButton = document.querySelector(
+  "#image-button"
+);
+
+const imageInput = document.querySelector(
+  "#image-input"
+);
+
+const imageAttachment = document.querySelector(
+  "#image-attachment"
+);
+
+const composerNote = document.querySelector(
+  "#composer-note"
+);
+
+// M14 F2: one pending image upload for the composer, as
+// { data_b64, mime, name } exactly as POST /api/message expects.
+let pendingImage = null;
+
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 const microphoneButton = document.querySelector(
   "#microphone-button"
 );
@@ -345,6 +367,51 @@ function showError(message) {
 function clearError() {
   uiError.hidden = true;
   uiError.textContent = "";
+}
+
+
+function showComposerNote(message) {
+  composerNote.textContent = message;
+  composerNote.hidden = false;
+}
+
+
+function clearComposerNote() {
+  composerNote.hidden = true;
+  composerNote.textContent = "";
+}
+
+
+function clearPendingImage() {
+  pendingImage = null;
+  imageInput.value = "";
+  imageAttachment.hidden = true;
+  imageAttachment.replaceChildren();
+}
+
+
+function renderPendingImage(previewUrl) {
+  imageAttachment.replaceChildren();
+  imageAttachment.hidden = false;
+
+  const thumb = document.createElement("img");
+  thumb.className = "image-attachment-thumb";
+  thumb.src = previewUrl;
+  thumb.alt = "Attached image preview";
+
+  const label = document.createElement("span");
+  label.className = "image-attachment-name";
+  label.textContent = pendingImage.name || "image";
+
+  const remove = document.createElement("button");
+  remove.className = "image-attachment-remove";
+  remove.type = "button";
+  remove.title = "Remove attached image";
+  remove.setAttribute("aria-label", "Remove attached image");
+  remove.textContent = "\u00d7";
+  remove.addEventListener("click", clearPendingImage);
+
+  imageAttachment.append(thumb, label, remove);
 }
 
 
@@ -1397,6 +1464,21 @@ async function loadState() {
     speechPendingCount = (state.speech && state.speech.pending) || 0;
     updateSpeechAdvisory(state.speech_advisory);
     updateCapabilityAdvisory(state.capability_advisory);
+
+    // M14 F2: the attach button exists only for models the user
+    // confirmed as vision-capable (stored setting, never a raw probe
+    // verdict). If the setting was just turned off, a queued upload
+    // can no longer be sent, so drop it visibly.
+    const attachEnabled = Boolean(state.vision_attach_enabled);
+    imageButton.hidden = !attachEnabled;
+
+    if (!attachEnabled && pendingImage) {
+      clearPendingImage();
+      showComposerNote(
+        "Attached image removed: the chat model is no longer "
+        + "confirmed for images."
+      );
+    }
 
     onlineDot.classList.remove(
       "offline"
@@ -2633,6 +2715,64 @@ microphoneButton.addEventListener(
 );
 
 
+imageButton.addEventListener(
+  "click",
+  () => {
+    imageInput.click();
+  }
+);
+
+
+imageInput.addEventListener(
+  "change",
+  () => {
+    const file = imageInput.files && imageInput.files[0];
+
+    if (!file) {
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      clearPendingImage();
+      showError("Image is larger than the 8 MB limit.");
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.addEventListener(
+      "load",
+      () => {
+        // data URL: "data:<mime>;base64,<payload>" - split once.
+        const url = String(reader.result);
+        const comma = url.indexOf(",");
+        const header = url.slice(5, comma);
+        const mime = header.split(";")[0];
+
+        pendingImage = {
+          data_b64: url.slice(comma + 1),
+          mime,
+          name: file.name || null,
+        };
+
+        renderPendingImage(url);
+        clearError();
+      }
+    );
+
+    reader.addEventListener(
+      "error",
+      () => {
+        clearPendingImage();
+        showError("The image could not be read.");
+      }
+    );
+
+    reader.readAsDataURL(file);
+  }
+);
+
+
 messageForm.addEventListener(
   "submit",
   async (event) => {
@@ -2649,6 +2789,7 @@ messageForm.addEventListener(
     }
 
     clearError();
+    clearComposerNote();
 
     if (historyViewing) {
       // Sending returns to the live conversation: drop the history
@@ -2661,6 +2802,12 @@ messageForm.addEventListener(
     messageInput.value = "";
     messageInput.disabled = true;
     sendButton.disabled = true;
+    imageButton.disabled = true;
+
+    // The attachment belongs to this send only: claim it now so a
+    // later re-render can never resend it.
+    const attachedImage = pendingImage;
+    clearPendingImage();
 
     stopCompanionSpeech();
     addTemporaryUserMessage(text);
@@ -2668,19 +2815,29 @@ messageForm.addEventListener(
     followNextSync = true;
 
     try {
-      await fetchJSON(
+      const body = { text, source: "text" };
+
+      if (attachedImage) {
+        body.image = attachedImage;
+      }
+
+      const result = await fetchJSON(
         "/api/message",
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            text,
-            source: "text",
-          }),
+          body: JSON.stringify(body),
         }
       );
+
+      if (result && result.turn && result.turn.image_note) {
+        // Whether the model actually received the image (or the
+        // chat model is not vision-confirmed and only text went
+        // through) must be visible, not silently swallowed.
+        showComposerNote(result.turn.image_note);
+      }
 
       clearTemporaryMessages();
       setThinking(false);
@@ -2697,6 +2854,7 @@ messageForm.addEventListener(
 
       messageInput.disabled = false;
       sendButton.disabled = false;
+      imageButton.disabled = false;
       messageInput.focus();
 
       await loadState();

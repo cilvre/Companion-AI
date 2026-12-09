@@ -279,6 +279,58 @@
           >
             Chat model status has not been checked yet.
           </p>
+
+          <div
+            id="chat-model-vision-field"
+            class="chat-model-vision-field"
+          >
+            <p
+              id="chat-model-vision-status"
+              class="settings-help"
+              role="status"
+              aria-live="polite"
+            >
+              Image attachment has not been confirmed for
+              this model.
+            </p>
+
+            <div class="settings-actions">
+              <button
+                id="vision-test"
+                class="secondary-button"
+                type="button"
+              >
+                Test image support now
+              </button>
+
+              <button
+                id="vision-confirm-yes"
+                class="secondary-button"
+                type="button"
+                hidden
+              >
+                Confirm: can see images
+              </button>
+
+              <button
+                id="vision-confirm-no"
+                class="secondary-button"
+                type="button"
+                hidden
+              >
+                Confirm: text only
+              </button>
+
+              <button
+                id="vision-clear"
+                class="secondary-button"
+                type="button"
+                hidden
+              >
+                Reset to untested
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="settings-actions">

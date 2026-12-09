@@ -652,7 +652,7 @@ button.settings-link:disabled {
 
 .composer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 12px;
 }
 
@@ -681,6 +681,79 @@ button.settings-link:disabled {
   border-color: rgba(132, 111, 226, 0.72);
   box-shadow:
     0 0 0 3px rgba(115, 95, 211, 0.12);
+}
+
+.image-button {
+  width: 50px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.image-button:hover:not(:disabled) {
+  border-color: rgba(132, 111, 226, 0.72);
+  background: rgba(115, 95, 211, 0.16);
+}
+
+.image-button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.image-attachment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  max-width: 320px;
+}
+
+.image-attachment-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.image-attachment-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-attachment-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.image-attachment-remove:hover {
+  color: var(--text);
+}
+
+.composer-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .send-button {

@@ -64,6 +64,31 @@ const chatModelObservation = document.querySelector(
   "#chat-model-observation"
 );
 
+const visionStatus = document.querySelector(
+  "#chat-model-vision-status"
+);
+
+const visionTestButton = document.querySelector(
+  "#vision-test"
+);
+
+const visionConfirmYesButton = document.querySelector(
+  "#vision-confirm-yes"
+);
+
+const visionConfirmNoButton = document.querySelector(
+  "#vision-confirm-no"
+);
+
+const visionClearButton = document.querySelector(
+  "#vision-clear"
+);
+
+// M14 F2: last synchronous probe verdict for the active chat model,
+// kept only to offer one-click confirmation. The stored setting -
+// never this verdict - is what gates attachment (approved design).
+let visionProbeVerdict = null;
+
 
 const refreshModelsButton = document.querySelector(
   "#refresh-models"
@@ -1426,6 +1451,83 @@ function renderModelSelections() {
   );
 
   renderCreatorComputeResourceSelection();
+  renderChatModelVisionRow();
+}
+
+
+function renderChatModelVisionRow() {
+  // M14 F2: the stored chat_model.accepts_images setting is the
+  // single source of truth for image attachment. A probe verdict
+  // only offers one-click confirmation; nothing is stored without
+  // the user pressing a confirm button.
+  if (!visionStatus) {
+    return;
+  }
+
+  const accepts = (
+    savedChatModel
+    ? savedChatModel.accepts_images
+    : null
+  );
+
+  if (accepts === true) {
+    visionStatus.textContent = (
+      "Image attachment is enabled for this model."
+    );
+  } else if (accepts === false) {
+    visionStatus.textContent = (
+      "This model is confirmed text-only: attached images"
+      + " are kept in the transcript but never sent."
+    );
+  } else {
+    visionStatus.textContent = (
+      "Image attachment has not been confirmed for"
+      + " this model."
+    );
+  }
+
+  visionClearButton.hidden = accepts === null;
+
+  const verdict = visionProbeVerdict;
+
+  visionConfirmYesButton.hidden = !(
+    accepts !== true && verdict === "yes"
+  );
+  visionConfirmNoButton.hidden = !(
+    accepts !== false && verdict === "no"
+  );
+}
+
+
+async function saveChatModelVisionSetting(acceptsImages) {
+  if (!savedChatModel) {
+    throw new Error(
+      "Choose and save a chat model first."
+    );
+  }
+
+  const payload = await fetchJSON(
+    "/api/settings",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        chat_model: {
+          ...savedChatModel,
+          accepts_images: acceptsImages,
+        },
+      }),
+    }
+  );
+
+  savedChatModel = (
+    payload.settings.chat_model
+    || savedChatModel
+  );
+
+  renderChatModelVisionRow();
 }
 
 
@@ -1450,6 +1552,21 @@ function modelSelectionFor(
       endpoint_url: model.endpoint_url,
       model_key: model.model_key,
     };
+
+    // M14 F2: re-saving model selections must never silently wipe
+    // a confirmed vision setting for the same model.
+    if (
+      savedSelection
+      && sameModelSelectionIdentity(
+        savedSelection,
+        model
+      )
+      && savedSelection.accepts_images !== undefined
+    ) {
+      selection.accepts_images = (
+        savedSelection.accepts_images
+      );
+    }
 
     if (
       model.loaded_instance_identifier
@@ -1938,6 +2055,109 @@ async function loadSystemSetup() {
     );
   }
 }
+
+
+visionTestButton.addEventListener(
+  "click",
+  async () => {
+    clearError(modelSettingsError);
+    visionTestButton.disabled = true;
+    visionTestButton.textContent = "Testing...";
+
+    try {
+      const result = await fetchJSON(
+        "/api/vision-probe",
+        { method: "POST" }
+      );
+
+      visionProbeVerdict = result.verdict || null;
+
+      if (visionProbeVerdict === "yes") {
+        visionStatus.textContent = (
+          "Probe: this model accepted an image. Confirm to"
+          + " enable image attachment."
+        );
+      } else if (visionProbeVerdict === "no") {
+        visionStatus.textContent = (
+          "Probe: this model rejected an image. Confirm to"
+          + " keep it text-only."
+        );
+      } else {
+        visionStatus.textContent = (
+          "Probe inconclusive: the endpoint did not answer"
+          + " clearly. Try again when the model is loaded."
+        );
+      }
+
+      renderChatModelVisionRow();
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "The image-support test could not run."
+      );
+    } finally {
+      visionTestButton.disabled = false;
+      visionTestButton.textContent = "Test image support now";
+    }
+  }
+);
+
+
+visionConfirmYesButton.addEventListener(
+  "click",
+  async () => {
+    clearError(modelSettingsError);
+
+    try {
+      await saveChatModelVisionSetting(true);
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "The vision setting could not be saved."
+      );
+    }
+  }
+);
+
+
+visionConfirmNoButton.addEventListener(
+  "click",
+  async () => {
+    clearError(modelSettingsError);
+
+    try {
+      await saveChatModelVisionSetting(false);
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "The vision setting could not be saved."
+      );
+    }
+  }
+);
+
+
+visionClearButton.addEventListener(
+  "click",
+  async () => {
+    clearError(modelSettingsError);
+
+    try {
+      await saveChatModelVisionSetting(null);
+      visionProbeVerdict = null;
+      renderChatModelVisionRow();
+    } catch (error) {
+      showError(
+        modelSettingsError,
+        error.message
+        || "The vision setting could not be reset."
+      );
+    }
+  }
+);
 
 
 modelProviderForm.addEventListener(

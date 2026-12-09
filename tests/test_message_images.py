@@ -329,6 +329,7 @@ def test_message_with_image_when_confirmed(image_web):
     assert status == 200
     turn = json.loads(raw)["turn"]
     assert turn["image_note"] == image_context_note(True)
+    assert turn["image_sent"] is True
 
     # the model path received the decoded image
     assert session.submitted[0]["image"]["mime"] == "image/png"
@@ -363,6 +364,7 @@ def test_message_image_degrades_when_unconfirmed(image_web):
     assert status == 200
     turn = json.loads(raw)["turn"]
     assert turn["image_note"] == image_context_note(False)
+    assert turn["image_sent"] is False
     # never sent to the model...
     assert session.submitted[0]["image"] is None
     # ...but still stored + attached so the user sees their own send

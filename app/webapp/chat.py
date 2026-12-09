@@ -927,6 +927,7 @@ def create_chat_app():
         image = None
         image_artifact_id = None
         image_note = None
+        image_sent = False
         if payload.get("image") is not None:
             try:
                 image = decode_upload(payload["image"])
@@ -937,15 +938,17 @@ def create_chat_app():
             )
             if selection is None or selection.accepts_images is not True:
                 image_note = image_context_note(False)
+                image_sent = False
             else:
                 image_note = image_context_note(True)
+                image_sent = True
 
         # New turn: invalidate speech from earlier turns (barge-in,
         # increment 1). The worker started below captures the new value.
         web_server.cancel_speech()
         web_server.RUNTIME_STATE.begin_turn()
         submit_kwargs = {}
-        if image is not None and image_note == image_context_note(True):
+        if image is not None and image_sent:
             submit_kwargs["image"] = image
         try:
             turn = web_server.ACTIVE_SESSION.submit(
@@ -1016,6 +1019,7 @@ def create_chat_app():
             turn_payload = web_server._turn_payload(turn)
             if image_note is not None:
                 turn_payload["image_note"] = image_note
+                turn_payload["image_sent"] = image_sent
             return _json_response({"turn": turn_payload})
         finally:
             # Keep "thinking" true until the response is actually sent;
