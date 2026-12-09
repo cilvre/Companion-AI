@@ -321,3 +321,24 @@ def test_import_rejects_unlisted_file(tmp_path):
 
     with pytest.raises(BundleError, match="missing from its manifest"):
         _import(smuggled, tmp_path / "dst-defs", tmp_path / "dst-data")
+
+
+def test_import_default_paths_branch(tmp_path, monkeypatch):
+    # Regression: the default definitions_dir/data_home branch was
+    # shipped broken (undefined name) because every other test passes
+    # both explicitly. Exercise the defaults end to end.
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    bundle, _ = _export(defs, data_home, tmp_path / "out", scope=SCOPE_FULL)
+
+    dst_data = tmp_path / "dst-data"
+    (dst_data / "definitions").mkdir(parents=True)
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(dst_data))
+    monkeypatch.delenv("COMPANION_DEFINITIONS_DIR", raising=False)
+
+    report = import_bundle(bundle, allow_live=True)
+
+    assert report["companion_id"] == "testy"
+    assert (dst_data / "definitions" / "testy" / "companion.toml").is_file()
+    assert (dst_data / "speech" / "qwen" / "voices" / VOICE_ID).is_dir()
+    assert (dst_data / "companions" / "testy" / "runtime.db").is_file()

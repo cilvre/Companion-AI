@@ -53,13 +53,29 @@ That directory holds everything user-generated:
 - speech artifacts (generated greeting/response audio)
 - `trash/` — deleted companions still inside the 30-day window
 
-**Companion definitions:** `ava` is git-tracked. Any companions you
-created locally (kaori/rowan/mara/etc.) live under the repo `companions/`
-directory but may be untracked — copy them explicitly if `git status`
-shows them as untracked and you want them:
+**Companion definitions:** the canonical definitions home is
+`~/.local/share/companion-ai/definitions/<id>/` (i.e. inside the data
+home above, so the rsync already carries them). No companion definitions
+are git-tracked as of 2026-12-09 (`ava` exited git; her definition
+lives in the data home like everyone else). Resolution order for code
+that looks up definitions: `COMPANION_DEFINITIONS_DIR` env override →
+`<data_home>/definitions` (if it exists) → legacy `<repo>/companions`.
+Older site checkouts may still hold definitions under the repo
+`companions/` directory — the legacy fallback keeps them working, but
+moving them into the data home is the supported layout:
 
 ```
-rsync -a companions/ newhost:~/companion-workspace/companion-ai/companions/
+mkdir -p ~/.local/share/companion-ai/definitions
+mv companions/<id> ~/.local/share/companion-ai/definitions/
+```
+
+**Preferred transfer for a single companion:** the bundle CLI works
+across machines and verifies every file by sha256 before writing:
+
+```
+.venv/bin/python export_companion.py <id> --scope full --out /tmp
+# copy the .cabundle to the new host (see transfer share below)
+.venv/bin/python import_companion.py /tmp/<id>-full-<stamp>.cabundle
 ```
 
 ## 4. Copy the model + voice assets
@@ -95,6 +111,19 @@ scripts/run-tts.sh &              # or via the supervisor (inc 3)
 The doctor is the gate: **0 failed** means the migration is healthy.
 Warnings (e.g. no GPU on a CPU-only box) are acceptable and expected
 where hardware is intentionally degraded.
+
+## Transfer share (LAN fileshare for migrations)
+
+fileserver (192.168.1.218) exports `/srv/share/xfer` via NFS to
+`192.168.1.0/24` (rw, no_root_squash). Mount it on any LAN host instead
+of ad-hoc scp (many hosts have no ssh keys between them):
+
+```
+mkdir -p /mnt/xfer && mount -t nfs 192.168.1.218:/srv/share/xfer /mnt/xfer
+```
+
+Requires `nfs-common` on the client (`nfs-kernel-server` is installed and
+enabled on fileserver). Verify every copied file with `sha256sum` on both ends.
 
 ## Gotchas
 
