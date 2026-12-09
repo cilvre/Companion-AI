@@ -16,3 +16,5 @@ opencode.json
 *.before-*
 watcher.lock*
 *.bak-*
+# companion definitions live in the data home (see docs/migration-runbook.md)
+companions/
