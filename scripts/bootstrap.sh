@@ -52,7 +52,12 @@ echo "workspace: $WORKSPACE"
 
 make_venv() {
   local path="$1" label="$2"
-  if [ -x "$path/bin/python" ] && [ "$FORCE_VENV" -eq 0 ]; then
+  # A venv counts as existing only if pip is present too: a run that
+  # died mid-creation (e.g. missing python3-venv leaves a python
+  # symlink but no pip) would otherwise be treated as complete and
+  # every retry would fail on the missing pip (3090box DoD finding).
+  if [ -x "$path/bin/python" ] && [ -x "$path/bin/pip" ] \
+     && [ "$FORCE_VENV" -eq 0 ]; then
     echo "$label venv exists: $path (use --force-venv to recreate)"
     return 0
   fi
