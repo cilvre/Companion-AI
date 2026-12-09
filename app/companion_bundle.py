@@ -10,11 +10,15 @@ paths. Every payload file carries a sha256 that import verifies
 before writing anything.
 """
 
+import getpass
 import hashlib
+import io
 import json
+import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 import urllib.error
@@ -92,6 +96,106 @@ def _sqlite_backup_copy(source, destination):
         src.backup(dst)
 
 
+# ---------------------------------------------------------------- encryption
+#
+# An encrypted bundle is an envelope wrapping the ordinary zip:
+#
+#   magic(7) "CABENC1" | format(1)=0x01 | salt(16) | nonce(12) | ciphertext+tag
+#
+# The key is scrypt(passphrase, salt, n=2**15, r=8, p=1) -> 32 bytes and
+# AES-256-GCM seals the whole zip with the header as additional
+# authenticated data. The envelope is orthogonal to the bundle format:
+# manifest, checksums, and the verify-before-write pipeline are untouched.
+
+ENVELOPE_MAGIC = b"CABENC1"
+ENVELOPE_FORMAT = 1
+_SCRYPT_N = 2 ** 15
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SALT_BYTES = 16
+_NONCE_BYTES = 12
+
+
+def is_encrypted_bundle(path):
+    """True when the file starts with the encryption envelope magic."""
+    try:
+        with Path(path).open("rb") as handle:
+            return handle.read(len(ENVELOPE_MAGIC)) == ENVELOPE_MAGIC
+    except OSError:
+        return False
+
+
+def _derive_key(passphrase, salt):
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+    return Scrypt(
+        salt=salt, length=32, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P
+    ).derive(passphrase.encode("utf-8"))
+
+
+def _encrypt_zip(zip_bytes, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt = os.urandom(_SALT_BYTES)
+    nonce = os.urandom(_NONCE_BYTES)
+    key = _derive_key(passphrase, salt)
+    header = ENVELOPE_MAGIC + bytes([ENVELOPE_FORMAT]) + salt + nonce
+    ciphertext = AESGCM(key).encrypt(nonce, zip_bytes, header)
+    return header + ciphertext
+
+
+def _decrypt_bundle(data, passphrase):
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    header_len = len(ENVELOPE_MAGIC) + 1 + _SALT_BYTES + _NONCE_BYTES
+    if len(data) < header_len:
+        raise BundleError("encrypted bundle is truncated")
+    if data[len(ENVELOPE_MAGIC)] != ENVELOPE_FORMAT:
+        raise BundleError(
+            f"unsupported envelope format {data[len(ENVELOPE_MAGIC)]!r}"
+        )
+    salt = data[len(ENVELOPE_MAGIC) + 1 : len(ENVELOPE_MAGIC) + 1 + _SALT_BYTES]
+    nonce = data[len(ENVELOPE_MAGIC) + 1 + _SALT_BYTES : header_len]
+    header = data[:header_len]
+    key = _derive_key(passphrase, salt)
+    try:
+        return AESGCM(key).decrypt(nonce, data[header_len:], header)
+    except InvalidTag:
+        raise BundleError(
+            "decryption failed: wrong passphrase or corrupted bundle"
+        ) from None
+
+
+def resolve_passphrase(passphrase_file=None, *, prompt, required=False,
+                       interactive=True):
+    """Collect a passphrase from file, env, or interactive prompt.
+
+    Never reads argv: the passphrase must not leak via ps or shell
+    history. Returns None when nothing is available and not required.
+    """
+    if passphrase_file:
+        try:
+            text = Path(passphrase_file).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise BundleError(f"cannot read passphrase file: {exc}") from None
+        passphrase = text.strip("\r\n")
+        if not passphrase:
+            raise BundleError(f"passphrase file is empty: {passphrase_file}")
+        return passphrase
+    env = os.environ.get("COMPANION_BUNDLE_PASSPHRASE")
+    if env:
+        return env
+    if interactive and sys.stdin.isatty():
+        return getpass.getpass(prompt) or None
+    if required:
+        raise BundleError(
+            "a passphrase is required but none was available; supply "
+            "--passphrase-file or set COMPANION_BUNDLE_PASSPHRASE"
+        )
+    return None
+
+
 # ---------------------------------------------------------------- export
 
 
@@ -102,10 +206,22 @@ def export_bundle(
     out_dir=None,
     definitions_dir=None,
     data_home=None,
+    passphrase=None,
 ):
-    """Pack one companion into a bundle file; returns the bundle path."""
+    """Pack one companion into a bundle file; returns the bundle path.
+
+    Full-scope bundles always carry personal history and are therefore
+    always encrypted: a passphrase is mandatory. Base-scope bundles are
+    encrypted only when a passphrase is supplied.
+    """
     if scope not in VALID_SCOPES:
         raise BundleError(f"scope must be one of {VALID_SCOPES}")
+    if scope == SCOPE_FULL and not passphrase:
+        raise BundleError(
+            "full-scope bundles contain personal history and must be "
+            "encrypted; supply a passphrase (--passphrase-file or "
+            "COMPANION_BUNDLE_PASSPHRASE)"
+        )
 
     profile = load_companion(
         companion_id,
@@ -209,6 +325,14 @@ def export_bundle(
                 json.dumps(manifest, indent=2, sort_keys=True),
             )
 
+        if passphrase:
+            bundle_path.write_bytes(
+                _encrypt_zip(bundle_path.read_bytes(), passphrase)
+            )
+            manifest["encrypted"] = True
+        else:
+            manifest["encrypted"] = False
+
     return bundle_path, manifest
 
 
@@ -245,6 +369,8 @@ def import_bundle(
     definitions_dir=None,
     data_home=None,
     live_check_url="http://127.0.0.1:8765/api/state",
+    passphrase=None,
+    passphrase_file=None,
 ):
     """Import one bundle; returns a report dict.
 
@@ -266,9 +392,27 @@ def import_bundle(
                 "--allow-live if you are certain it is unrelated"
             )
 
+    encrypted = is_encrypted_bundle(bundle_path)
+    if encrypted and passphrase is None:
+        passphrase = resolve_passphrase(
+            passphrase_file,
+            prompt=f"Bundle passphrase for {Path(bundle_path).name}: ",
+            required=True,
+        )
+
     with tempfile.TemporaryDirectory(prefix="cabundle-in-") as workdir:
         work = Path(workdir)
-        with zipfile.ZipFile(bundle_path) as bundle:
+        if encrypted:
+            # Decrypt fully in memory (a stray file inside work would
+            # trip the unlisted-file check) and hand the bytes to the
+            # unchanged verify/extract pipeline below. A supplied
+            # passphrase for a plain bundle is simply ignored.
+            bundle_source = io.BytesIO(
+                _decrypt_bundle(Path(bundle_path).read_bytes(), passphrase)
+            )
+        else:
+            bundle_source = bundle_path
+        with zipfile.ZipFile(bundle_source) as bundle:
             for member in bundle.infolist():
                 if not _safe_member(member.filename):
                     raise BundleError(

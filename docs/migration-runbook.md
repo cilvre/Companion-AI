@@ -73,8 +73,11 @@ mv companions/<id> ~/.local/share/companion-ai/definitions/
 across machines and verifies every file by sha256 before writing:
 
 ```
-.venv/bin/python export_companion.py <id> --scope full --out /tmp
+.venv/bin/python export_companion.py <id> --scope full --out /tmp \
+    --passphrase-file /path/to/passphrase.txt
 # copy the .cabundle to the new host (see transfer share below)
+# full-scope bundles are encrypted; the import prompts for the
+# passphrase (or set COMPANION_BUNDLE_PASSPHRASE / --passphrase-file)
 .venv/bin/python import_companion.py /tmp/<id>-full-<stamp>.cabundle
 ```
 

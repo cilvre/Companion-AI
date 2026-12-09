@@ -26,3 +26,7 @@ torch==2.14.0; sys_platform == "darwin"
 torchaudio==2.11.0; sys_platform == "darwin"
 fastapi==0.165.0
 uvicorn==0.54.0
+
+# AES-256-GCM + scrypt for encrypted companion bundles
+
+cryptography==51.0.1

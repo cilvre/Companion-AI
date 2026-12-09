@@ -8,6 +8,9 @@ Conflict rules (see docs/companion-export-design.md):
 
 The import refuses while a chat app is answering on the local port;
 stop it first (app.services down) or pass --allow-live.
+
+Encrypted bundles prompt for their passphrase; use --passphrase-file or
+COMPANION_BUNDLE_PASSPHRASE for non-interactive use.
 """
 
 import argparse
@@ -34,6 +37,13 @@ def main(argv=None):
         action="store_true",
         help="skip the running-app safety check",
     )
+    parser.add_argument(
+        "--passphrase-file",
+        default=None,
+        help="file holding the bundle passphrase (or use "
+        "COMPANION_BUNDLE_PASSPHRASE); encrypted bundles otherwise "
+        "prompt for it",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -42,6 +52,7 @@ def main(argv=None):
             force=args.force,
             replace_data=args.replace_data,
             allow_live=args.allow_live,
+            passphrase_file=args.passphrase_file,
         )
     except BundleError as exc:
         print(f"import failed: {exc}", file=sys.stderr)

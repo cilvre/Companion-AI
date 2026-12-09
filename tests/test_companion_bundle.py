@@ -10,15 +10,20 @@ import pytest
 
 from app.companion_bundle import (
     BUNDLE_FORMAT_VERSION,
+    ENVELOPE_MAGIC,
+    _decrypt_bundle,
     BundleError,
     SCOPE_BASE,
     SCOPE_FULL,
     export_bundle,
     import_bundle,
+    is_encrypted_bundle,
+    resolve_passphrase,
     voice_asset_dir,
 )
 
 VOICE_ID = "op-" + "a" * 40
+TEST_PASSPHRASE = "correct horse battery staple"
 
 
 def _make_companion(definitions_dir, data_home, cid="testy", name="Testy",
@@ -52,18 +57,32 @@ def _make_companion(definitions_dir, data_home, cid="testy", name="Testy",
     return definition, data
 
 
-def _export(definitions_dir, data_home, out_dir, scope=SCOPE_BASE):
+def _export(definitions_dir, data_home, out_dir, scope=SCOPE_BASE,
+            passphrase=None):
+    # Full scope mandates a passphrase; defaulting one here keeps the
+    # many full-scope round-trip tests unchanged while base bundles stay
+    # plain (the tamper tests read base zips directly). Pass
+    # passphrase=False to probe the missing-passphrase error.
+    if passphrase is None and scope == SCOPE_FULL:
+        passphrase = TEST_PASSPHRASE
+    elif passphrase is False:
+        passphrase = None
     path, manifest = export_bundle(
         "testy",
         scope=scope,
         out_dir=out_dir,
         definitions_dir=definitions_dir,
         data_home=data_home,
+        passphrase=passphrase,
     )
     return path, manifest
 
 
 def _import(bundle, definitions_dir, data_home, **kwargs):
+    # A passphrase for a plain bundle is ignored by import_bundle, so
+    # defaulting one here keeps encrypted and plain bundles flowing
+    # through the same helper; tests can override via kwargs.
+    kwargs.setdefault("passphrase", TEST_PASSPHRASE)
     return import_bundle(
         bundle,
         definitions_dir=definitions_dir,
@@ -127,7 +146,11 @@ def test_exported_db_is_a_valid_sqlite_copy(tmp_path):
     _make_companion(defs, data_home)
     bundle, _ = _export(defs, data_home, tmp_path / "out", SCOPE_FULL)
 
-    with zipfile.ZipFile(bundle) as zf:
+    plain = tmp_path / "plain.zip"
+    plain.write_bytes(
+        _decrypt_bundle(bundle.read_bytes(), TEST_PASSPHRASE)
+    )
+    with zipfile.ZipFile(plain) as zf:
         with zf.open("data/runtime.db") as handle:
             staged = tmp_path / "copy.db"
             staged.write_bytes(handle.read())
@@ -336,7 +359,7 @@ def test_import_default_paths_branch(tmp_path, monkeypatch):
     monkeypatch.setenv("COMPANION_DATA_HOME", str(dst_data))
     monkeypatch.delenv("COMPANION_DEFINITIONS_DIR", raising=False)
 
-    report = import_bundle(bundle, allow_live=True)
+    report = import_bundle(bundle, allow_live=True, passphrase=TEST_PASSPHRASE)
 
     assert report["companion_id"] == "testy"
     assert (dst_data / "definitions" / "testy" / "companion.toml").is_file()
@@ -380,3 +403,113 @@ def test_base_bundle_omits_overlay_and_full_without_overlay_notes(tmp_path):
 
     full, full_manifest = _export(defs, data_home, tmp_path / "out2", scope=SCOPE_FULL)
     assert "no photo identity overlay" in full_manifest["notes"]
+
+
+# ---------------------------------------------------------------- encryption
+
+
+def test_full_scope_export_requires_passphrase(tmp_path):
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    with pytest.raises(BundleError, match="encrypted"):
+        _export(defs, data_home, tmp_path / "out", SCOPE_FULL, passphrase=False)
+
+
+def test_base_scope_may_stay_unencrypted(tmp_path):
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    bundle, manifest = _export(defs, data_home, tmp_path / "out")
+    assert manifest["encrypted"] is False
+    assert not is_encrypted_bundle(bundle)
+    assert bundle.read_bytes()[:2] == b"PK"  # plain zip
+
+
+def test_base_scope_encrypts_when_passphrase_given(tmp_path):
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    bundle, manifest = _export(
+        defs, data_home, tmp_path / "out", passphrase="secret"
+    )
+    assert manifest["encrypted"] is True
+    assert is_encrypted_bundle(bundle)
+    assert bundle.read_bytes()[:7] == ENVELOPE_MAGIC
+
+
+def test_encrypted_roundtrip_import(tmp_path):
+    src_defs, src_data = tmp_path / "src-defs", tmp_path / "src-data"
+    _make_companion(src_defs, src_data)
+    bundle, manifest = _export(src_defs, src_data, tmp_path / "out", SCOPE_FULL)
+    assert manifest["encrypted"] is True
+
+    dst_defs, dst_data = tmp_path / "dst-defs", tmp_path / "dst-data"
+    report = _import(bundle, dst_defs, dst_data)
+    assert (dst_defs / "testy" / "companion.toml").is_file()
+    assert (dst_data / "companions" / "testy" / "runtime.db").is_file()
+
+
+def test_wrong_passphrase_fails_cleanly(tmp_path):
+    src_defs, src_data = tmp_path / "src-defs", tmp_path / "src-data"
+    _make_companion(src_defs, src_data)
+    bundle, _ = _export(src_defs, src_data, tmp_path / "out", SCOPE_FULL)
+
+    dst_defs, dst_data = tmp_path / "dst-defs", tmp_path / "dst-data"
+    with pytest.raises(BundleError, match="decryption failed"):
+        _import(bundle, dst_defs, dst_data, passphrase="wrong passphrase")
+    assert not dst_defs.exists()
+    assert not dst_data.exists()
+
+
+def test_encrypted_bundle_requires_passphrase_on_import(tmp_path, monkeypatch):
+    monkeypatch.delenv("COMPANION_BUNDLE_PASSPHRASE", raising=False)
+    src_defs, src_data = tmp_path / "src-defs", tmp_path / "src-data"
+    _make_companion(src_defs, src_data)
+    bundle, _ = _export(src_defs, src_data, tmp_path / "out", SCOPE_FULL)
+
+    # non-interactive stdin: the prompt path is unavailable
+    import io
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    dst_defs, dst_data = tmp_path / "dst-defs", tmp_path / "dst-data"
+    with pytest.raises(BundleError, match="passphrase is required"):
+        import_bundle(
+            bundle,
+            definitions_dir=dst_defs,
+            data_home=dst_data,
+            allow_live=True,
+        )
+
+
+def test_resolve_passphrase_file_and_env(tmp_path, monkeypatch):
+    pf = tmp_path / "pass.txt"
+    pf.write_text("from-file\n", encoding="utf-8")
+    assert resolve_passphrase(str(pf), prompt="x") == "from-file"
+
+    monkeypatch.setenv("COMPANION_BUNDLE_PASSPHRASE", "from-env")
+    assert resolve_passphrase(None, prompt="x") == "from-env"
+
+    empty = tmp_path / "empty.txt"
+    empty.write_text("\n", encoding="utf-8")
+    with pytest.raises(BundleError, match="empty"):
+        resolve_passphrase(str(empty), prompt="x")
+
+    monkeypatch.delenv("COMPANION_BUNDLE_PASSPHRASE")
+    assert resolve_passphrase(None, prompt="x", interactive=False) is None
+    with pytest.raises(BundleError, match="required"):
+        resolve_passphrase(
+            None, prompt="x", required=True, interactive=False
+        )
+
+
+def test_tampered_ciphertext_fails_auth(tmp_path):
+    src_defs, src_data = tmp_path / "src-defs", tmp_path / "src-data"
+    _make_companion(src_defs, src_data)
+    bundle, _ = _export(src_defs, src_data, tmp_path / "out", SCOPE_FULL)
+
+    data = bytearray(bundle.read_bytes())
+    data[-1] ^= 0xFF  # flip one bit of the GCM tag/ciphertext tail
+    tampered = tmp_path / "tampered.cabundle"
+    tampered.write_bytes(bytes(data))
+
+    dst_defs, dst_data = tmp_path / "dst-defs", tmp_path / "dst-data"
+    with pytest.raises(BundleError, match="decryption failed"):
+        _import(tampered, dst_defs, dst_data)
+    assert not dst_defs.exists()
