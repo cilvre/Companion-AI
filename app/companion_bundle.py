@@ -24,7 +24,7 @@ from pathlib import Path
 
 from app.companion import load_companion
 from app.companion_deletion import trash_home
-from app.paths import companion_data_home
+from app.paths import companion_data_home, companion_definitions_dir
 
 BUNDLE_FORMAT_VERSION = 1
 BUNDLE_SUFFIX = ".cabundle"
