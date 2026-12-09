@@ -25,10 +25,12 @@ import requests
 # Conservative default window when a provider exposes no served n_ctx.
 DEFAULT_CONTEXT_WINDOW_TOKENS = 8192
 
-# Rough characters-per-token for the heuristic. Real tokenizers average
-# ~4 chars/token for English; using a smaller divisor over-counts, which
-# is the safe direction for budgeting.
-_CHARS_PER_TOKEN = 3.5
+# Characters-per-token for the heuristic. Modern tokenizers average
+# ~4 chars/token for English/European prose; matching that rate keeps the
+# estimate close to the real count so legitimate prompts are not spuriously
+# rejected. The safety margin against denser content is provided by the
+# caller's safety_tokens budget, not by inflating this divisor.
+_CHARS_PER_TOKEN = 4.0
 
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
