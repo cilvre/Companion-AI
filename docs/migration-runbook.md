@@ -137,12 +137,12 @@ enabled on fileserver). Verify every copied file with `sha256sum` on both ends.
 - **`startup_companion_mode: choose` requires `default_companion_id:
   null`** - the settings loader rejects the combination at service
   start. When hand-writing settings.json, keep them consistent.
-- **Photo identity is per-machine and NOT yet carried by bundles.**
-  The `image_identity.toml` overlay lives in the companion's data dir
-  but the bundle data set only includes the DBs, speech/, and images/.
-  After a migration, set it once on the new host (Settings -> Photo
-  identity, or `POST /api/image-identity` with lora+trigger+strength).
-  Bundle support is a tracked follow-up.
+- **Photo identity travels in full-scope bundles** (fixed
+  2026-12-09): the `image_identity.toml` overlay in the companion's
+  data dir is exported under `data/` and lands on import. Bundles
+  made BEFORE that fix do not carry it - after importing one, set the
+  identity once on the new host (Settings -> Photo identity, or
+  `POST /api/image-identity` with lora+trigger+strength).
 - **Cold photo renders are slow by design.** First render after >=15
   min idle measured 304 s on the 3090box (QwenImage stages ~19.5 GB
   into VRAM); the 420 s cold budget covers it. Warm renders run ~60 s.

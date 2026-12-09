@@ -22,7 +22,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from app.companion import load_companion
+from app.companion import IMAGE_IDENTITY_OVERLAY_FILENAME, load_companion
 from app.companion_deletion import trash_home
 from app.paths import companion_data_home, companion_definitions_dir
 
@@ -153,6 +153,15 @@ def export_bundle(
                     entries.append((f"data/{label}", staged))
                 else:
                     notes.append(f"no {label} (never used)")
+
+            # Photo identity (punch #39 overlay) is per-companion
+            # data: without it a migrated companion can chat and
+            # speak but refuses its own photos until reconfigured.
+            overlay = profile.data_dir / IMAGE_IDENTITY_OVERLAY_FILENAME
+            if overlay.is_file():
+                entries.append(("data/" + IMAGE_IDENTITY_OVERLAY_FILENAME, overlay))
+            else:
+                notes.append("no photo identity overlay")
 
             for label in ("speech", "images"):
                 source = profile.data_dir / label

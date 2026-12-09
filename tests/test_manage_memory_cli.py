@@ -1,5 +1,4 @@
 import os
-import shutil
 import subprocess
 import sys
 import io
@@ -51,11 +50,17 @@ def test_no_args_enters_interactive_loop_and_quits(tmp_path):
         / "definitions"
     )
 
-    shutil.copytree(
-        Path("companions")
-        / "ava",
-        definitions_dir
-        / "ava",
+    # Self-contained minimal definition: ava exited git
+    # (2026-12-09), so the repo no longer ships a copy to borrow.
+    definition = definitions_dir / "ava"
+    definition.mkdir(parents=True)
+    (definition / "companion.toml").write_text(
+        'id = "ava"\ndisplay_name = "Ava"\n\n'
+        '[prompt]\nfile = "prompt.md"\n',
+        encoding="utf-8",
+    )
+    (definition / "prompt.md").write_text(
+        "You are Ava.", encoding="utf-8"
     )
 
     test_db = (

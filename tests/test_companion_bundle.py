@@ -342,3 +342,41 @@ def test_import_default_paths_branch(tmp_path, monkeypatch):
     assert (dst_data / "definitions" / "testy" / "companion.toml").is_file()
     assert (dst_data / "speech" / "qwen" / "voices" / VOICE_ID).is_dir()
     assert (dst_data / "companions" / "testy" / "runtime.db").is_file()
+
+
+def test_full_bundle_carries_photo_identity_overlay(tmp_path):
+    # Rehearsal gap 2026-12-09: image_identity.toml lived in the data
+    # dir but was not part of the bundle data set, so a migrated
+    # companion refused its own photos until manual reconfiguration.
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    overlay = data_home / "companions" / "testy" / "image_identity.toml"
+    overlay.write_text(
+        'lora = "vlnry_v5b_ship.safetensors"\n'
+        'trigger = "vlnry"\nstrength = 0.9\n',
+        encoding="utf-8",
+    )
+    bundle, manifest = _export(defs, data_home, tmp_path / "out", scope=SCOPE_FULL)
+
+    paths = {entry["path"] for entry in manifest["files"]}
+    assert "data/image_identity.toml" in paths
+
+    report = _import(bundle, tmp_path / "dst-defs", tmp_path / "dst-data")
+    landed = tmp_path / "dst-data" / "companions" / "testy" / "image_identity.toml"
+    assert landed.is_file()
+    assert "vlnry" in landed.read_text(encoding="utf-8")
+    assert report["companion_id"] == "testy"
+
+
+def test_base_bundle_omits_overlay_and_full_without_overlay_notes(tmp_path):
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+
+    base_bundle, base_manifest = _export(defs, data_home, tmp_path / "out", scope=SCOPE_BASE)
+    assert not any(
+        entry["path"] == "data/image_identity.toml"
+        for entry in base_manifest["files"]
+    )
+
+    full, full_manifest = _export(defs, data_home, tmp_path / "out2", scope=SCOPE_FULL)
+    assert "no photo identity overlay" in full_manifest["notes"]
