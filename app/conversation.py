@@ -2,11 +2,15 @@ from app.application_settings import (
     APPLICATION_SETTINGS,
 )
 from app.config import (
+    CHAT_PROVIDER_ID,
     LLM_CONTEXT_SAFETY_TOKENS,
     LLM_MAX_RESPONSE_TOKENS,
     LM_MODEL,
     LM_STUDIO_URL,
     MAX_HISTORY_MESSAGES,
+)
+from app.context_accounting import (
+    build_context_accountant,
 )
 from app.context_assembly import (
     build_conversation_context,
@@ -99,16 +103,53 @@ def _generate_durable_response(
     current_at=None,
     image=None,
 ):
-    api_host = (
-        lmstudio_api_host_from_url(
-            LM_STUDIO_URL
+    if CHAT_PROVIDER_ID == "lmstudio":
+        api_host = (
+            lmstudio_api_host_from_url(
+                LM_STUDIO_URL
+            )
         )
-    )
 
-    with LMStudioContextAdapter(
-        api_host=api_host,
-        model_key=LM_MODEL,
-    ) as adapter:
+        with LMStudioContextAdapter(
+            api_host=api_host,
+            model_key=LM_MODEL,
+        ) as adapter:
+            context = (
+                build_conversation_context(
+                    store=runtime_store,
+                    current_user_text=user_text,
+                    turn_guidance=turn_guidance,
+                    include_temporal_context=(
+                        include_temporal_context
+                    ),
+                    current_at=current_at,
+                    max_history_exchanges=(
+                        APPLICATION_SETTINGS.state()
+                        .context_max_history_exchanges
+                    ),
+                    context_window_tokens=(
+                        adapter.get_context_length()
+                    ),
+                    reserved_response_tokens=(
+                        LLM_MAX_RESPONSE_TOKENS
+                    ),
+                    safety_tokens=(
+                        LLM_CONTEXT_SAFETY_TOKENS
+                    ),
+                    count_context_tokens=(
+                        adapter.count_context_tokens
+                    ),
+                )
+            )
+    else:
+        # OpenAI-compatible providers (llamacpp/vllm) expose no exact
+        # token surface; the heuristic accountant over-counts so the
+        # durable budget never under-reserves.
+        accountant = build_context_accountant(
+            CHAT_PROVIDER_ID,
+            endpoint_url=LM_STUDIO_URL,
+        )
+
         context = (
             build_conversation_context(
                 store=runtime_store,
@@ -123,7 +164,7 @@ def _generate_durable_response(
                     .context_max_history_exchanges
                 ),
                 context_window_tokens=(
-                    adapter.get_context_length()
+                    accountant.get_context_length()
                 ),
                 reserved_response_tokens=(
                     LLM_MAX_RESPONSE_TOKENS
@@ -132,7 +173,7 @@ def _generate_durable_response(
                     LLM_CONTEXT_SAFETY_TOKENS
                 ),
                 count_context_tokens=(
-                    adapter.count_context_tokens
+                    accountant.count_context_tokens
                 ),
             )
         )

@@ -8,6 +8,9 @@ from app.lmstudio_model_catalog import (
 from app.llamacpp_model_catalog import (
     LlamaCppModelCatalog,
 )
+from app.vllm_model_catalog import (
+    VllmModelCatalog,
+)
 from app.model_catalog import (
     ModelCatalogUnavailable,
 )
@@ -85,11 +88,11 @@ def _trim_to_last_complete_sentence(answer):
 
 
 def _chat_provider_id():
-    if CHAT_PROVIDER_ID not in ("lmstudio", "llamacpp"):
+    if CHAT_PROVIDER_ID not in ("lmstudio", "llamacpp", "vllm"):
         raise RuntimeError(
             "Unsupported COMPANION_CHAT_PROVIDER: "
             f"{CHAT_PROVIDER_ID!r} "
-            "(expected 'lmstudio' or 'llamacpp')."
+            "(expected 'lmstudio', 'llamacpp', or 'vllm')."
         )
 
     return CHAT_PROVIDER_ID
@@ -100,6 +103,9 @@ def _chat_catalog_factory(
 ):
     if provider_id == "llamacpp":
         return LlamaCppModelCatalog
+
+    if provider_id == "vllm":
+        return VllmModelCatalog
 
     return LMStudioModelCatalog
 
@@ -121,6 +127,15 @@ def _thinking_disable_payload_fields(
     if provider_id == "llamacpp":
         return {
             "reasoning_effort": "none",
+        }
+
+    if provider_id == "vllm":
+        # vLLM honors the chat_template_kwargs spelling (verified live
+        # 2026-12-09 on vLLM 0.35.0); reasoning_effort is not its field.
+        return {
+            "chat_template_kwargs": {
+                "enable_thinking": False
+            },
         }
 
     return {

@@ -159,6 +159,38 @@ def _lmstudio_creator_chat_completions_url(
     )
 
 
+def _chat_completions_url(
+    provider_id,
+    endpoint_url,
+):
+    """
+    Build the runtime chat-completions URL for any chat provider.
+
+    lmstudio keeps its historical host-normalizing route. llamacpp/vllm
+    endpoints are OpenAI-compatible already: a bare root gets /v1/
+    chat/completions appended; an explicit completions URL is kept.
+    """
+
+    if provider_id == "lmstudio":
+        return _lmstudio_creator_chat_completions_url(
+            endpoint_url
+        )
+
+    parsed = urlsplit(endpoint_url)
+
+    path = parsed.path or ""
+
+    if path.endswith("/chat/completions"):
+        return endpoint_url
+
+    root = path.rstrip("/")
+
+    if not root.endswith("/v1"):
+        root = f"{root}/v1"
+
+    return f"{parsed.scheme}://{parsed.netloc}{root}/chat/completions"
+
+
 def _create_lmstudio_loaded_model_post(
     selection,
     *,
@@ -1108,7 +1140,7 @@ def _configure_runtime_chat_model_environment():
 
     if (
         selection.provider_id
-        != "lmstudio"
+        not in ("lmstudio", "llamacpp", "vllm")
     ):
         raise ValueError(
             "Unsupported Chat Model provider: "
@@ -1126,15 +1158,18 @@ def _configure_runtime_chat_model_environment():
 
     os.environ[
         RUNTIME_CHAT_URL_ENV
-    ] = (
-        _lmstudio_creator_chat_completions_url(
-            selection.endpoint_url
-        )
+    ] = _chat_completions_url(
+        selection.provider_id,
+        selection.endpoint_url,
     )
 
     os.environ[
         RUNTIME_CHAT_MODEL_ENV
     ] = selection.model_key
+
+    os.environ[
+        "COMPANION_CHAT_PROVIDER"
+    ] = selection.provider_id
 
 
 def _run_fastapi_chat_server(companion, *, host, port):
