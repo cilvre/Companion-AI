@@ -127,6 +127,30 @@ enabled on fileserver). Verify every copied file with `sha256sum` on both ends.
 
 ## Gotchas
 
+- **TTS venv needs Python headers for triton JIT.** Without
+  flash-attn installed, the Qwen TTS sidecar compiles triton kernels
+  at first synthesis, which needs `Python.h`. Install the
+  version-matched dev package (e.g. `python3.14-dev` on Ubuntu 26.04)
+  or the first `/api/synthesize` call returns 503 with
+  `fatal error: Python.h: No such file or directory` in tts.log.
+  Found live on the 3090box rehearsal 2026-12-09.
+- **`startup_companion_mode: choose` requires `default_companion_id:
+  null`** - the settings loader rejects the combination at service
+  start. When hand-writing settings.json, keep them consistent.
+- **Photo identity is per-machine and NOT yet carried by bundles.**
+  The `image_identity.toml` overlay lives in the companion's data dir
+  but the bundle data set only includes the DBs, speech/, and images/.
+  After a migration, set it once on the new host (Settings -> Photo
+  identity, or `POST /api/image-identity` with lora+trigger+strength).
+  Bundle support is a tracked follow-up.
+- **Cold photo renders are slow by design.** First render after >=15
+  min idle measured 304 s on the 3090box (QwenImage stages ~19.5 GB
+  into VRAM); the 420 s cold budget covers it. Warm renders run ~60 s.
+- **`POST /api/message` blocks until the turn completes** - a short
+  curl `--max-time` returns 000 client-side while the server still
+  finishes the turn. Poll `/api/transcript` instead of trusting the
+  POST's exit code in scripts.
+
 - **Do not copy Python venvs between machines** — recreate them.
 - **CUDA vs ROCm vs MPS:** the TTS venv's torch build must match the new
   host's GPU vendor. Recreate the venv with the right torch on the new
