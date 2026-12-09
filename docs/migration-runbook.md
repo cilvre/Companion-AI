@@ -111,3 +111,16 @@ where hardware is intentionally degraded.
   host, re-run those creator flows once or edit the stored paths.
 - **Trash window:** companions in `trash/` keep their 30-day recovery
   clock based on `deleted_at`; moving hosts does not reset it.
+- **Ubuntu needs the versioned venv package** (`apt install
+  python3.14-venv`, not the generic `python3-venv` hint). A bootstrap
+  run that dies mid-venv-creation used to wedge retries; bootstrap now
+  treats a pip-less venv as broken and recreates it (a58cee1).
+- **Headless/root service startup needs an audio server pointer.**
+  `sounddevice` requires `libportaudio2` plus a Pulse/PipeWire socket.
+  Running the app as the desktop user works automatically; running as
+  root over SSH needs `XDG_RUNTIME_DIR=/run/user/<uid>` and
+  `PULSE_SERVER=unix:/run/user/<uid>/pulse/native` exported before
+  `app.services up` (3090box DoD, 2026-12-27).
+- **ComfyUI is a systemd service on the 3090box** (`systemctl
+  stop/start comfyui`); the app degrades image to `degraded` while it
+  is down and recovers to `ok` without an app restart.
