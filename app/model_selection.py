@@ -10,8 +10,18 @@ _MODEL_SELECTION_FIELDS = frozenset(
         "model_key",
         "instance_identifier",
         "load_config",
+        "accepts_images",
     }
 )
+
+
+def _optional_bool(value, *, field_name):
+    """Tri-state capability flag: None (untested) | True | False."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    raise TypeError(f"{field_name} must be a boolean or null")
 
 
 def _required_text(
@@ -107,6 +117,7 @@ class ModelSelection:
     endpoint_url: str | None = None
     instance_identifier: str | None = None
     load_config: dict | None = None
+    accepts_images: bool | None = None
 
     def __post_init__(
         self,
@@ -154,6 +165,15 @@ class ModelSelection:
             "load_config",
             _load_config(
                 self.load_config
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "accepts_images",
+            _optional_bool(
+                self.accepts_images,
+                field_name="accepts_images",
             ),
         )
 
@@ -234,6 +254,11 @@ class ModelSelection:
             load_config=(
                 value.get(
                     "load_config"
+                )
+            ),
+            accepts_images=(
+                value.get(
+                    "accepts_images"
                 )
             ),
         )

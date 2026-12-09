@@ -39,7 +39,9 @@
         "pending": 0
       },
       "speech_advisory": "<VOLATILE>",
-      "status": "ready"
+      "status": "ready",
+      "vision_attach_enabled": false,
+      "vision_probe": null
     },
     "status": 200
   },

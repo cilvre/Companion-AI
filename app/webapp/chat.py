@@ -26,6 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.capability_probe import CAPABILITY
+from app.vision_probe import VISION_PROBE
 from app.webapp.shared_routes import mount_capability_route
 from app.speech_health import SPEECH_HEALTH
 
@@ -307,6 +308,12 @@ def create_chat_app():
             lambda: web_server.APPLICATION_SETTINGS.state()
         )
         CAPABILITY.ensure_started()
+        # M14 F2: seed the per-model vision setting once, in the
+        # background; the stored boolean is the source of truth.
+        VISION_PROBE.set_settings_provider(
+            lambda: web_server.APPLICATION_SETTINGS.state()
+        )
+        VISION_PROBE.ensure_started()
         audio_state = web_server.AUDIO_OUTPUT.state()
         avatar = web_server.ACTIVE_COMPANION.avatar_for()
         avatar_available = bool(avatar is not None and avatar.is_file())
@@ -343,6 +350,14 @@ def create_chat_app():
                 # Milestone 13: hardware/endpoint probe result, once
                 # available (None until the background probe lands).
                 "capability_advisory": CAPABILITY.advisory,
+                # M14 F2: attach button renders only when the ACTIVE
+                # model's stored setting is true (never on probe
+                # verdict alone).
+                "vision_attach_enabled": bool(
+                    web_server.APPLICATION_SETTINGS.state().chat_model
+                    and web_server.APPLICATION_SETTINGS.state().chat_model.accepts_images
+                ),
+                "vision_probe": VISION_PROBE.result,
             }
         )
 
@@ -353,6 +368,18 @@ def create_chat_app():
         return CAPABILITY.refresh()
 
     mount_capability_route(app, _capability_probe)
+
+    @app.post("/api/vision-probe")
+    async def _vision_probe():
+        """Synchronous vision re-probe of the active chat model.
+
+        Returns the verdict only; storing it as the model's
+        accepts_images setting is the user's explicit choice via
+        POST /api/settings (approved design: probe seeds, user
+        confirms).
+        """
+        result = await run_in_threadpool(VISION_PROBE.refresh)
+        return _json_response(result or {})
 
     @app.get("/api/settings")
     async def _settings():
