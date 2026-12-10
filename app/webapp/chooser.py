@@ -33,6 +33,7 @@ from app import portrait
 from app.capability_probe import build_report
 from app.webapp.shared_routes import mount_capability_route
 from app.webapp.auth import install_token_auth
+from app.webapp.bundles import create_bundle_routes
 
 
 def _not_found():
@@ -1675,5 +1676,7 @@ def create_chooser_app(container):
                 "last_companion_id": state.last_companion_id,
             }
         )
+
+    create_bundle_routes(app, container)
 
     return app

@@ -110,6 +110,15 @@
       >
         Manage
       </button>
+
+      <button
+        id="chooser-import"
+        class="secondary-button chooser-import"
+        type="button"
+        hidden
+      >
+        Import a companion
+      </button>
     </div>
 
     <section
@@ -241,6 +250,125 @@
         type="button"
       >
         Delete draft
+      </button>
+    </div>
+  </dialog>
+
+  <dialog
+    id="bundle-import-dialog"
+    class="bundle-dialog"
+    aria-labelledby="bundle-import-title"
+  >
+    <h2 id="bundle-import-title">Import a companion</h2>
+
+    <p class="bundle-dialog-hint">
+      Choose a companion bundle file (.cabundle).
+    </p>
+
+    <input
+      id="bundle-import-file"
+      class="bundle-import-file"
+      type="file"
+      accept=".cabundle,application/zip"
+    />
+
+    <p id="bundle-import-file-info" class="bundle-file-info" hidden></p>
+
+    <label
+      id="bundle-import-passphrase-row"
+      class="bundle-passphrase-row"
+      hidden
+    >
+      Bundle passphrase
+      <input
+        id="bundle-import-passphrase"
+        type="password"
+        autocomplete="off"
+      />
+    </label>
+
+    <p id="bundle-import-status" class="bundle-status" role="status"></p>
+
+    <div class="bundle-dialog-actions">
+      <button
+        id="bundle-import-cancel"
+        class="secondary-button"
+        type="button"
+      >
+        Cancel
+      </button>
+
+      <button
+        id="bundle-import-confirm"
+        class="primary-button"
+        type="button"
+        disabled
+      >
+        Import
+      </button>
+    </div>
+  </dialog>
+
+  <dialog
+    id="bundle-export-dialog"
+    class="bundle-dialog"
+    aria-labelledby="bundle-export-title"
+  >
+    <h2 id="bundle-export-title">Export a companion</h2>
+
+    <p id="bundle-export-name" class="bundle-dialog-hint"></p>
+
+    <label class="bundle-scope-row">
+      <input
+        id="bundle-export-scope-base"
+        type="radio"
+        name="bundle-export-scope"
+        value="base"
+        checked
+      />
+      Identity only (no conversation history)
+    </label>
+
+    <label class="bundle-scope-row">
+      <input
+        id="bundle-export-scope-full"
+        type="radio"
+        name="bundle-export-scope"
+        value="full"
+      />
+      Everything, including history (always encrypted)
+    </label>
+
+    <label
+      id="bundle-export-passphrase-row"
+      class="bundle-passphrase-row"
+      hidden
+    >
+      Choose a passphrase to protect the bundle
+      <input
+        id="bundle-export-passphrase"
+        type="password"
+        autocomplete="new-password"
+      />
+    </label>
+
+    <p id="bundle-export-status" class="bundle-status" role="status"></p>
+
+    <div class="bundle-dialog-actions">
+      <button
+        id="bundle-export-cancel"
+        class="secondary-button"
+        type="button"
+      >
+        Cancel
+      </button>
+
+      <button
+        id="bundle-export-confirm"
+        class="primary-button"
+        type="button"
+      >
+        Download bundle
       </button>
     </div>
   </dialog>

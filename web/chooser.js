@@ -34,7 +34,79 @@ const chooserManageButton = document.querySelector(
   "#chooser-manage"
 );
 
+const chooserImportButton = document.querySelector(
+  "#chooser-import"
+);
+
 let manageMode = false;
+
+const bundleImportDialog = document.querySelector(
+  "#bundle-import-dialog"
+);
+
+const bundleImportFile = document.querySelector(
+  "#bundle-import-file"
+);
+
+const bundleImportFileInfo = document.querySelector(
+  "#bundle-import-file-info"
+);
+
+const bundleImportPassphraseRow = document.querySelector(
+  "#bundle-import-passphrase-row"
+);
+
+const bundleImportPassphrase = document.querySelector(
+  "#bundle-import-passphrase"
+);
+
+const bundleImportStatus = document.querySelector(
+  "#bundle-import-status"
+);
+
+const bundleImportCancelButton = document.querySelector(
+  "#bundle-import-cancel"
+);
+
+const bundleImportConfirmButton = document.querySelector(
+  "#bundle-import-confirm"
+);
+
+const bundleExportDialog = document.querySelector(
+  "#bundle-export-dialog"
+);
+
+const bundleExportName = document.querySelector(
+  "#bundle-export-name"
+);
+
+const bundleExportScopeBase = document.querySelector(
+  "#bundle-export-scope-base"
+);
+
+const bundleExportScopeFull = document.querySelector(
+  "#bundle-export-scope-full"
+);
+
+const bundleExportPassphraseRow = document.querySelector(
+  "#bundle-export-passphrase-row"
+);
+
+const bundleExportPassphrase = document.querySelector(
+  "#bundle-export-passphrase"
+);
+
+const bundleExportStatus = document.querySelector(
+  "#bundle-export-status"
+);
+
+const bundleExportCancelButton = document.querySelector(
+  "#bundle-export-cancel"
+);
+
+const bundleExportConfirmButton = document.querySelector(
+  "#bundle-export-confirm"
+);
 
 const deleteDraftDialog = document.querySelector(
   "#creator-draft-delete-dialog"
@@ -523,11 +595,31 @@ function buildCompanionCard(companion) {
     () => deleteCompanion(companion, card)
   );
 
+  const exportButton = document.createElement(
+    "button"
+  );
+
+  exportButton.className = "chooser-card-export";
+  exportButton.type = "button";
+  exportButton.textContent = "Export";
+  exportButton.title = (
+    "Download "
+    + companion.display_name
+    + " as a bundle file"
+  );
+  exportButton.disabled = chooserBusy;
+  exportButton.hidden = !manageMode;
+  exportButton.addEventListener(
+    "click",
+    () => openExportDialog(companion)
+  );
+
   card.append(
     portrait,
     copy,
     button,
-    remove
+    remove,
+    exportButton
   );
 
   return card;
@@ -1388,6 +1480,16 @@ function setManageMode(on) {
     button.hidden = !on;
   });
 
+  document.querySelectorAll(
+    ".chooser-card-export"
+  ).forEach((button) => {
+    button.hidden = !on;
+  });
+
+  if (chooserImportButton) {
+    chooserImportButton.hidden = !on;
+  }
+
   if (on && chooserTrashList && chooserTrash
       && !chooserTrash.hidden) {
     // Entering manage mode opens the trash panel when entries
@@ -1440,3 +1542,307 @@ loadCreatorDrafts();
 initializeModelStatus();
 loadStartupPreference();
 loadTrash();
+
+
+// ---- bundle import/export (milestone 16) ----
+
+let bundleUpload = null;
+let bundleImportConflict = false;
+let bundleExportCompanion = null;
+
+function formatBundleSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return "";
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function resetImportDialog() {
+  bundleUpload = null;
+  bundleImportConflict = false;
+  if (bundleImportFile) {
+    bundleImportFile.value = "";
+  }
+  if (bundleImportFileInfo) {
+    bundleImportFileInfo.hidden = true;
+    bundleImportFileInfo.textContent = "";
+  }
+  if (bundleImportPassphraseRow) {
+    bundleImportPassphraseRow.hidden = true;
+  }
+  if (bundleImportPassphrase) {
+    bundleImportPassphrase.value = "";
+  }
+  if (bundleImportStatus) {
+    bundleImportStatus.textContent = "";
+  }
+  if (bundleImportConfirmButton) {
+    bundleImportConfirmButton.disabled = true;
+    bundleImportConfirmButton.textContent = "Import";
+  }
+}
+
+function openImportDialog() {
+  if (!bundleImportDialog) {
+    return;
+  }
+  resetImportDialog();
+  bundleImportDialog.showModal();
+}
+
+async function uploadBundleFile(file) {
+  clearChooserError();
+  bundleUpload = null;
+  bundleImportConflict = false;
+  bundleImportConfirmButton.disabled = true;
+  bundleImportConfirmButton.textContent = "Import";
+  bundleImportStatus.textContent = "Uploading bundle...";
+
+  try {
+    const response = await fetch("/api/bundles/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(payload.error || "Could not upload the bundle.");
+    }
+
+    bundleUpload = payload;
+    bundleImportFileInfo.textContent = (
+      `${file.name} (${formatBundleSize(payload.size)})`
+      + (payload.encrypted ? " - encrypted" : "")
+    );
+    bundleImportFileInfo.hidden = false;
+    bundleImportPassphraseRow.hidden = !payload.encrypted;
+    bundleImportConfirmButton.disabled = false;
+    bundleImportStatus.textContent = "";
+  } catch (error) {
+    bundleImportStatus.textContent = (
+      error.message || "Could not upload the bundle."
+    );
+  }
+}
+
+async function runBundleImport(force) {
+  if (!bundleUpload) {
+    return;
+  }
+
+  const passphrase = bundleImportPassphrase
+    ? bundleImportPassphrase.value
+    : "";
+
+  if (bundleUpload.encrypted && !passphrase && !force) {
+    bundleImportStatus.textContent = "This bundle needs its passphrase.";
+    return;
+  }
+
+  clearChooserError();
+  chooserBusy = true;
+  bundleImportConfirmButton.disabled = true;
+  bundleImportStatus.textContent = "Importing bundle...";
+
+  try {
+    const response = await fetch("/api/bundles/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        upload_id: bundleUpload.upload_id,
+        passphrase: passphrase || undefined,
+        force: Boolean(force),
+      }),
+    });
+
+    const payload = await response.json();
+
+    if (response.status === 409) {
+      bundleImportConflict = true;
+      bundleImportStatus.textContent = (
+        (payload.error || "This companion already exists.")
+        + " Import again to replace it."
+      );
+      bundleImportConfirmButton.disabled = false;
+      bundleImportConfirmButton.textContent = "Replace and import";
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error(payload.error || "Could not import the bundle.");
+    }
+
+    bundleImportDialog.close();
+    await loadCompanions();
+    chooserStatus.textContent = (
+      `${payload.companion_id} imported.`
+    );
+  } catch (error) {
+    bundleImportStatus.textContent = (
+      error.message || "Could not import the bundle."
+    );
+    bundleImportConfirmButton.disabled = false;
+  } finally {
+    chooserBusy = false;
+  }
+}
+
+if (chooserImportButton) {
+  chooserImportButton.addEventListener(
+    "click",
+    openImportDialog
+  );
+}
+
+if (bundleImportFile) {
+  bundleImportFile.addEventListener(
+    "change",
+    () => {
+      const file = bundleImportFile.files[0];
+      if (file) {
+        uploadBundleFile(file);
+      }
+    }
+  );
+}
+
+if (bundleImportCancelButton) {
+  bundleImportCancelButton.addEventListener(
+    "click",
+    () => bundleImportDialog.close()
+  );
+}
+
+if (bundleImportConfirmButton) {
+  bundleImportConfirmButton.addEventListener(
+    "click",
+    () => runBundleImport(bundleImportConflict)
+  );
+}
+
+function openExportDialog(companion) {
+  if (!bundleExportDialog) {
+    return;
+  }
+  bundleExportCompanion = companion;
+  bundleExportName.textContent = companion.display_name;
+  bundleExportScopeBase.checked = true;
+  bundleExportPassphraseRow.hidden = true;
+  bundleExportPassphrase.value = "";
+  bundleExportStatus.textContent = "";
+  bundleExportConfirmButton.disabled = false;
+  bundleExportDialog.showModal();
+}
+
+if (bundleExportScopeFull) {
+  bundleExportScopeFull.addEventListener(
+    "change",
+    () => {
+      bundleExportPassphraseRow.hidden =
+        !bundleExportScopeFull.checked;
+    }
+  );
+}
+
+if (bundleExportScopeBase) {
+  bundleExportScopeBase.addEventListener(
+    "change",
+    () => {
+      bundleExportPassphraseRow.hidden = true;
+    }
+  );
+}
+
+if (bundleExportCancelButton) {
+  bundleExportCancelButton.addEventListener(
+    "click",
+    () => bundleExportDialog.close()
+  );
+}
+
+if (bundleExportConfirmButton) {
+  bundleExportConfirmButton.addEventListener(
+    "click",
+    async () => {
+      if (!bundleExportCompanion) {
+        return;
+      }
+
+      const scope = bundleExportScopeFull.checked
+        ? "full"
+        : "base";
+      const passphrase = bundleExportPassphrase
+        ? bundleExportPassphrase.value
+        : "";
+
+      if (scope === "full" && !passphrase) {
+        bundleExportStatus.textContent =
+          "Full exports must be encrypted; choose a passphrase.";
+        return;
+      }
+
+      clearChooserError();
+      chooserBusy = true;
+      bundleExportConfirmButton.disabled = true;
+      bundleExportStatus.textContent = "Building bundle...";
+
+      try {
+        const response = await fetch("/api/bundles/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            companion_id: bundleExportCompanion.id,
+            scope,
+            passphrase: passphrase || undefined,
+          }),
+        });
+
+        if (!response.ok) {
+          let message = "Could not export the companion.";
+          try {
+            const payload = await response.json();
+            message = payload.error || message;
+          } catch (ignored) {
+            // non-JSON error body: keep the default message
+          }
+          throw new Error(message);
+        }
+
+        const disposition =
+          response.headers.get("content-disposition") || "";
+        const match = disposition.match(
+          /filename="([^"]+)"/
+        );
+        const filename = match
+          ? match[1]
+          : `${bundleExportCompanion.id}-${scope}.cabundle`;
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+
+        bundleExportDialog.close();
+        chooserStatus.textContent =
+          "Bundle downloaded.";
+      } catch (error) {
+        bundleExportStatus.textContent = (
+          error.message || "Could not export the companion."
+        );
+        bundleExportConfirmButton.disabled = false;
+      } finally {
+        chooserBusy = false;
+      }
+    }
+  );
+}

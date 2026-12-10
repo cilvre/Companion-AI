@@ -6290,6 +6290,43 @@ class CompanionChooserState:
 
         return meta
 
+    def register_companion(self, companion_id):
+        """Add a companion that just appeared on disk to the chooser list.
+
+        Used by the bundle import route: import_bundle writes the
+        definition into the definitions directory, and this loads it
+        and inserts it into the ordered list. Re-importing an id that
+        is already listed replaces the profile in place.
+        """
+
+        companion_id = str(companion_id or "").strip()
+
+        if not companion_id:
+            return False
+
+        companion = load_companion(companion_id)
+
+        with self._lock:
+            self._profiles[companion.id] = companion
+            self._ordered = tuple(
+                sorted(
+                    (
+                        *(
+                            item
+                            for item in self._ordered
+                            if item.id != companion.id
+                        ),
+                        companion,
+                    ),
+                    key=lambda item: (
+                        item.display_name.casefold(),
+                        item.id,
+                    ),
+                )
+            )
+
+        return True
+
     def purge_companion(self, companion_id):
         """Permanently delete one trashed companion."""
 
