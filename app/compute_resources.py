@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import csv
 import io
+import re
 from pathlib import Path
 import subprocess
 from typing import (
@@ -594,6 +595,238 @@ class ProcMeminfoSystemMemoryMonitor:
                 available_ram_bytes=(
                     values["MemAvailable"]
                     * 1024
+                ),
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            ) from exc
+
+
+class DarwinSystemMemoryMonitor:
+    """
+    Read local macOS RAM telemetry through sysctl and vm_stat.
+
+    This monitor reports machine facts only. It does not inspect processes,
+    model servers, containers, or application ownership.
+
+    total_ram_bytes comes from `sysctl hw.memsize`. macOS exposes no
+    MemAvailable equivalent, so available_ram_bytes is estimated from the
+    free, inactive, speculative, and purgeable page counts reported by
+    `vm_stat`. Pages in those classes are immediately reusable by new
+    workloads. Wired and compressor-occupied pages are deliberately
+    excluded, so the estimate never overstates headroom.
+    """
+
+    _AVAILABLE_PAGE_KEYS = (
+        "Pages free",
+        "Pages inactive",
+        "Pages speculative",
+        "Pages purgeable",
+    )
+
+    def __init__(
+        self,
+        *,
+        run=None,
+    ):
+        if run is None:
+            run = subprocess.run
+
+        if not callable(
+            run
+        ):
+            raise TypeError(
+                "run must be callable"
+            )
+
+        self._run = run
+
+    def _run_command(
+        self,
+        command,
+    ):
+        try:
+            completed = self._run(
+                command,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except (
+            OSError,
+            subprocess.SubprocessError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "is unavailable"
+            ) from exc
+
+        content = getattr(
+            completed,
+            "stdout",
+            None,
+        )
+
+        if not isinstance(
+            content,
+            str,
+        ):
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        return content
+
+    def _total_ram_bytes(
+        self,
+    ):
+        content = self._run_command(
+            [
+                "sysctl",
+                "-n",
+                "hw.memsize",
+            ]
+        )
+
+        try:
+            total = int(
+                content.strip()
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            ) from exc
+
+        if total <= 0:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        return total
+
+    def _available_ram_bytes(
+        self,
+    ):
+        content = self._run_command(
+            ["vm_stat"]
+        )
+
+        try:
+            match = re.search(
+                r"page size of (\d+) bytes",
+                content,
+            )
+
+            if match is None:
+                raise ValueError(
+                    "missing vm_stat page size"
+                )
+
+            page_size = int(
+                match.group(1)
+            )
+
+            if page_size <= 0:
+                raise ValueError(
+                    "non-positive vm_stat page size"
+                )
+
+            values = {}
+
+            for line in (
+                content.splitlines()
+            ):
+                key, separator, raw = (
+                    line.partition(":")
+                )
+
+                if (
+                    not separator
+                    or key.strip()
+                    not in
+                    self._AVAILABLE_PAGE_KEYS
+                ):
+                    continue
+
+                value = int(
+                    raw.strip().rstrip(".")
+                )
+
+                if value < 0:
+                    raise ValueError(
+                        "negative page count"
+                    )
+
+                values[key.strip()] = value
+
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            ) from exc
+
+        missing = set(
+            self._AVAILABLE_PAGE_KEYS
+        ) - set(values)
+
+        if missing:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry is "
+                "missing: "
+                + ", ".join(
+                    sorted(
+                        missing
+                    )
+                )
+            )
+
+        return (
+            sum(
+                values.values()
+            )
+            * page_size
+        )
+
+    def snapshot(
+        self,
+    ) -> SystemMemorySnapshot:
+        total_ram_bytes = (
+            self._total_ram_bytes()
+        )
+
+        available_ram_bytes = (
+            self._available_ram_bytes()
+        )
+
+        if (
+            available_ram_bytes
+            > total_ram_bytes
+        ):
+            available_ram_bytes = (
+                total_ram_bytes
+            )
+
+        try:
+            return SystemMemorySnapshot(
+                total_ram_bytes=(
+                    total_ram_bytes
+                ),
+                available_ram_bytes=(
+                    available_ram_bytes
                 ),
             )
         except (

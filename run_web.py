@@ -42,6 +42,7 @@ from app.creator.voice_candidate_storage import (
 from app.compute_resources import (
     AcceleratorDiscoveryUnavailable,
     ComputeResourceUnavailable,
+    DarwinSystemMemoryMonitor,
     LinuxPciAcceleratorDiscovery,
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
@@ -785,10 +786,16 @@ def _create_local_hardware_snapshot():
         pass
 
     try:
-        system_memory = (
-            ProcMeminfoSystemMemoryMonitor()
-            .snapshot()
-        )
+        if sys.platform == "darwin":
+            system_memory = (
+                DarwinSystemMemoryMonitor()
+                .snapshot()
+            )
+        else:
+            system_memory = (
+                ProcMeminfoSystemMemoryMonitor()
+                .snapshot()
+            )
     except SystemMemoryUnavailable:
         pass
 

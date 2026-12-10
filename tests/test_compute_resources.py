@@ -4,6 +4,7 @@ import pytest
 
 from app.compute_resources import (
     ComputeResourceUnavailable,
+    DarwinSystemMemoryMonitor,
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
     SystemMemoryUnavailable,
@@ -562,3 +563,181 @@ def test_linux_pci_accelerator_discovery_missing_root_is_unavailable(
             )
             .discover()
         )
+
+
+VM_STAT_SAMPLE = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    22306.
+Pages active:                                 529837.
+Pages inactive:                               520129.
+Pages speculative:                              7029.
+Pages throttled:                                   0.
+Pages wired down:                             392172.
+Pages purgeable:                               12950.
+"Translation faults":                     1433318663.
+Pages copy-on-write:                       160657579.
+Pages zero filled:                         470937365.
+Pages reactivated:                           1770623.
+Pages purged:                               11106584.
+File-backed pages:                            255301.
+Anonymous pages:                              801694.
+Pages stored in compressor:                   724451.
+Pages occupied by compressor:                 584201.
+Decompressions:                              3188937.
+Compressions:                                5066091.
+Pageins:                                    30710819.
+Pageouts:                                      60557.
+Swapins:                                           0.
+Swapouts:                                          0.
+"""
+
+
+def darwin_runner_for(
+    memsize,
+    vm_stat_output,
+):
+    def run(
+        command,
+        *,
+        capture_output,
+        text,
+        check,
+    ):
+        assert capture_output is True
+        assert text is True
+        assert check is True
+
+        if command[:2] == ["sysctl", "-n"]:
+            assert command[2] == "hw.memsize"
+            return Completed(
+                f"{memsize}\n"
+            )
+
+        assert command == ["vm_stat"]
+        return Completed(
+            vm_stat_output
+        )
+
+    return run
+
+
+def test_darwin_memory_monitor_reports_total_and_available_ram():
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=darwin_runner_for(
+                34359738368,
+                VM_STAT_SAMPLE,
+            )
+        )
+    )
+
+    value = monitor.snapshot()
+
+    assert (
+        value.total_ram_bytes
+        == 34359738368
+    )
+
+    expected_pages = (
+        22306
+        + 520129
+        + 7029
+        + 12950
+    )
+
+    assert (
+        value.available_ram_bytes
+        == expected_pages * 16384
+    )
+
+
+def test_darwin_memory_monitor_excludes_wired_and_compressor():
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=darwin_runner_for(
+                100 * 16384,
+                VM_STAT_SAMPLE,
+            )
+        )
+    )
+
+    value = monitor.snapshot()
+
+    # available (free+inactive+spec+purgeable) exceeds the tiny total;
+    # the snapshot must clamp rather than raise or overstate.
+    assert (
+        value.available_ram_bytes
+        == value.total_ram_bytes
+    )
+
+
+def test_darwin_memory_monitor_requires_page_size_line():
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=darwin_runner_for(
+                1024,
+                "Pages free: 1.\n",
+            )
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable
+    ):
+        monitor.snapshot()
+
+
+def test_darwin_memory_monitor_requires_all_page_keys():
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=darwin_runner_for(
+                1024,
+                (
+                    "Mach Virtual Memory Statistics:"
+                    " (page size of 4096 bytes)\n"
+                    "Pages free: 10.\n"
+                ),
+            )
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable
+    ):
+        monitor.snapshot()
+
+
+def test_darwin_memory_monitor_rejects_bad_memsize():
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=darwin_runner_for(
+                "not-a-number",
+                VM_STAT_SAMPLE,
+            )
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable
+    ):
+        monitor.snapshot()
+
+
+def test_darwin_memory_monitor_reports_missing_commands():
+    def run(
+        command,
+        **_kwargs,
+    ):
+        raise OSError(
+            "command not found"
+        )
+
+    monitor = (
+        DarwinSystemMemoryMonitor(
+            run=run
+        )
+    )
+
+    with pytest.raises(
+        SystemMemoryUnavailable
+    ):
+        monitor.snapshot()
