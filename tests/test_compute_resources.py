@@ -8,6 +8,7 @@ from app.compute_resources import (
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
     SystemMemoryUnavailable,
+    WindowsSystemMemoryMonitor,
 )
 
 
@@ -741,3 +742,53 @@ def test_darwin_memory_monitor_reports_missing_commands():
         SystemMemoryUnavailable
     ):
         monitor.snapshot()
+
+
+def test_windows_memory_monitor_reports_total_and_available_ram():
+    monitor = WindowsSystemMemoryMonitor(
+        query=lambda: (34359738368, 17179869184)
+    )
+
+    value = monitor.snapshot()
+
+    assert value.total_ram_bytes == 34359738368
+    assert value.available_ram_bytes == 17179869184
+
+
+def test_windows_memory_monitor_clamps_available_above_total():
+    monitor = WindowsSystemMemoryMonitor(
+        query=lambda: (1000, 5000)
+    )
+
+    value = monitor.snapshot()
+
+    assert value.available_ram_bytes == value.total_ram_bytes
+
+
+def test_windows_memory_monitor_rejects_non_positive_total():
+    monitor = WindowsSystemMemoryMonitor(query=lambda: (0, 0))
+
+    with pytest.raises(SystemMemoryUnavailable):
+        monitor.snapshot()
+
+
+def test_windows_memory_monitor_rejects_negative_available():
+    monitor = WindowsSystemMemoryMonitor(query=lambda: (1000, -1))
+
+    with pytest.raises(SystemMemoryUnavailable):
+        monitor.snapshot()
+
+
+def test_windows_memory_monitor_reports_query_failure():
+    def boom():
+        raise OSError("GlobalMemoryStatusEx failed")
+
+    monitor = WindowsSystemMemoryMonitor(query=boom)
+
+    with pytest.raises(SystemMemoryUnavailable):
+        monitor.snapshot()
+
+
+def test_windows_memory_monitor_requires_callable_query():
+    with pytest.raises(TypeError):
+        WindowsSystemMemoryMonitor(query="not-callable")

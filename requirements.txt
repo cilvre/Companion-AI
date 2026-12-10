@@ -8,9 +8,11 @@
 
 --extra-index-url https://download.pytorch.org/whl/cpu
 
-# torch pins are platform-scoped (milestone 13): the +cpu wheels only
-# exist for Linux x86_64. macOS ships PyTorch with MPS built in and
-# must take the plain PyPI wheel, or the install cannot resolve.
+# torch pins are platform-scoped (milestones 13/16): +cpu wheels exist
+# for Linux x86_64 and Windows amd64. macOS ships PyTorch with MPS
+# built in and must take the plain PyPI wheel, or the install cannot
+# resolve. Without the win32 clause, silero-vad drags in an unpinned
+# PyPI torch on Windows.
 faster-whisper==1.2.1
 av==18.1.0
 lmstudio==1.5.0
@@ -22,6 +24,8 @@ sounddevice==0.5.6
 soundfile==0.14.0
 torch==2.14.0+cpu; sys_platform == "linux"
 torchaudio==2.11.0+cpu; sys_platform == "linux"
+torch==2.14.0+cpu; sys_platform == "win32"
+torchaudio==2.11.0+cpu; sys_platform == "win32"
 torch==2.14.0; sys_platform == "darwin"
 torchaudio==2.11.0; sys_platform == "darwin"
 fastapi==0.165.0

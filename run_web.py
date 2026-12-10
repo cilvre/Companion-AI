@@ -47,6 +47,7 @@ from app.compute_resources import (
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
     SystemMemoryUnavailable,
+    WindowsSystemMemoryMonitor,
 )
 from app.lmstudio_context import (
     lmstudio_api_host_from_url,
@@ -789,6 +790,11 @@ def _create_local_hardware_snapshot():
         if sys.platform == "darwin":
             system_memory = (
                 DarwinSystemMemoryMonitor()
+                .snapshot()
+            )
+        elif sys.platform == "win32":
+            system_memory = (
+                WindowsSystemMemoryMonitor()
                 .snapshot()
             )
         else:

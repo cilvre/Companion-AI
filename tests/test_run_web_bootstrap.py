@@ -2250,3 +2250,52 @@ def test_model_workload_estimator_resolver_accepts_llamacpp():
         estimator,
         LlamaCppModelWorkloadEstimator,
     )
+
+
+def test_local_hardware_snapshot_uses_windows_memory_monitor(
+    monkeypatch,
+):
+    from app.compute_resources import SystemMemorySnapshot
+
+    class FakeWindowsMemoryMonitor:
+        def __init__(
+            self,
+        ):
+            pass
+
+        def snapshot(
+            self,
+        ):
+            return SystemMemorySnapshot(
+                total_ram_bytes=17179869184,
+                available_ram_bytes=8589934592,
+            )
+
+    monkeypatch.setattr(
+        run_web.sys,
+        "platform",
+        "win32",
+    )
+
+    monkeypatch.setattr(
+        run_web,
+        "WindowsSystemMemoryMonitor",
+        FakeWindowsMemoryMonitor,
+    )
+
+    snapshot = (
+        run_web
+        ._create_local_hardware_snapshot()
+    )
+
+    assert (
+        snapshot.system_memory
+        .total_ram_bytes
+        == 17179869184
+    )
+
+    assert (
+        snapshot.system_memory
+        .available_ram_bytes
+        == 8589934592
+    )

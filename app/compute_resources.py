@@ -839,6 +839,114 @@ class DarwinSystemMemoryMonitor:
             ) from exc
 
 
+class WindowsSystemMemoryMonitor:
+    """
+    Read local Windows RAM telemetry through GlobalMemoryStatusEx.
+
+    This monitor reports machine facts only. It does not inspect processes,
+    model servers, containers, or application ownership.
+
+    Both values come from the Win32 MEMORYSTATUSEX structure:
+    ullTotalPhys is installed physical RAM and ullAvailPhys is the memory
+    the operating system currently considers available. The query is
+    injectable for testing; the default call uses only the standard-library
+    ctypes module, so no third-party dependency is required.
+    """
+
+    def __init__(
+        self,
+        *,
+        query=None,
+    ):
+        if query is None:
+            query = self._global_memory_status
+
+        if not callable(
+            query
+        ):
+            raise TypeError(
+                "query must be callable"
+            )
+
+        self._query = query
+
+    @staticmethod
+    def _global_memory_status():
+        import ctypes
+
+        class MemoryStatusEx(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(
+            MemoryStatusEx
+        )
+
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(
+            ctypes.byref(status)
+        ):
+            raise OSError(
+                "GlobalMemoryStatusEx failed"
+            )
+
+        return (
+            int(status.ullTotalPhys),
+            int(status.ullAvailPhys),
+        )
+
+    def snapshot(
+        self,
+    ) -> SystemMemorySnapshot:
+        try:
+            total, available = self._query()
+        except Exception as exc:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "is unavailable"
+            ) from exc
+
+        if (
+            isinstance(total, bool)
+            or not isinstance(total, int)
+            or isinstance(available, bool)
+            or not isinstance(available, int)
+        ):
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        if total <= 0:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        if available < 0:
+            raise SystemMemoryUnavailable(
+                "System memory telemetry "
+                "could not be parsed"
+            )
+
+        if available > total:
+            available = total
+
+        return SystemMemorySnapshot(
+            total_ram_bytes=total,
+            available_ram_bytes=available,
+        )
+
+
 class ComputeResourceUnavailable(
     RuntimeError,
 ):
