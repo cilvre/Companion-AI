@@ -454,7 +454,7 @@ def test_qwen_voice_design_save_persists_nested_placement():
     )
 
     assert (
-        "uses CPU or an accelerator."
+        "uses CPU, Apple GPU (MPS), or an "
         in javascript
     )
 

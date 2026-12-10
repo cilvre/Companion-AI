@@ -19,6 +19,17 @@ DESIGN_HEALTH_URL="${QWEN_VOICE_DESIGN_HEALTH_URL:-http://127.0.0.1:9001/health}
 TTS_LOG="${QWEN_TTS_LOG:-/tmp/tts_service.out}"
 DESIGN_LOG="${QWEN_VOICE_DESIGN_LOG:-/tmp/voice_design_service.out}"
 
+# Apple silicon: the supervisor launches local speech services with
+# explicit MPS flags (PROFILE_TTS_ARGS in app/services). The swap
+# script must match, or a swapped-in service silently falls back to
+# CPU (resolve_model_device "auto" is CUDA-or-CPU only). Plain string
+# so empty expansion stays safe under set -u on bash 3.2.
+if [ "$(uname)" = "Darwin" ]; then
+  DEVICE_ARGS="--device mps --dtype float32"
+else
+  DEVICE_ARGS=""
+fi
+
 DIRECTION=""
 STATUS_FILE=""
 while [ $# -gt 0 ]; do
@@ -59,14 +70,16 @@ if [ "$DIRECTION" = "to-design" ]; then
   pkill -f 'qwen_tts_servic[e]' 2>/dev/null || true
   sleep 3
   stage starting_design
-  nohup "$SCRIPT_DIR/run-voice-design.sh" > "$DESIGN_LOG" 2>&1 &
+  # shellcheck disable=SC2086
+  nohup "$SCRIPT_DIR/run-voice-design.sh" $DEVICE_ARGS > "$DESIGN_LOG" 2>&1 &
   stage waiting_ready
   if ! wait_healthy "$DESIGN_HEALTH_URL"; then
     # The runtime speech service was stopped above and the design
     # service failed to come up: without this rollback the user is
     # left with no speech at all while the banner claims otherwise.
     # Best-effort: restart the runtime TTS, then still fail the swap.
-    nohup "$SCRIPT_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
+    # shellcheck disable=SC2086
+    nohup "$SCRIPT_DIR/run-tts.sh" $DEVICE_ARGS > "$TTS_LOG" 2>&1 &
     echo "voice design service did not become healthy; check $DESIGN_LOG" >&2
     exit 1
   fi
@@ -85,7 +98,8 @@ stage stopping_design
 pkill -f 'qwen_voice_design_servic[e]' 2>/dev/null || true
 sleep 3
 stage starting_runtime
-nohup "$SCRIPT_DIR/run-tts.sh" > "$TTS_LOG" 2>&1 &
+# shellcheck disable=SC2086
+nohup "$SCRIPT_DIR/run-tts.sh" $DEVICE_ARGS > "$TTS_LOG" 2>&1 &
 stage waiting_ready
 if ! wait_healthy "$TTS_HEALTH_URL"; then
   echo "runtime speech service did not become healthy; check $TTS_LOG" >&2

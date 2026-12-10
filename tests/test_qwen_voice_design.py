@@ -1462,3 +1462,88 @@ def test_qwen_design_variant_count_validation_param(supplied_count):
             ),
             draft_id_provider=lambda: "draft",
         )
+
+
+def test_qwen_design_accepts_explicit_mps_placement(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "execution_target"
+    ] = "mps"
+
+    generator, _creator, _store = (
+        environment(
+            tmp_path,
+            supplied_config=value,
+            post=(
+                lambda *args, **kwargs: (
+                    FakeResponse()
+                )
+            ),
+        )
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "execution_target"
+        ]
+        == "mps"
+    )
+
+    assert (
+        generator
+        .voice_design_config[
+            "resource_id"
+        ]
+        is None
+    )
+
+
+def test_qwen_design_mps_rejects_accelerator_resource(
+    tmp_path,
+):
+    value = config()
+
+    value[
+        "voice_design"
+    ].update(
+        {
+            "deployment": "local",
+            "execution_target": "mps",
+            "resource_id": (
+                "nvidia:GPU-example"
+            ),
+        }
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "resource_id.*must be null"
+        ),
+    ):
+        QwenCreatorVoiceDesignGenerator(
+            config=value,
+            candidate_store=(
+                CreatorVoiceCandidateStore(
+                    CreatorDraftStore(
+                        tmp_path
+                        / "creator-drafts"
+                    )
+                )
+            ),
+            draft_id_provider=(
+                lambda: None
+            ),
+        )

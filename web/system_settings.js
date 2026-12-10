@@ -1390,6 +1390,7 @@ function renderQwenVoiceDesignExecutionTargetSelection() {
   } else {
     qwenVoiceDesignExecutionTarget.value = (
       config.execution_target === "cpu"
+      || config.execution_target === "mps"
       || config.execution_target === "accelerator"
         ? config.execution_target
         : ""
@@ -2650,11 +2651,13 @@ speechProviderForm.addEventListener(
             configuredExecutionTarget !== undefined
             && configuredExecutionTarget !== null
             && configuredExecutionTarget !== "cpu"
+            && configuredExecutionTarget !== "mps"
             && configuredExecutionTarget !== "accelerator"
           ) {
             throw new Error(
               "Qwen Voice Design execution target must "
-              + "be CPU, accelerator, or not declared."
+              + "be CPU, Apple GPU (MPS), accelerator, "
+              + "or not declared."
             );
           }
 
@@ -2694,7 +2697,8 @@ speechProviderForm.addEventListener(
             if (!executionTarget) {
               throw new Error(
                 "Choose whether local Qwen Voice Design "
-                + "uses CPU or an accelerator."
+                + "uses CPU, Apple GPU (MPS), or an "
+                + "accelerator."
               );
             }
 

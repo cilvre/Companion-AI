@@ -41,6 +41,7 @@ QWEN_VOICE_DESIGN_COLD_SAFETY_MARGIN_BYTES = (
 _VOICE_DESIGN_EXECUTION_TARGETS = frozenset(
     {
         "cpu",
+        "mps",
         "accelerator",
     }
 )
@@ -129,7 +130,7 @@ def _optional_execution_target(
     ):
         raise ValueError(
             "config.voice_design.execution_target "
-            "must be cpu or accelerator"
+            "must be cpu, mps, or accelerator"
         )
 
     return value
@@ -239,13 +240,14 @@ def _voice_design_config(
         )
 
     if (
-        execution_target == "cpu"
+        execution_target in ("cpu", "mps")
         and resource_id is not None
     ):
         raise ValueError(
             "config.voice_design.resource_id "
             "must be null when execution_target "
-            "is 'cpu'"
+            "is "
+            + repr(execution_target)
         )
 
     if (
