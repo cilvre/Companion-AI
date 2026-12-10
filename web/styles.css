@@ -1722,6 +1722,12 @@ select {
   border-color: rgba(255, 120, 120, 0.5);
 }
 
+.chooser-card-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
 .chooser-card-export {
   align-self: center;
   border: 1px solid var(--border);

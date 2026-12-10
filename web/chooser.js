@@ -614,12 +614,27 @@ function buildCompanionCard(companion) {
     () => openExportDialog(companion)
   );
 
+  // Manage-mode actions sit side by side under the main button.
+  const actionsRow = document.createElement(
+    "div"
+  );
+
+  actionsRow.className = "chooser-card-actions";
+  actionsRow.hidden = !manageMode;
+  actionsRow.append(
+    remove,
+    exportButton
+  );
+
+  // The per-button hidden flags are superseded by the row's.
+  remove.hidden = false;
+  exportButton.hidden = false;
+
   card.append(
     portrait,
     copy,
     button,
-    remove,
-    exportButton
+    actionsRow
   );
 
   return card;
@@ -1475,15 +1490,9 @@ function setManageMode(on) {
   }
 
   document.querySelectorAll(
-    ".chooser-card-delete"
-  ).forEach((button) => {
-    button.hidden = !on;
-  });
-
-  document.querySelectorAll(
-    ".chooser-card-export"
-  ).forEach((button) => {
-    button.hidden = !on;
+    ".chooser-card-actions"
+  ).forEach((row) => {
+    row.hidden = !on;
   });
 
   if (chooserImportButton) {
@@ -1732,30 +1741,10 @@ function openExportDialog(companion) {
   bundleExportCompanion = companion;
   bundleExportName.textContent = companion.display_name;
   bundleExportScopeBase.checked = true;
-  bundleExportPassphraseRow.hidden = true;
   bundleExportPassphrase.value = "";
   bundleExportStatus.textContent = "";
   bundleExportConfirmButton.disabled = false;
   bundleExportDialog.showModal();
-}
-
-if (bundleExportScopeFull) {
-  bundleExportScopeFull.addEventListener(
-    "change",
-    () => {
-      bundleExportPassphraseRow.hidden =
-        !bundleExportScopeFull.checked;
-    }
-  );
-}
-
-if (bundleExportScopeBase) {
-  bundleExportScopeBase.addEventListener(
-    "change",
-    () => {
-      bundleExportPassphraseRow.hidden = true;
-    }
-  );
 }
 
 if (bundleExportCancelButton) {
