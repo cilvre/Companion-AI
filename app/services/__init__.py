@@ -234,6 +234,8 @@ def web_python() -> Path:
     configured = os.environ.get("COMPANION_WEB_PYTHON")
     if configured:
         return Path(configured)
+    if os.name == "nt":
+        return REPO_ROOT / ".venv" / "Scripts" / "python.exe"
     return REPO_ROOT / ".venv" / "bin" / "python"
 
 

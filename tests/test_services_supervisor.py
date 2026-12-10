@@ -207,3 +207,15 @@ def test_build_specs_web_port_from_env(monkeypatch):
     monkeypatch.setattr(svc, "effective_profile", lambda: "external")
     specs = svc.build_specs()
     assert specs["web"].port == 9999
+
+
+def test_web_python_windows_path(state_home, monkeypatch):
+    """On Windows the web service must resolve .venv\\Scripts\\python.exe."""
+    import app.services as services
+    monkeypatch.delenv("COMPANION_WEB_PYTHON", raising=False)
+    monkeypatch.setattr(services.os, "name", "nt")
+    path = services.web_python()
+    assert path.parts[-3:] == (".venv", "Scripts", "python.exe")
+    monkeypatch.setattr(services.os, "name", "posix")
+    path = services.web_python()
+    assert path.parts[-3:] == (".venv", "bin", "python")
