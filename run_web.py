@@ -343,7 +343,7 @@ def _resolve_creator_model_generation_target():
     else:
         if (
             selection.provider_id
-            != "lmstudio"
+            not in ("lmstudio", "llamacpp", "vllm")
         ):
             raise ValueError(
                 "Unsupported Creator Model provider: "
@@ -359,20 +359,30 @@ def _resolve_creator_model_generation_target():
                 "an endpoint_url"
             )
 
-        endpoint_url = (
-            _lmstudio_creator_chat_completions_url(
-                selection.endpoint_url
+        if selection.provider_id == "lmstudio":
+            endpoint_url = (
+                _lmstudio_creator_chat_completions_url(
+                    selection.endpoint_url
+                )
             )
-        )
+
+            post = (
+                _create_lmstudio_loaded_model_post(
+                    selection
+                )
+            )
+        else:
+            endpoint_url = (
+                _chat_completions_url(
+                    selection.provider_id,
+                    selection.endpoint_url,
+                )
+            )
+
+            post = None
 
         model = (
             selection.model_key
-        )
-
-        post = (
-            _create_lmstudio_loaded_model_post(
-                selection
-            )
         )
 
     return (
