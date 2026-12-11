@@ -1,10 +1,11 @@
 [Unit]
 Description=Companion AI Qwen TTS speech service (port 9000)
-Documentation=deploy/systemd/README.md
+
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+Environment=HOME=/root
 Type=simple
 ExecStart=/root/companion-workspace/companion-ai/scripts/run-tts.sh
 Restart=on-failure

@@ -1,6 +1,6 @@
 [Unit]
 Description=llama.cpp chat server (OpenAI-compatible, port 10003)
-Documentation=deploy/systemd/README.md
+
 After=network.target
 
 [Service]

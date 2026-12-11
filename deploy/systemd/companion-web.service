@@ -1,10 +1,11 @@
 [Unit]
 Description=Companion AI web interface (chooser + creator + chat UI)
-Documentation=deploy/systemd/README.md
+
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+Environment=HOME=/root
 Type=simple
 WorkingDirectory=/root/companion-workspace/companion-ai
 ExecStart=/root/companion-workspace/companion-ai/.venv/bin/python run_web.py
