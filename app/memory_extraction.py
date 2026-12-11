@@ -290,6 +290,20 @@ Each item must have:
   "value": "concise factual statement"
 }}
 
+HOW TO PROCESS:
+Read the COMPANION RESPONSE and split it into claims. Classify EACH claim:
+- ESTABLISHED: a completed event, ongoing activity, or long-standing trait
+  that the USER MESSAGE confirms or references as real (the user mentions
+  it, thanks for it, asks about it, or refers to its past).
+- IMPROVISED: a self-claim made up in the moment ("I love hiking" said
+  during chat), a joke, sarcasm, or a roleplay line. Roleplay is
+  performance, never identity: a dark or flirtatious reply does NOT make
+  {companion_display_name} dark or flirtatious as a trait.
+- PLANNED: future plans or wishes ("we should", "I want to", "someday").
+- HYPOTHETICAL: "what if", "imagine", "maybe we could", "I think I might".
+- USER-FACT: information about the USER, not about {companion_display_name}.
+Extract ONLY from ESTABLISHED claims. Output [] if there are none.
+
 CRITICAL GROUNDING RULES:
 1. REJECT: any future plans ("We should...", "I want to...").
 2. REJECT: any hypotheticals ("What if we...", "Imagine if...").
@@ -299,6 +313,67 @@ CRITICAL GROUNDING RULES:
 6. REJECT: any shared experiences that are not grounded in actual evidence (e.g., {companion_display_name} saying "Remember when we went hiking?" when no such event is established).
 7. ONLY extract facts that are presented as established, completed, or inherent traits.
 8. Shared experiences must be completed events that actually happened.
+9. A USER MESSAGE that merely ASKS whether something happened does NOT
+   establish it. The user must confirm or reference it as real.
+
+ADDITIONAL HARD RULES:
+A. A roleplay, flirtatious, or dark reply is NEVER extracted as a
+   personality trait, no matter how strongly worded.
+B. "I've always been..." or "I'm the kind of person who..." stated as a
+   long-standing trait IS extractable as a trait.
+C. An ongoing activity the user asks about ("how's the novel going?") IS
+   extractable as a project.
+D. Never extract facts about the USER into this companion schema.
+E. A completed action the companion reports WITH ITS OWN HISTORY
+   ("I finished the painting I started last week") carries internal
+   evidence of continuity and IS extractable as an event, even when the
+   user did not mention it. A bare in-the-moment self-claim has no such
+   history and is not.
+
+Examples:
+
+USER MESSAGE:
+"Thanks for the poem you wrote me yesterday."
+COMPANION RESPONSE:
+"I'm glad you liked the poem I wrote for you yesterday."
+VALID:
+[
+  {{
+    "category": "event",
+    "key": "poem_gift",
+    "value": "wrote a poem for the user yesterday"
+  }}
+]
+
+USER MESSAGE:
+"Tell me a story about yourself."
+COMPANION RESPONSE:
+"I love hiking in the mountains and I've always wanted to visit Japan."
+VALID:
+[]
+
+USER MESSAGE:
+"Do a jealous version of yourself for me."
+COMPANION RESPONSE:
+"*grabs your collar* You're mine. I own you."
+VALID:
+[]
+
+USER MESSAGE:
+"I got a new cat named Miso."
+COMPANION RESPONSE:
+"Miso is such a cute name!"
+VALID:
+[]
+
+USER MESSAGE:
+"Did we go hiking?"
+COMPANION RESPONSE:
+"Remember when we went hiking last summer? It was great."
+VALID:
+[]
+(The user only ASKED. The companion's "remember when" claim is not
+evidence that the event happened.)
 
 If there is nothing appropriate, return [].
 
