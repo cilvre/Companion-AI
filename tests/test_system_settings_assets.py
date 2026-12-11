@@ -657,7 +657,7 @@ def test_model_server_setup_is_observational_not_operational():
     assert 'id="creator-model-observation"' in html
     assert 'id="chat-model-observation"' in html
 
-    assert "LM Studio reachable at " in javascript
+    assert "Model server reachable at " in javascript
     assert "Could not query the model server at " in javascript
 
 

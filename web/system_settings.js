@@ -826,7 +826,7 @@ function renderRoleModelObservation(
   if (loadedCount === 0) {
     element.textContent = (
       `${roleLabel} model: visible, but not loaded. `
-      + "Load it in LM Studio before use."
+      + "Load it in the model server before use."
     );
     return;
   }
@@ -874,7 +874,7 @@ function renderModelProviderObservation() {
   );
 
   modelProviderObservation.textContent = (
-    "LM Studio reachable at "
+    "Model server reachable at "
     + modelServerEndpointLabel()
     + `. ${modelCount} model`
     + (modelCount === 1 ? "" : "s")
@@ -1963,11 +1963,29 @@ async function loadSystemSetup() {
     );
   }
 
-  modelProvider.value = (
+  const savedProviderId = (
     savedModelProvider
       ? savedModelProvider.provider_id
       : "lmstudio"
   );
+
+  // A saved provider identity with no matching option would be
+  // silently dropped by the select and re-saved empty. Admit it
+  // as its own option so the value round-trips honestly until
+  // the picker lists it (M15 follow-up: expose llamacpp/vllm).
+  if (
+    savedProviderId
+    && !modelProvider.querySelector(
+      `option[value="${savedProviderId}"]`,
+    )
+  ) {
+    const preserved = document.createElement("option");
+    preserved.value = savedProviderId;
+    preserved.textContent = `${savedProviderId} (saved)`;
+    modelProvider.appendChild(preserved);
+  }
+
+  modelProvider.value = savedProviderId;
 
   modelDeployment.value = (
     savedModelProvider
