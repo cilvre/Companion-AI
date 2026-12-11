@@ -82,7 +82,7 @@ def get_shared_memories(
         """
         SELECT category, key, value
         FROM shared_memories
-        WHERE status = 'APPROVED'
+        WHERE status IN ('APPROVED', 'PENDING')
         ORDER BY category, key
         """
     )

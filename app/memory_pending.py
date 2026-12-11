@@ -17,7 +17,7 @@ def get_pending_memory_review_records(memory_db):
         evidence_user_text
         evidence_companion_text
 
-    source is either "companion" or "shared".
+    source is "user", "companion", or "shared".
 
     created_at is informational only. Exact mutation identity is
     source + memory_id.
@@ -40,6 +40,20 @@ def get_pending_memory_review_records(memory_db):
                 evidence_user_text,
                 evidence_companion_text
             FROM (
+                SELECT
+                    'user' AS source,
+                    id AS memory_id,
+                    category,
+                    key,
+                    value,
+                    created_at,
+                    NULL AS evidence_user_text,
+                    NULL AS evidence_companion_text
+                FROM user_memories
+                WHERE status = 'PENDING'
+
+                UNION ALL
+
                 SELECT
                     'companion' AS source,
                     id AS memory_id,

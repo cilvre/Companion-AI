@@ -66,7 +66,7 @@ def get_companion_memories(memory_db):
         WHERE id IN (
             SELECT MAX(id)
             FROM companion_memories
-            WHERE status = 'APPROVED'
+            WHERE status IN ('APPROVED', 'PENDING')
             GROUP BY category, key
         )
         ORDER BY category, key

@@ -16,14 +16,18 @@ def save_user_memory(memory_db, category, key, value):
 
     existing = cur.fetchone()
 
+    # Saved memories are active immediately but re-enter the review
+    # queue as PENDING: a new or changed fact is an unreviewed claim
+    # until the user keeps or deletes it.
     cur.execute(
         """
         INSERT INTO user_memories
-        (category, key, value)
-        VALUES (?, ?, ?)
+        (category, key, value, status)
+        VALUES (?, ?, ?, 'PENDING')
         ON CONFLICT(category, key)
         DO UPDATE SET
             value = excluded.value,
+            status = 'PENDING',
             updated_at = CURRENT_TIMESTAMP
         """,
         (category, key, value),
@@ -93,6 +97,7 @@ def get_user_memories(memory_db):
         """
         SELECT category, key, value
         FROM user_memories
+        WHERE status IN ('APPROVED', 'PENDING')
         ORDER BY category, key
         """
     )

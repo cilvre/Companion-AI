@@ -404,6 +404,10 @@ function memorySourceLabel(source) {
     return "Shared experience";
   }
 
+  if (source === "user") {
+    return "About you";
+  }
+
   return "Companion memory";
 }
 

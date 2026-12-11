@@ -27,6 +27,22 @@ def approve_memory(
     cur.execute(
         """
         SELECT id
+        FROM user_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    candidates.extend(
+        ("user", row[0])
+        for row in cur.fetchall()
+    )
+
+    cur.execute(
+        """
+        SELECT id
         FROM companion_memories
         WHERE category = ?
           AND key = ?
@@ -57,7 +73,7 @@ def approve_memory(
     )
 
     if source is not None:
-        if source not in ("companion", "shared"):
+        if source not in ("user", "companion", "shared"):
             conn.close()
             return False
 
@@ -84,7 +100,20 @@ def approve_memory(
 
     resolved_source, resolved_id = candidates[0]
 
-    if resolved_source == "companion":
+    if resolved_source == "user":
+        # User memories are already active; approval only marks the
+        # claim as reviewed so it leaves the cleanup queue.
+        cur.execute(
+            """
+            UPDATE user_memories
+            SET status = 'APPROVED',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+              AND status = 'PENDING'
+            """,
+            (resolved_id,),
+        )
+    elif resolved_source == "companion":
         # Companion canon preserves previous approved values as history.
         cur.execute(
             """
@@ -155,6 +184,22 @@ def reject_memory(
     cur.execute(
         """
         SELECT id
+        FROM user_memories
+        WHERE category = ?
+          AND key = ?
+          AND value = ?
+          AND status = 'PENDING'
+        """,
+        (category, key, value),
+    )
+    candidates.extend(
+        ("user", row[0])
+        for row in cur.fetchall()
+    )
+
+    cur.execute(
+        """
+        SELECT id
         FROM companion_memories
         WHERE category = ?
           AND key = ?
@@ -185,7 +230,7 @@ def reject_memory(
     )
 
     if source is not None:
-        if source not in ("companion", "shared"):
+        if source not in ("user", "companion", "shared"):
             conn.close()
             return False
 
@@ -212,11 +257,11 @@ def reject_memory(
 
     resolved_source, resolved_id = candidates[0]
 
-    table = (
-        "companion_memories"
-        if resolved_source == "companion"
-        else "shared_memories"
-    )
+    table = {
+        "user": "user_memories",
+        "companion": "companion_memories",
+        "shared": "shared_memories",
+    }[resolved_source]
 
     cur.execute(
         f"""

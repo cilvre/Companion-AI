@@ -1192,8 +1192,8 @@ def create_chat_app():
         source = payload.get("source")
         memory_id = payload.get("memory_id")
 
-        if source not in {"companion", "shared"}:
-            return _json_error("source must be companion or shared")
+        if source not in {"user", "companion", "shared"}:
+            return _json_error("source must be user, companion, or shared")
 
         if (
             isinstance(memory_id, bool)

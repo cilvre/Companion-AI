@@ -34,6 +34,7 @@ def _create_user_memories(cur):
             category TEXT NOT NULL,
             key TEXT NOT NULL,
             value TEXT NOT NULL,
+            status TEXT DEFAULT 'APPROVED',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(category, key)
@@ -151,6 +152,21 @@ def _rebuild_lifecycle_table(cur, table):
     )
 
 
+def _ensure_user_memory_status_column(cur):
+    """Add the review status column to pre-existing user_memories tables.
+
+    Existing rows are grandfathered as APPROVED: they were saved under
+    the old always-save regime, so dumping them into the review queue on
+    upgrade would flood it.
+    """
+    columns = set(_table_columns(cur, "user_memories"))
+
+    if "status" not in columns:
+        cur.execute(
+            "ALTER TABLE user_memories ADD COLUMN status TEXT DEFAULT 'APPROVED'"
+        )
+
+
 def init_memory(memory_db):
     memory_db = Path(memory_db).expanduser()
     memory_db.parent.mkdir(
@@ -249,6 +265,8 @@ def init_memory(memory_db):
                 cur,
                 "shared_memories",
             )
+
+        _ensure_user_memory_status_column(cur)
 
         _ensure_provenance_columns(
             cur,
