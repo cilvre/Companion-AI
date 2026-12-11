@@ -1,0 +1,17 @@
+[Unit]
+Description=Companion AI web interface (chooser + creator + chat UI)
+Documentation=deploy/systemd/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/companion-workspace/companion-ai
+ExecStart=/root/companion-workspace/companion-ai/.venv/bin/python run_web.py
+Restart=on-failure
+RestartSec=5
+# Whisper model load happens before the port binds.
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Companion AI Qwen TTS speech service (port 9000)
+Documentation=deploy/systemd/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/root/companion-workspace/companion-ai/scripts/run-tts.sh
+Restart=on-failure
+RestartSec=5
+# TTS model load (torch import + weights) can take minutes on cold start.
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

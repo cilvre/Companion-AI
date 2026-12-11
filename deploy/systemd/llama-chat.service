@@ -1,0 +1,19 @@
+[Unit]
+Description=llama.cpp chat server (OpenAI-compatible, port 10003)
+Documentation=deploy/systemd/README.md
+After=network.target
+
+[Service]
+Type=simple
+# Adjust model + binary paths to the host. On 3090box the model runs on
+# the Radeon VII via the official Vulkan prebuilt; --list-devices shows
+# available backends. Any OpenAI-compatible llama.cpp server satisfies
+# the llamacpp provider contract.
+ExecStart=/work/llama.cpp/llama-b12110-vulkan/llama-server -m /work/models/l3-8b-stheno-v3.2-Q4_K_M.gguf --device Vulkan0 --port 10003 --host 0.0.0.0 --ctx-size 8192 -ngl 99
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+MemoryMax=15G
+
+[Install]
+WantedBy=multi-user.target
