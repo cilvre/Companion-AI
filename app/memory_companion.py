@@ -55,7 +55,7 @@ def save_companion_memory(
 
 
 def get_companion_memories(memory_db):
-    """Return only currently APPROVED companion canon."""
+    """Return the active companion canon (newest row per category/key)."""
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 

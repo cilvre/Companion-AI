@@ -78,11 +78,21 @@ def get_shared_memories(
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
+    # Newest-wins per (category, key): when a newer active record
+    # competes with an older one for the same key, only the newest is
+    # injected. The older record stays in the database untouched, so it
+    # automatically becomes the accepted value again if the newer one is
+    # rejected during review.
     cur.execute(
         """
         SELECT category, key, value
         FROM shared_memories
-        WHERE status IN ('APPROVED', 'PENDING')
+        WHERE id IN (
+            SELECT MAX(id)
+            FROM shared_memories
+            WHERE status IN ('APPROVED', 'PENDING')
+            GROUP BY category, key
+        )
         ORDER BY category, key
         """
     )
