@@ -2,7 +2,6 @@ from dataclasses import dataclass
 import queue
 import subprocess
 
-import sounddevice as sd
 
 from app.audio_devices import (
     discover_audio_output_devices,
@@ -155,11 +154,29 @@ def play_audio(
     )
 
     if output_device_id is None:
-        _run_pw_play(
-            audio_file,
-            volume=volume,
-            run=run,
-        )
+        try:
+            _run_pw_play(
+                audio_file,
+                volume=volume,
+                run=run,
+            )
+        except (
+            subprocess.CalledProcessError,
+            FileNotFoundError,
+            OSError,
+        ) as exc:
+            # Web-only deployments have no host audio server; the
+            # browser receives speech through its own playback path,
+            # so a missing or unreachable audio server degrades to
+            # silent host playback instead of failing the turn.
+            return AudioPlaybackResult(
+                requested_output_device_id=None,
+                effective_output_device_id=None,
+                requested_volume=volume,
+                effective_volume=volume,
+                fallback=True,
+                fallback_reason=str(exc),
+            )
 
         return AudioPlaybackResult(
             requested_output_device_id=None,
