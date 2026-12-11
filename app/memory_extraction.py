@@ -49,6 +49,18 @@ Each item must have:
   "value": "concise factual statement"
 }}
 
+HOW TO PROCESS:
+First split the message into clauses. Classify EACH clause as one of:
+- USER-FACT: a stable fact, preference, or interest owned by the USER.
+- TEMPORARY: a mood, feeling, or state that will pass ("tired today").
+- QUESTION: anything asking for an opinion, answer, reaction, or choice,
+  including indirect and embedded forms ("tell me if...", "I was wondering
+  if...", "...that would help me decide").
+- COMPANION: information about {companion_display_name} or what
+  {companion_display_name} thinks or likes.
+- OTHER: anything else.
+Extract ONLY from USER-FACT clauses. Output [] if there are none.
+
 CRITICAL REJECTION RULES:
 1. REJECT: any information about {companion_display_name}.
 2. REJECT: any questions.
@@ -79,6 +91,14 @@ SUBJECT ATTRIBUTION RULES:
    {companion_display_name}, not establishing that the USER likes blue.
 10. If ownership or subject attribution is ambiguous, REJECT the item.
 
+ADDITIONAL HARD RULES:
+A. A QUESTION clause must NEVER appear in the output, not even reworded
+   as "the user wants to know X" or "the user is curious about X".
+   Asking about a topic is NOT an interest in that topic.
+B. "I wish you knew how much X means to me" IS a user preference for X.
+C. TEMPORARY states ("tired", "exhausted", "stressed tonight") are NEVER
+   extracted, even when stated as an explicit fact.
+
 Examples:
 
 USER MESSAGE:
@@ -103,9 +123,20 @@ VALID:
 []
 
 USER MESSAGE:
-"If you could tell me if you are okay with blues and purples, that would help."
+"Tell me if you think jazz is overrated, that would help me decide what to play tonight."
 VALID:
 []
+
+USER MESSAGE:
+"I'm feeling pretty tired tonight. Coffee is my absolute favorite drink."
+VALID:
+[
+  {{
+    "category": "preference",
+    "key": "favorite_drink",
+    "value": "coffee is their favorite drink"
+  }}
+]
 
 If there is nothing appropriate, return [].
 
@@ -179,7 +210,11 @@ USER MESSAGE:
                 continue
 
             if category not in VALID_USER_MEMORY_CATEGORIES:
-                continue
+                # Models frequently invent precise-sounding categories
+                # ("occupation", "location"); the fact itself is still
+                # valid, so fold unknown categories into "fact" instead
+                # of silently dropping the item.
+                category = "fact"
 
             save_user_memory(category, key, value)
 
