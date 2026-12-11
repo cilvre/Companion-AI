@@ -14,6 +14,31 @@ VALID_USER_MEMORY_CATEGORIES = frozenset(
 )
 
 
+def _strip_json_fences(raw):
+    """Remove markdown code fences some models wrap JSON in.
+
+    Models such as Gemma-3 emit ```json ... ``` blocks. raw_decode on the
+    fenced text fails and the extraction is silently dropped, so strip a
+    leading fence line (with optional language tag) and a trailing fence.
+    """
+    raw = raw.strip()
+    if not raw.startswith("```"):
+        return raw
+    first_nl = raw.find("\n")
+    if first_nl == -1:
+        # Single-line fence like ```[...]``` — drop backticks inline.
+        raw = raw[3:]
+        if raw[:4].lower() == "json":
+            raw = raw[4:]
+    else:
+        # Multi-line fence: drop the opening ```lang line.
+        raw = raw[first_nl + 1:]
+    raw = raw.strip()
+    if raw.endswith("```"):
+        raw = raw[:-3].strip()
+    return raw
+
+
 def extract_user_memories(
     user_text,
     companion_display_name,
@@ -187,13 +212,20 @@ USER MESSAGE:
         if not raw:
             return
 
-        raw = raw.strip()
+        raw = _strip_json_fences(raw)
         decoder = json.JSONDecoder()
 
         try:
             parsed, _ = decoder.raw_decode(raw)
         except json.JSONDecodeError:
-            return
+            # Last resort: some models prepend prose before the array.
+            start = raw.find("[")
+            if start == -1:
+                return
+            try:
+                parsed, _ = decoder.raw_decode(raw[start:])
+            except json.JSONDecodeError:
+                return
 
         if not isinstance(parsed, list):
             return
@@ -320,13 +352,20 @@ COMPANION RESPONSE:
         if not raw:
             return
 
-        raw = raw.strip()
+        raw = _strip_json_fences(raw)
         decoder = json.JSONDecoder()
 
         try:
             parsed, _ = decoder.raw_decode(raw)
         except json.JSONDecodeError:
-            return
+            # Last resort: some models prepend prose before the array.
+            start = raw.find("[")
+            if start == -1:
+                return
+            try:
+                parsed, _ = decoder.raw_decode(raw[start:])
+            except json.JSONDecodeError:
+                return
 
         if not isinstance(parsed, list):
             return
