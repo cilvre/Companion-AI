@@ -42,18 +42,20 @@ def test_ava_memory_superseding():
     assert any(m == ("preference", "coffee", "Black") for m in hist)
     print("Ava Memory Superseding: PASSED")
 
-def test_shared_memory_non_superseding():
-    print("Testing Shared Memory Non-Superseding...")
+def test_shared_memory_newest_wins():
+    print("Testing Shared Memory Newest-Wins...")
     # First event
     save_shared_memory("event", "first_meeting", "We met in the garden", status='APPROVED')
-    # Second event with same key but different value (should not supersede)
+    # Second record with same key but different value competes with it
     save_shared_memory("event", "first_meeting", "We met in the library", status='APPROVED')
 
     mems = get_shared_memories()
-    # Both should be present because shared memories are additive/historical
-    assert any(m == ("event", "first_meeting", "We met in the garden") for m in mems)
+    # Newest-wins per (category, key): only the newest is injected.
+    # The older row stays in the database (never deleted) and becomes
+    # the accepted value again if the newer one is rejected.
     assert any(m == ("event", "first_meeting", "We met in the library") for m in mems)
-    print("Shared Memory Non-Superseding: PASSED")
+    assert not any(m == ("event", "first_meeting", "We met in the garden") for m in mems)
+    print("Shared Memory Newest-Wins: PASSED")
 
 def test_pending_approval_flow():
     print("Testing Pending Approval Flow...")

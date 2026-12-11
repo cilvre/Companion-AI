@@ -56,14 +56,17 @@ class TestMemoryArchitecture(unittest.TestCase):
             pending = get_pending_memories()
             self.assertFalse(any(v == val1 for c, k, v in pending))
 
-            # 3. Propose a new value (PENDING)
+            # 3. Propose a new value (PENDING). Under the auto-save
+            # model PENDING is active, and newest-wins per key means
+            # the newer proposal is the accepted injected value while
+            # the older approved row stays in the database untouched.
             save_companion_memory(category, key, val2, status='PENDING')
             pending = get_pending_memories()
             self.assertTrue(any(v == val2 for c, k, v in pending))
 
-            # Ensure the first is still the current approved one
-            approved = get_companion_memories()
-            self.assertTrue(any(v == val1 for c, k, v in approved))
+            active = get_companion_memories()
+            self.assertTrue(any(v == val2 for c, k, v in active))
+            self.assertFalse(any(v == val1 for c, k, v in active))
 
             # 4. Approve the second memory (should supersede first)
             approve_memory(category, key, val2)
@@ -116,13 +119,29 @@ class TestMemoryArchitecture(unittest.TestCase):
             with patch('requests.post', return_value=mock_response):
                 extract_memories(user_text, ava_response)
 
-            # Verify it is PENDING, not APPROVED
+            # Extraction never self-approves: the row lands PENDING
+            # (auto-save model: PENDING is active, but the stored
+            # status proves the model could not approve itself).
             pending = get_pending_memories()
             self.assertTrue(len(pending) > 0)
+            import sqlite3 as _sqlite3
+            _conn = _sqlite3.connect(self.test_db)
+            _statuses = [
+                r[0] for r in _conn.execute(
+                    "SELECT status FROM companion_memories"
+                )
+            ]
+            _conn.close()
+            self.assertTrue(_statuses)
+            self.assertNotIn("APPROVED", _statuses)
 
-            approved = get_companion_memories()
-            # Ensure the extracted memory is NOT in the approved list
-            self.assertFalse(any("intellectual_challenge" in str(m) for m in approved))
+            active = get_companion_memories()
+            # Auto-save model: the extracted row IS active while it
+            # waits in the cleanup queue; the status check above is
+            # what proves the model could not self-approve.
+            self.assertTrue(
+                any("intellectual_challenge" in str(m) for m in active)
+            )
 
     def test_grounding_rejection(self):
         """Verify that hypotheticals and plans are rejected (via mock response simulation)."""

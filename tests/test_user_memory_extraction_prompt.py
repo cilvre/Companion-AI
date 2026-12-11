@@ -98,7 +98,7 @@ def test_user_memory_prompt_requires_subject_attribution():
     assert saved == []
 
 
-def test_user_memory_rejects_out_of_contract_category():
+def test_user_memory_coerces_out_of_contract_category_to_fact():
     class InvalidCategoryResponse:
         def raise_for_status(self):
             pass
@@ -132,4 +132,13 @@ def test_user_memory_rejects_out_of_contract_category():
         lambda *args, **kwargs: InvalidCategoryResponse(),
     )
 
-    assert saved == []
+    # 2026-12-11 decision: an out-of-contract category is no longer
+    # dropped; it is coerced to "fact" so real information is never
+    # silently lost to a category-name typo from the extraction model.
+    assert saved == [
+        (
+            "fact",
+            "companion_preference_inquiry",
+            "wants to know whether the companion likes blue",
+        )
+    ]

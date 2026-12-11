@@ -89,7 +89,31 @@ def delete_user_memory(memory_db, category, key):
     return deleted
 
 
-def get_user_memories(memory_db):
+def _admit_newest(rows, char_budget):
+    """Keep newest rows while the formatted injection stays under budget.
+
+    Rows arrive newest-first. A row's injected cost is the formatted
+    line length ("- cat / key: value"), matching what the formatter
+    emits.
+    """
+    kept = []
+    used = 0
+    for category, key, value in rows:
+        cost = len(category) + len(key) + len(value) + 6
+        if used + cost > char_budget and kept:
+            break
+        kept.append((category, key, value))
+        used += cost
+    return kept
+
+
+def get_user_memories(memory_db, char_budget=None):
+    """Active user memories, newest-first admitted under char_budget.
+
+    Rows are never dropped from the database; the budget only bounds
+    what is injected into the prompt. Oldest rows leave the prompt
+    first as the table grows.
+    """
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()
 
@@ -98,13 +122,18 @@ def get_user_memories(memory_db):
         SELECT category, key, value
         FROM user_memories
         WHERE status IN ('APPROVED', 'PENDING')
-        ORDER BY category, key
+        ORDER BY id DESC
         """
     )
 
     rows = cur.fetchall()
 
     conn.close()
+
+    if char_budget is not None:
+        rows = _admit_newest(rows, char_budget)
+
+    rows.sort(key=lambda row: (row[0], row[1]))
 
     return rows
 

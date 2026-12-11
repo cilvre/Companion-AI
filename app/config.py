@@ -128,6 +128,19 @@ LLM_MAX_RESPONSE_TOKENS = 600
 # into the model's context boundary.
 LLM_CONTEXT_SAFETY_TOKENS = 500
 
+# Per-section character budgets for memory injection into the system
+# prompt. Memory tables grow every day of chatting; without a bound the
+# injected memory silently crowds conversation history out of the
+# context window (and eventually trips ContextBudgetError). These caps
+# bound the PROMPT ONLY: rows beyond budget are never deleted, they
+# simply stop being injected (oldest drop out first, newest stay).
+# Sized so today's live data fits with headroom; growth is capped.
+MEMORY_INJECT_USER_CHARS = 1500
+MEMORY_INJECT_COMPANION_CHARS = 4000
+MEMORY_INJECT_HISTORICAL_CHARS = 1000
+MEMORY_INJECT_SHARED_HISTORY_CHARS = 2500
+MEMORY_INJECT_SHARED_CONTEXT_CHARS = 1000
+
 
 # ============================================================
 # LLM sampling parameters

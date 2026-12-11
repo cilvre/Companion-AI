@@ -123,11 +123,12 @@ class TestAvaMemoryFull(unittest.TestCase):
         historical = get_historical_companion_memories()
         self.assertTrue(any(v == val1 for c, k, v in historical), "Old value should be historical")
 
-    def test_ava_pending_non_authoritative(self):
-        """11. Pending Ava canon is not authoritative (not in get_companion_memories)."""
+    def test_ava_pending_authoritative(self):
+        """11. Auto-save model: pending Ava canon IS active (injected)
+        while it waits in the cleanup queue; review keeps or deletes it."""
         save_companion_memory("identity", "hobby", "Ava loves painting", status='PENDING')
-        approved = get_companion_memories()
-        self.assertFalse(any("painting" in str(m) for m in approved))
+        active = get_companion_memories()
+        self.assertTrue(any("painting" in str(m) for m in active))
 
     def test_ava_rejection_lifecycle(self):
         """12. Rejected Ava candidates behave according to lifecycle (deleted)."""
@@ -162,7 +163,15 @@ class TestAvaMemoryFull(unittest.TestCase):
             extract_memories(user_text, ava_response)
 
         self.assertTrue(len(get_pending_memories()) > 0)
-        self.assertEqual(len(get_companion_memories()), 0, "Extracted memories must be PENDING, not APPROVED")
+        # Auto-save model: extracted rows are active immediately, but
+        # the stored status proves extraction never self-approves.
+        import sqlite3 as _sqlite3
+        _conn = _sqlite3.connect(self.test_db)
+        _statuses = [r[0] for r in _conn.execute(
+            "SELECT status FROM companion_memories")]
+        _conn.close()
+        self.assertTrue(_statuses)
+        self.assertNotIn("APPROVED", _statuses)
 
     # ============================================================
     # SHARED EXPERIENCE TESTS

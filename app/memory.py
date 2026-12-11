@@ -7,6 +7,11 @@ from app.config import (
     LM_STUDIO_URL,
     LM_MODEL,
     MEMORY_DB,
+    MEMORY_INJECT_USER_CHARS,
+    MEMORY_INJECT_COMPANION_CHARS,
+    MEMORY_INJECT_HISTORICAL_CHARS,
+    MEMORY_INJECT_SHARED_HISTORY_CHARS,
+    MEMORY_INJECT_SHARED_CONTEXT_CHARS,
 )
 from app.memory_storage import (
     init_memory as _init_memory_storage,
@@ -92,9 +97,10 @@ def delete_user_memory(category, key):
     )
 
 
-def get_user_memories():
+def get_user_memories(char_budget=MEMORY_INJECT_USER_CHARS):
     return _get_user_memories_user(
         MEMORY_DB,
+        char_budget=char_budget,
     )
 
 
@@ -127,17 +133,23 @@ def save_companion_memory(
     )
 
 
-def get_companion_memories():
-    """Returns only currently APPROVED companion canon."""
+def get_companion_memories(
+    char_budget=MEMORY_INJECT_COMPANION_CHARS,
+):
+    """Active companion canon, bounded for prompt injection."""
     return _get_companion_memories_db(
         MEMORY_DB,
+        char_budget=char_budget,
     )
 
 
-def get_historical_companion_memories():
-    """Returns SUPERSEDED companion canon."""
+def get_historical_companion_memories(
+    char_budget=MEMORY_INJECT_HISTORICAL_CHARS,
+):
+    """SUPERSEDED companion canon, bounded for prompt injection."""
     return _get_historical_companion_memories_db(
         MEMORY_DB,
+        char_budget=char_budget,
     )
 
 
@@ -256,15 +268,21 @@ def get_shared_memories():
     )
 
 
-def get_shared_history():
+def get_shared_history(
+    char_budget=MEMORY_INJECT_SHARED_HISTORY_CHARS,
+):
     return _get_shared_history_db(
         MEMORY_DB,
+        char_budget=char_budget,
     )
 
 
-def get_shared_context():
+def get_shared_context(
+    char_budget=MEMORY_INJECT_SHARED_CONTEXT_CHARS,
+):
     return _get_shared_context_db(
         MEMORY_DB,
+        char_budget=char_budget,
     )
 
 
