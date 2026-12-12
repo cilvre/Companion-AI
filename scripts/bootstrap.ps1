@@ -32,8 +32,7 @@ Say "preflight"
 
 $python = Get-Command $PythonCmd -ErrorAction SilentlyContinue
 if (-not $python) {
-    Write-Host "$PythonCmd not found. Install Python 3.12+ from python.org" -
-        "and make sure 'Add to PATH' was checked." -ForegroundColor Red
+    Write-Host "$PythonCmd not found. Install Python 3.12+ from python.org and make sure 'Add to PATH' was checked." -ForegroundColor Red
     exit 1
 }
 Write-Host "python:    $($python.Source)"
