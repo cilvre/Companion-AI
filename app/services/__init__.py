@@ -56,6 +56,13 @@ READY_TIMEOUT_SECONDS = {
     "tts": 10.0,
 }
 
+# Log rotation: a service log over this many bytes is renamed to
+# <name>.log.1 (replacing any previous rotation) before the next
+# spawn, so an always-on box cannot fill its disk with old stdout.
+# One generation is deliberate: these logs are for debugging the last
+# crash, not an audit trail.
+MAX_LOG_BYTES = 10 * 1024 * 1024
+
 
 def state_dir() -> Path:
     from app.paths import companion_data_home
@@ -310,9 +317,31 @@ def build_specs() -> dict:
 # ---- lifecycle ----
 
 
+def rotate_log_if_needed(name: str) -> None:
+    """Rename an oversized service log to <name>.log.1 before spawn.
+
+    Best-effort: a failed rotation (locked file on Windows, permissions)
+    must never block starting a service.
+    """
+
+    try:
+        log = log_path(name)
+        if not log.exists() or log.stat().st_size <= MAX_LOG_BYTES:
+            return
+        rotated = log.with_name(log.name + ".1")
+        try:
+            rotated.unlink()
+        except FileNotFoundError:
+            pass
+        log.rename(rotated)
+    except OSError:
+        return
+
+
 def _spawn(spec: ServiceSpec) -> int:
     log = log_path(spec.name)
     log.parent.mkdir(parents=True, exist_ok=True)
+    rotate_log_if_needed(spec.name)
     env = dict(os.environ)
     env.update(spec.env)
 

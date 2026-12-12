@@ -219,3 +219,80 @@ def test_web_python_windows_path(state_home, monkeypatch):
     monkeypatch.setattr(services.os, "name", "posix")
     path = services.web_python()
     assert path.parts[-3:] == (".venv", "bin", "python")
+
+
+def test_log_rotation_renames_oversized_log(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_LOG_BYTES", 10)
+    log = svc.log_path("tts")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"x" * 11)
+
+    svc.rotate_log_if_needed("tts")
+
+    assert not log.exists()
+    rotated = log.with_name(log.name + ".1")
+    assert rotated.exists()
+    assert rotated.stat().st_size == 11
+
+
+def test_log_rotation_keeps_small_log(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_LOG_BYTES", 10)
+    log = svc.log_path("tts")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"small")
+
+    svc.rotate_log_if_needed("tts")
+
+    assert log.exists()
+    assert not log.with_name(log.name + ".1").exists()
+
+
+def test_log_rotation_replaces_previous_generation(state_home, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_LOG_BYTES", 10)
+    log = svc.log_path("tts")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rotated = log.with_name(log.name + ".1")
+    rotated.write_bytes(b"old generation")
+
+    log.write_bytes(b"x" * 11)
+    svc.rotate_log_if_needed("tts")
+
+    assert not log.exists()
+    assert rotated.stat().st_size == 11
+
+
+def test_log_rotation_missing_file_is_noop(state_home):
+    # Never raises for a service that has never logged.
+    svc.rotate_log_if_needed("tts")
+
+
+def test_log_rotation_swallows_oserror(state_home, monkeypatch):
+    # A locked log (Windows tail open on the file) must not block start.
+    def boom(*args, **kwargs):
+        raise OSError("locked")
+
+    monkeypatch.setattr(svc, "log_path", boom)
+    svc.rotate_log_if_needed("tts")
+
+
+def test_powershell_launcher_matches_bash_wrapper():
+    # run_web.ps1 must keep the same supervisor contract as run_web.sh:
+    # same four actions, same supervisor subcommands, same env vars.
+    ps_text = (svc.REPO_ROOT / "run_web.ps1").read_text()
+    sh_text = (svc.REPO_ROOT / "run_web.sh").read_text()
+
+    for action in ("start", "stop", "restart", "status"):
+        assert action in ps_text
+        assert action in sh_text
+
+    assert "-m app.services up web" in ps_text
+    assert "-m app.services down web --force" in ps_text
+    assert "-m app.services status" in ps_text
+
+    for env_var in (
+        "COMPANION_WEB_PORT",
+        "COMPANION_WEB_LOG",
+        "COMPANION_WEB_PYTHON",
+    ):
+        assert env_var in ps_text
+        assert env_var in sh_text
