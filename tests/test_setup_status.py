@@ -119,7 +119,7 @@ def test_endpoint_down_blocks(monkeypatch):
     assert items["companion_exists"]["remediation"]["route"] == "/creator"
 
 
-def test_windows_skips_speech(monkeypatch):
+def test_windows_reports_os_and_bootstraps_with_powershell(monkeypatch):
     monkeypatch.setattr(setup_status.platform, "system", lambda: "Windows")
 
     container = _container(
@@ -129,9 +129,59 @@ def test_windows_skips_speech(monkeypatch):
     payload = setup_status.build_setup_status(container)
 
     items = _items_by_id(payload)
+    # Voice is optional everywhere: unconfigured stays "skipped", never
+    # a pending item, on Windows exactly like on Linux/macOS.
     assert items["speech_provider"]["status"] == "skipped"
     assert payload["os"] == "windows"
     assert "bootstrap.ps1" in payload["bootstrap_command"]
+
+
+def test_windows_speech_warns_when_configured_but_down(monkeypatch):
+    """Windows is no longer exempt from the speech probe."""
+
+    monkeypatch.setattr(setup_status.platform, "system", lambda: "Windows")
+
+    container = _container(
+        monkeypatch, lm_ok=True, model_ready=True, companions=[{"id": "a"}]
+    )
+
+    # Override the stubbed SKIP with a FAIL (provider configured, down).
+    monkeypatch.setattr(
+        setup_status.doctor,
+        "check_tts_endpoint",
+        lambda selection: setup_status.doctor.CheckResult(
+            "tts-endpoint", setup_status.doctor.FAIL, "down"
+        ),
+    )
+
+    payload = setup_status.build_setup_status(container)
+
+    items = _items_by_id(payload)
+    assert items["speech_provider"]["status"] == "warn"
+    # A broken optional voice must not gate readiness.
+    assert payload["ready"] is True
+
+
+def test_unconfigured_speech_names_the_platform_launcher(monkeypatch):
+    """The skipped hint must name the launcher that exists on this OS."""
+
+    for system, expected in (
+        ("Windows", "run-tts.ps1"),
+        ("Linux", "run-tts.sh"),
+        ("Darwin", "run-tts.sh"),
+    ):
+        setup_status.clear_cache()
+        monkeypatch.setattr(setup_status.platform, "system", lambda s=system: s)
+
+        container = _container(
+            monkeypatch, lm_ok=True, model_ready=True, companions=[{"id": "a"}]
+        )
+
+        payload = setup_status.build_setup_status(container)
+
+        item = _items_by_id(payload)["speech_provider"]
+        assert item["status"] == "skipped"
+        assert expected in item["remediation"]["text"]
 
 
 def test_unchecked_model_triggers_refresh(monkeypatch):

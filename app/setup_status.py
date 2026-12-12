@@ -126,12 +126,22 @@ def _build_items(container):
     # snapshot + provider catalog + model discovery). The wizard points
     # at System Setup rather than rebuilding its probes.
 
-    # --- speech provider (optional; manual setup on Windows) ---
-    # The sidecar is validated on all three OSes (Linux CUDA lock,
-    # macOS MPS lock, Windows cu130 lock - see services/). On Windows
-    # bootstrap.ps1 does not create the sidecar venv yet, so the item
-    # stays skipped rather than pointing at a Linux-only script.
-    if platform.system() == "Windows":
+    # --- speech provider (optional on every OS) ---
+    # The sidecar is validated on Linux (CUDA lock), macOS (MPS lock),
+    # and Windows (cu130 lock), and bootstrap creates the sidecar venv
+    # on all three. An unconfigured voice stays quiet ("skipped"): it
+    # is optional, so it must never hold the panel open. Only a
+    # configured-but-broken provider warns.
+    tts = doctor.check_tts_endpoint(settings.speech_provider)
+
+    if tts.status == doctor.OK:
+        items.append(_item("speech_provider", "Voice replies", "done"))
+    elif tts.status == doctor.SKIP:
+        enable_command = (
+            ".\\run-tts.ps1 start (after scripts\\bootstrap.ps1)"
+            if platform.system() == "Windows"
+            else "scripts/run-tts.sh"
+        )
         items.append(
             _item(
                 "speech_provider",
@@ -139,47 +149,27 @@ def _build_items(container):
                 "skipped",
                 {
                     "text": (
-                        "Optional: voice works on Windows via the "
-                        "Qwen-TTS sidecar, but setup is manual for "
-                        "now (services/requirements-qwen-tts-"
-                        "windows.txt)."
+                        "Optional: start the speech sidecar ("
+                        + enable_command
+                        + ") to enable voice replies."
                     )
                 },
             )
         )
     else:
-        tts = doctor.check_tts_endpoint(settings.speech_provider)
-
-        if tts.status == doctor.OK:
-            items.append(_item("speech_provider", "Voice replies", "done"))
-        elif tts.status == doctor.SKIP:
-            items.append(
-                _item(
-                    "speech_provider",
-                    "Voice replies",
-                    "todo",
-                    {
-                        "text": (
-                            "Optional: run scripts/run-tts.sh to "
-                            "enable voice replies."
-                        )
-                    },
-                )
+        items.append(
+            _item(
+                "speech_provider",
+                "Voice replies",
+                "warn",
+                {
+                    "text": (
+                        "Speech provider is configured but not "
+                        "reachable; chat works, voice does not."
+                    )
+                },
             )
-        else:
-            items.append(
-                _item(
-                    "speech_provider",
-                    "Voice replies",
-                    "warn",
-                    {
-                        "text": (
-                            "Speech provider is configured but not "
-                            "reachable; chat works, voice does not."
-                        )
-                    },
-                )
-            )
+        )
 
     # --- companion presence (drives the Create CTA) ---
     companions = container.chooser_state.serialized_companions()

@@ -296,3 +296,37 @@ def test_powershell_launcher_matches_bash_wrapper():
     ):
         assert env_var in ps_text
         assert env_var in sh_text
+
+
+def test_powershell_tts_launcher_matches_bash_wrapper():
+    # run-tts.ps1 must keep the same supervisor contract as
+    # scripts/tts.sh: same four actions, same supervisor subcommands
+    # against the tts service.
+    ps_text = (svc.REPO_ROOT / "run-tts.ps1").read_text()
+    sh_text = (svc.REPO_ROOT / "scripts" / "tts.sh").read_text()
+
+    for action in ("start", "stop", "restart", "status"):
+        assert action in ps_text
+        assert action in sh_text
+
+    assert "-m app.services up tts" in ps_text
+    assert "-m app.services down tts --force" in ps_text
+    assert "-m app.services status" in ps_text
+
+
+def test_bootstrap_powershell_creates_sidecar_and_models():
+    # bootstrap.ps1 must be the Windows counterpart of bootstrap.sh:
+    # sidecar venv from the Windows lock, model weights, and skip
+    # flags matching the bash script's --skip-sidecar/--skip-models.
+    ps_text = (svc.REPO_ROOT / "scripts" / "bootstrap.ps1").read_text()
+
+    assert "requirements-qwen-tts-windows.txt" in ps_text
+    assert "Qwen3-TTS-12Hz-1.7B-CustomVoice" in ps_text
+    assert "$SkipSidecar" in ps_text
+    assert "$SkipModels" in ps_text
+    assert "$RuntimeOnly" in ps_text
+
+    # The stale "sidecar is Linux-only" claim must not come back.
+    lowered = ps_text.lower()
+    assert "linux-only" not in lowered
+    assert "chat-only" not in lowered

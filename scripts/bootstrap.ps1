@@ -1,29 +1,42 @@
-# Companion AI bootstrap for Windows: creates the app venv and installs
-# requirements. PowerShell counterpart of scripts/bootstrap.sh, scoped
-# to the app environment.
+# Companion AI bootstrap for Windows: app venv + Qwen-TTS speech
+# sidecar venv + speech model weights. PowerShell counterpart of
+# scripts/bootstrap.sh with the same defaults and skip flags.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 #   .\scripts\bootstrap.ps1 -ForceVenv
+#   .\scripts\bootstrap.ps1 -SkipSidecar -SkipModels   (no voice setup)
+#   .\scripts\bootstrap.ps1 -RuntimeOnly               (skip VoiceDesign)
 #
-# Deliberately out of scope (same list as bootstrap.sh, plus Windows):
+# Deliberately out of scope (same list as bootstrap.sh):
 #   - LM Studio + chat GGUF: GUI installer, per-tier model choice,
 #     vision/mmproj must stay disabled on 8 GB cards. System Setup in
 #     the web UI verifies all of it.
-#   - Qwen-TTS speech sidecar: its pins are CUDA wheels that exist on
-#     Linux only; the voice path is not validated on Windows. The app
-#     runs chat-only there (doctor reports the tts-endpoint as skipped).
+#
+# The sidecar lock (services/requirements-qwen-tts-windows.txt) pulls
+# the CUDA torch build from the PyTorch cu130 index: the plain PyPI
+# torch wheel on Windows is CPU-only.
 #
 # Environment overrides:
-#   $env:APP_VENV    - venv path (default .venv in the repo root)
-#   $env:PYTHON_CMD  - python launcher (default "python")
+#   $env:APP_VENV      - app venv path (default .venv in the repo root)
+#   $env:PYTHON_CMD    - python launcher (default "python")
+#   $env:QWEN_TTS_DIR  - sidecar workspace (default
+#                        $env:USERPROFILE\companion-workspace\qwen-tts,
+#                        matching the supervisor's default)
 param(
-    [switch]$ForceVenv
+    [switch]$ForceVenv,
+    [switch]$SkipSidecar,
+    [switch]$SkipModels,
+    [switch]$RuntimeOnly
 )
 
 $ErrorActionPreference = "Stop"
 $Repo = Split-Path -Parent $PSScriptRoot
 $AppVenv = if ($env:APP_VENV) { $env:APP_VENV } else { Join-Path $Repo ".venv" }
 $PythonCmd = if ($env:PYTHON_CMD) { $env:PYTHON_CMD } else { "python" }
+$Workspace = if ($env:QWEN_TTS_DIR) { $env:QWEN_TTS_DIR } else { Join-Path $env:USERPROFILE "companion-workspace\qwen-tts" }
+$SidecarVenv = Join-Path $Workspace "venv"
+$SidecarPy = Join-Path $SidecarVenv "Scripts\python.exe"
+$SidecarPip = Join-Path $SidecarVenv "Scripts\pip.exe"
 
 function Say($msg) { Write-Host ""; Write-Host "== $msg" }
 
@@ -78,6 +91,56 @@ if ($venvExists -and -not $ForceVenv) {
 & $venvPython -m pip install -r (Join-Path $Repo "requirements.txt")
 if ($LASTEXITCODE -ne 0) { Write-Host "pip install failed" -ForegroundColor Red; exit 1 }
 
+# ---------- speech sidecar ----------
+if (-not $SkipSidecar) {
+    Say "speech sidecar environment"
+    New-Item -ItemType Directory -Force -Path (Join-Path $Workspace "models") | Out-Null
+
+    # Same rule as the app venv: pip must be present too, so a run that
+    # died mid-creation is recreated rather than reused broken.
+    if ((Test-Path $SidecarPy) -and (Test-Path $SidecarPip) -and -not $ForceVenv) {
+        Write-Host "sidecar venv exists: $SidecarVenv (use -ForceVenv to recreate)"
+    } else {
+        if ((Test-Path $SidecarVenv) -and $ForceVenv) {
+            Remove-Item -Recurse -Force $SidecarVenv
+        }
+        Write-Host "creating sidecar venv: $SidecarVenv"
+        & $PythonCmd -m venv $SidecarVenv
+        if ($LASTEXITCODE -ne 0) { Write-Host "sidecar venv creation failed" -ForegroundColor Red; exit 1 }
+    }
+
+    & $SidecarPy -m pip install --quiet --upgrade pip
+    & $SidecarPy -m pip install -r (Join-Path $Repo "services\requirements-qwen-tts-windows.txt")
+    if ($LASTEXITCODE -ne 0) { Write-Host "sidecar pip install failed" -ForegroundColor Red; exit 1 }
+} else {
+    Say "speech sidecar environment (skipped)"
+}
+
+# ---------- speech model weights ----------
+if (-not $SkipModels) {
+    Say "speech model weights"
+    $models = @(
+        "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+    )
+    if (-not $RuntimeOnly) {
+        $models += "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+    }
+    foreach ($repo in $models) {
+        $name = ($repo -split "/")[1]
+        $dest = Join-Path (Join-Path $Workspace "models") $name
+        if ((Test-Path $dest) -and ((Get-ChildItem $dest | Measure-Object).Count -gt 0)) {
+            Write-Host "present: $name"
+            continue
+        }
+        Write-Host "downloading: $repo -> $dest (~4.3 GB)"
+        & $SidecarPy -m huggingface_hub.commands.huggingface_cli download $repo --local-dir $dest
+        if ($LASTEXITCODE -ne 0) { Write-Host "model download failed: $repo" -ForegroundColor Red; exit 1 }
+    }
+} else {
+    Say "speech model weights (skipped - rerun without -SkipModels later)"
+}
+
 # ---------- verification ----------
 Say "doctor"
 & $venvPython -m app.doctor
@@ -91,8 +154,9 @@ Remaining manual steps (see docs/onboarding-new-user.md):
      DISABLED (crashes the load on 8 GB cards), start the local server.
   2. Start the app:  .\run_web.ps1 start
      then open:      http://127.0.0.1:8765
-  Voice (Qwen-TTS sidecar) is Linux-only today; Windows installs run
-  chat-only and doctor reports the speech endpoint as skipped.
+  3. Optional voice: .\run-tts.ps1 start
+     (sidecar venv + models come from this script; skip flags
+     -SkipSidecar/-SkipModels leave voice unconfigured)
 "@
 
 exit $doctorCode
