@@ -36,6 +36,7 @@ def model(
     *,
     model_key="chat-model",
     loaded_instance_count=1,
+    loadable=False,
 ):
     return SimpleNamespace(
         provider_id="lmstudio",
@@ -43,6 +44,7 @@ def model(
         loaded=(
             loaded_instance_count > 0
         ),
+        loadable=loadable,
         loaded_instance_count=(
             loaded_instance_count
         ),
@@ -321,6 +323,73 @@ def test_generate_response_refuses_unloaded_chat_model(
         llm.generate_response([])
 
     assert post_calls == []
+
+
+def test_generate_response_allows_unloaded_but_loadable_chat_model(
+    monkeypatch,
+):
+    """
+    llama.cpp router mode: a registered-but-unloaded model passes the
+    guard; the generation request itself triggers the router's lazy
+    load, so no ConnectionError is raised.
+    """
+
+    monkeypatch.setattr(
+        llm,
+        "LM_STUDIO_URL",
+        "http://models.test:1234/v1/chat/completions",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LM_MODEL",
+        "chat-model",
+    )
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [
+                model(
+                    loaded_instance_count=0,
+                    loadable=True,
+                ),
+            ]
+        ),
+    )
+
+    captured = []
+
+    def fake_post(
+        url,
+        *,
+        json,
+        timeout,
+    ):
+        captured.append(
+            {
+                "url": url,
+                "json": json,
+                "timeout": timeout,
+            }
+        )
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        fake_post,
+    )
+
+    llm.generate_response(
+        [
+            {
+                "role": "user",
+                "content": "Hi",
+            },
+        ]
+    )
+
+    assert len(captured) == 1
 
 
 def test_generate_response_refuses_multiple_loaded_instances(

@@ -175,9 +175,9 @@ class LlamaCppModelWorkloadEstimator:
         )
 
         try:
-            served = catalog.list_models()[
-                0
-            ]
+            discovered = tuple(
+                catalog.list_models()
+            )
         except Exception as exc:
             raise (
                 ModelWorkloadEstimationUnavailable(
@@ -186,14 +186,27 @@ class LlamaCppModelWorkloadEstimator:
                 )
             ) from exc
 
-        if served.model_key != model_key:
+        matches = tuple(
+            model
+            for model in discovered
+            if model.model_key == model_key
+        )
+
+        if len(matches) != 1:
+            served_names = ", ".join(
+                model.model_key
+                for model in discovered
+            )
+
             raise (
                 ModelWorkloadEstimationUnavailable(
                     "llama.cpp endpoint serves "
-                    f"'{served.model_key}', not the "
+                    f"'{served_names}', not the "
                     "selected model"
                 )
             )
+
+        served = matches[0]
 
         if (
             served.size_bytes is None

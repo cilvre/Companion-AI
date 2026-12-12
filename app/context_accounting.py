@@ -167,23 +167,12 @@ class HeuristicContextAccountant:
         return _estimate_tokens(messages)
 
 
-def _llamacpp_served_n_ctx(
-    endpoint_url,
-    *,
-    http_get,
-    timeout_seconds,
+def _props_n_ctx(
+    props,
 ):
     """
-    Read llama.cpp served n_ctx from /props. Returns None on any failure.
+    Extract a positive served n_ctx from a llama.cpp /props payload.
     """
-
-    try:
-        props = http_get(
-            f"{_server_root(endpoint_url)}/props",
-            timeout_seconds,
-        )
-    except Exception:
-        return None
 
     if not isinstance(props, dict):
         return None
@@ -205,12 +194,55 @@ def _llamacpp_served_n_ctx(
     return n_ctx
 
 
+def _llamacpp_served_n_ctx(
+    endpoint_url,
+    *,
+    http_get,
+    timeout_seconds,
+    model_name=None,
+):
+    """
+    Read llama.cpp served n_ctx from /props. Returns None on any failure.
+
+    Router-mode endpoints report n_ctx 0 at the top level; when a
+    model_name is given, the served window is read from
+    /props?model=X instead (answers even while the model is unloaded).
+    """
+
+    try:
+        props = http_get(
+            f"{_server_root(endpoint_url)}/props",
+            timeout_seconds,
+        )
+    except Exception:
+        return None
+
+    if (
+        isinstance(props, dict)
+        and props.get("role") == "router"
+        and model_name
+    ):
+        try:
+            from urllib.parse import quote
+
+            props = http_get(
+                f"{_server_root(endpoint_url)}/props"
+                f"?model={quote(model_name, safe='')}",
+                timeout_seconds,
+            )
+        except Exception:
+            return None
+
+    return _props_n_ctx(props)
+
+
 def build_context_accountant(
     provider_id,
     *,
     endpoint_url=None,
     http_get=None,
     timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
+    model_name=None,
 ):
     """
     Return a context accountant for a chat provider.
@@ -229,6 +261,7 @@ def build_context_accountant(
             endpoint_url,
             http_get=http_get,
             timeout_seconds=timeout_seconds,
+            model_name=model_name,
         )
         return HeuristicContextAccountant(window_tokens=window)
 

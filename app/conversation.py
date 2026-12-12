@@ -148,6 +148,7 @@ def _generate_durable_response(
         accountant = build_context_accountant(
             CHAT_PROVIDER_ID,
             endpoint_url=LM_STUDIO_URL,
+            model_name=LM_MODEL,
         )
 
         context = (

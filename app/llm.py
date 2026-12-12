@@ -205,6 +205,13 @@ def _require_loaded_chat_model(
         model.loaded_instance_count
         == 0
     ):
+        if model.loadable:
+            # llama.cpp router mode: the model is registered with
+            # served config but not resident. The generation request
+            # itself triggers the router's lazy load; the request
+            # timeout already covers load latency.
+            return
+
         raise requests.ConnectionError(
             "Selected Chat Model is not loaded. "
             "Automatic loading is disabled."

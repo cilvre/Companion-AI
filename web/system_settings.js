@@ -828,6 +828,16 @@ function renderRoleModelObservation(
   );
 
   if (loadedCount === 0) {
+    if (model.loadable === true) {
+      element.textContent = (
+        `${roleLabel} model: registered with the `
+        + "model server, but not loaded. The first "
+        + "message will load it automatically, which "
+        + "can take up to a minute."
+      );
+      return;
+    }
+
     element.textContent = (
       `${roleLabel} model: visible, but not loaded. `
       + "Load it in the model server before use."

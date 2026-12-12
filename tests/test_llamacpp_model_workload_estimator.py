@@ -210,3 +210,92 @@ def test_calibration_overrides_validate():
         LlamaCppModelWorkloadEstimator(
             http_get="not-callable",
         )
+
+
+# Router-mode estimator behavior: selection must match by model_key
+# across all router entries, and router entries without GGUF meta
+# (size unknown) fail closed honestly instead of guessing.
+
+
+def router_props():
+    return {
+        "role": "router",
+        "model_path": "none",
+        "default_generation_settings": {"n_ctx": 0},
+    }
+
+
+def router_models_two():
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": "qwen3.5-4b",
+                "object": "model",
+                "status": {"value": "loaded"},
+                "architecture": {"input_modalities": ["text"]},
+            },
+            {
+                "id": "hermes-8b",
+                "object": "model",
+                "status": {"value": "unloaded"},
+                "architecture": {"input_modalities": ["text"]},
+            },
+        ],
+    }
+
+
+def router_model_props():
+    return {
+        "default_generation_settings": {"n_ctx": 8192},
+        "model_path": "/data/models/m.gguf",
+        "modalities": {"vision": False},
+    }
+
+
+def router_http():
+    def http_get(url, timeout):
+        if url.endswith("/health"):
+            return health_ok()
+
+        if "/props?model=" in url:
+            return router_model_props()
+
+        if url.endswith("/props"):
+            return router_props()
+
+        if url.endswith("/v1/models"):
+            return router_models_two()
+
+        raise AssertionError(f"unexpected URL {url}")
+
+    return http_get
+
+
+def test_router_selection_matches_any_router_model():
+    """
+    A selection naming the second router entry must pass the
+    model_key check; it then fails closed on unknown size (router
+    entries carry no GGUF meta), not on identity mismatch.
+    """
+
+    estimator = LlamaCppModelWorkloadEstimator(
+        http_get=router_http(),
+    )
+
+    with pytest.raises(ModelWorkloadEstimationUnavailable) as excinfo:
+        estimator.estimate(selection(model_key="hermes-8b"))
+
+    assert "not the selected model" not in str(excinfo.value)
+
+
+def test_router_selection_missing_model_lists_served_names():
+    estimator = LlamaCppModelWorkloadEstimator(
+        http_get=router_http(),
+    )
+
+    with pytest.raises(
+        ModelWorkloadEstimationUnavailable,
+        match="qwen3.5-4b, hermes-8b",
+    ):
+        estimator.estimate(selection(model_key="missing"))

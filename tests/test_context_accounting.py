@@ -118,3 +118,50 @@ def test_vllm_uses_default_window_no_network():
 def test_unknown_provider_default_window():
     acct = build_context_accountant("mystery")
     assert acct.get_context_length() == DEFAULT_CONTEXT_WINDOW_TOKENS
+
+
+def test_llamacpp_router_served_n_ctx_uses_per_model_props():
+    seen = []
+
+    def http_get(url, timeout):
+        seen.append(url)
+
+        if url.endswith("/props"):
+            return {
+                "role": "router",
+                "default_generation_settings": {"n_ctx": 0},
+            }
+
+        if "/props?model=" in url:
+            return {
+                "default_generation_settings": {"n_ctx": 8192},
+            }
+
+        raise AssertionError(url)
+
+    accountant = build_context_accountant(
+        "llamacpp",
+        endpoint_url="http://router.test:10005",
+        http_get=http_get,
+        model_name="qwen",
+    )
+
+    assert accountant.get_context_length() == 8192
+    assert any("model=qwen" in url for url in seen)
+
+
+def test_llamacpp_router_without_model_name_falls_back_default():
+    def http_get(url, timeout):
+        return {
+            "role": "router",
+            "default_generation_settings": {"n_ctx": 0},
+        }
+
+    accountant = build_context_accountant(
+        "llamacpp",
+        endpoint_url="http://router.test:10005",
+        http_get=http_get,
+    )
+
+    # n_ctx 0 is not a usable window; the conservative default applies.
+    assert accountant.get_context_length() == 8192

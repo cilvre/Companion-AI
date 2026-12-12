@@ -97,6 +97,7 @@ class AvailableModel:
     vision: bool = False
     trained_for_tool_use: bool = False
     loaded: bool = False
+    loadable: bool = False
     loaded_instance_count: int = 0
     loaded_instance_identifier: str | None = None
     loaded_load_config: dict | None = None
@@ -162,6 +163,7 @@ class AvailableModel:
             "vision",
             "trained_for_tool_use",
             "loaded",
+            "loadable",
         ):
             value = getattr(
                 self,

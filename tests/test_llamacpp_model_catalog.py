@@ -317,3 +317,219 @@ def test_timeout_validation():
 )
 def test_params_string(value, expected):
     assert _params_string(value) == expected
+
+
+# Router-mode response shapes captured live from llama.cpp b12110
+# (--models-dir + --models-preset) on the 3090box on 2026-12-12.
+
+
+def router_props():
+    return {
+        "role": "router",
+        "max_instances": 4,
+        "models_autoload": True,
+        "model_alias": "llama-server",
+        "model_path": "none",
+        "default_generation_settings": {"params": None, "n_ctx": 0},
+        "build_info": "b12110-cd959bae9",
+    }
+
+
+def router_models(entries):
+    return {"object": "list", "data": list(entries)}
+
+
+def router_entry(
+    model_id,
+    *,
+    status_value="unloaded",
+    input_modalities=("text",),
+):
+    return {
+        "id": model_id,
+        "object": "model",
+        "owned_by": "llamacpp",
+        "status": {
+            "value": status_value,
+            "args": [
+                "llama-server",
+                "--model",
+                f"/data/models/{model_id}.gguf",
+            ],
+        },
+        "architecture": {
+            "input_modalities": list(input_modalities),
+            "output_modalities": ["text"],
+        },
+        "source": "models_dir",
+        "context_length": 262144,
+    }
+
+
+def router_model_props(
+    *,
+    n_ctx=8192,
+    model_path="/data/models/m.gguf",
+    vision=False,
+):
+    return {
+        "default_generation_settings": {"n_ctx": n_ctx},
+        "model_path": model_path,
+        "modalities": {
+            "vision": vision,
+            "video": False,
+            "audio": False,
+        },
+        "build_info": "b12110-cd959bae9",
+    }
+
+
+def router_http_get(*, per_model_props=None, props_error=None):
+    """
+    Fake transport for a router endpoint.
+
+    /props?model=X responses are controlled by per_model_props (dict)
+    or props_error (exception).
+    """
+
+    def http_get(url, timeout):
+        if url.endswith("/health"):
+            return {"status": "ok"}
+
+        if "/props?model=" in url:
+            if props_error is not None:
+                raise props_error
+
+            return (
+                per_model_props
+                if per_model_props is not None
+                else router_model_props()
+            )
+
+        if url.endswith("/props"):
+            return router_props()
+
+        if url.endswith("/v1/models"):
+            return router_models(
+                [
+                    router_entry(
+                        "qwen",
+                        status_value="loaded",
+                    ),
+                    router_entry("hermes"),
+                ]
+            )
+
+        raise AssertionError(f"unexpected URL {url}")
+
+    return http_get
+
+
+def test_router_endpoint_lists_every_model_with_honest_residency():
+    catalog = LlamaCppModelCatalog(
+        "http://router.test:10005",
+        http_get=router_http_get(),
+    )
+
+    models = catalog.list_models()
+
+    assert [m.model_key for m in models] == ["qwen", "hermes"]
+
+    loaded, unloaded = models
+
+    assert loaded.loaded is True
+    assert loaded.loaded_instance_count == 1
+    assert loaded.loadable is True
+    assert loaded.max_context_length == 8192
+    assert loaded.loaded_load_config["model_path"] == "/data/models/m.gguf"
+    assert loaded.loaded_load_config["n_ctx"] == 8192
+
+    assert unloaded.loaded is False
+    assert unloaded.loaded_instance_count == 0
+    assert unloaded.loadable is True
+    assert unloaded.loaded_load_config is None
+    assert unloaded.max_context_length == 8192
+
+
+def test_router_per_model_props_drive_vision_flag():
+    catalog = LlamaCppModelCatalog(
+        "http://router.test:10005",
+        http_get=router_http_get(
+            per_model_props=router_model_props(vision=True),
+        ),
+    )
+
+    models = catalog.list_models()
+
+    assert all(model.vision for model in models)
+
+
+def test_router_per_model_props_failure_falls_back_honestly():
+    catalog = LlamaCppModelCatalog(
+        "http://router.test:10005",
+        http_get=router_http_get(props_error=RuntimeError("boom")),
+    )
+
+    models = catalog.list_models()
+
+    loaded, unloaded = models
+
+    # model_path recovered from status.args; served n_ctx unknown.
+    assert loaded.loaded_load_config == {
+        "model_path": "/data/models/qwen.gguf",
+    }
+    assert loaded.max_context_length is None
+    assert unloaded.loadable is True
+
+
+def test_router_empty_model_list_fails_closed():
+    def http_get(url, timeout):
+        if url.endswith("/v1/models"):
+            return {"data": []}
+
+        if url.endswith("/props"):
+            return router_props()
+
+        return {"status": "ok"}
+
+    catalog = LlamaCppModelCatalog(
+        "http://router.test:10005",
+        http_get=http_get,
+    )
+
+    with pytest.raises(
+        ModelCatalogUnavailable,
+        match="router reported no models",
+    ):
+        catalog.list_models()
+
+
+def test_router_model_path_is_url_quoted():
+    seen = []
+
+    def http_get(url, timeout):
+        seen.append(url)
+
+        if url.endswith("/health"):
+            return {"status": "ok"}
+
+        if url.endswith("/props"):
+            return router_props()
+
+        if url.endswith("/v1/models"):
+            return router_models(
+                [router_entry("my model/v2")]
+            )
+
+        return router_model_props()
+
+    catalog = LlamaCppModelCatalog(
+        "http://router.test:10005",
+        http_get=http_get,
+    )
+
+    catalog.list_models()
+
+    assert any(
+        "model=my%20model%2Fv2" in url for url in seen
+    )

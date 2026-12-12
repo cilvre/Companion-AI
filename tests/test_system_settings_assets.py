@@ -689,6 +689,15 @@ def test_model_observations_report_visibility_and_loaded_state():
         in javascript
     )
 
+    # Router-mode advisory: registered-but-unloaded models lazy-load
+    # on first message instead of requiring a manual load.
+    assert "model.loadable === true" in javascript
+
+    assert (
+        "will load it automatically"
+        in javascript
+    )
+
     assert (
         "visible and loaded."
         in javascript

@@ -11,16 +11,26 @@ read-only HTTP surface:
 Built and response-shapes captured against llama.cpp b12110
 (v0.9.0-dev) live on the Dell on 2026-11-06.
 
-Single-model server mode only: one endpoint serves exactly one model.
-Router mode (--models-dir) is deliberately not supported here; a router
-response with more than one entry fails closed.
+Two server modes are supported, both read-only:
+
+Single-model mode: one endpoint serves exactly one model; /health ok
+is the load evidence.
+
+Router mode (--models-dir): /props reports role "router" and
+/v1/models lists every selectable model with a per-model
+status.value of unloaded/loading/loaded. Each model's served config
+(n_ctx, model_path, modalities) is read from /props?model=X, which
+answers even while the model is unloaded (preset-configured). Loaded
+models are reported loaded with one instance; unloaded models are
+reported not loaded but loadable, meaning the first chat request to
+that model triggers the router's own lazy load.
 
 Discovery is read-only. This catalog never loads, unloads, or otherwise
 mutates provider resources.
 """
 
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -184,6 +194,38 @@ def _display_name_for_model_id(
     return model_id
 
 
+def _model_path_from_status_args(
+    status,
+):
+    """
+    Recover the --model path from a router status.args list.
+
+    Router /v1/models entries include the full launch argument list
+    per model; when the per-model props read fails this still names
+    the GGUF file honestly. Returns None when absent.
+    """
+
+    if not isinstance(status, dict):
+        return None
+
+    args = status.get("args")
+
+    if not isinstance(args, list):
+        return None
+
+    for index, arg in enumerate(args):
+        if arg in ("--model", "-m") and index + 1 < len(args):
+            candidate = args[index + 1]
+
+            if (
+                isinstance(candidate, str)
+                and candidate.strip()
+            ):
+                return candidate.strip()
+
+    return None
+
+
 class LlamaCppModelCatalog:
     """
     Read-only llama.cpp model discovery for one llama-server endpoint.
@@ -290,11 +332,186 @@ class LlamaCppModelCatalog:
                 "llama.cpp server is not ready"
             )
 
+        if isinstance(props, dict) and props.get("role") == "router":
+            return self._router_models(models)
+
         return (
             self._available_model(
                 props=props,
                 models=models,
             ),
+        )
+
+    def _router_models(
+        self,
+        models,
+    ):
+        """
+        Enumerate every model offered by a router endpoint.
+
+        Router /v1/models entries carry identity, load status, and
+        architecture, but no GGUF meta block; per-model served config
+        comes from /props?model=X. A model whose per-model props read
+        fails is still listed (honestly unknown config) rather than
+        dropped, because the router itself proved the model exists.
+        """
+
+        data = (
+            models.get("data")
+            if isinstance(models, dict)
+            else None
+        )
+
+        if not isinstance(data, list) or not data:
+            raise ModelCatalogUnavailable(
+                "llama.cpp router reported no models"
+            )
+
+        discovered = []
+
+        for entry in data:
+            if not isinstance(entry, dict):
+                raise ModelCatalogUnavailable(
+                    "llama.cpp /v1/models entry is invalid"
+                )
+
+            model_id = entry.get("id")
+
+            if (
+                not isinstance(model_id, str)
+                or not model_id.strip()
+            ):
+                raise ModelCatalogUnavailable(
+                    "llama.cpp model identity is missing"
+                )
+
+            discovered.append(
+                self._router_available_model(
+                    model_id.strip(),
+                    entry,
+                )
+            )
+
+        return tuple(discovered)
+
+    def _router_available_model(
+        self,
+        model_id,
+        entry,
+    ):
+        status = entry.get("status")
+
+        status_value = (
+            status.get("value")
+            if isinstance(status, dict)
+            else None
+        )
+
+        loaded = status_value == "loaded"
+
+        per_model_props = None
+
+        try:
+            candidate = self._get_json(
+                f"/props?model={quote(model_id, safe='')}"
+            )
+
+            if isinstance(candidate, dict):
+                per_model_props = candidate
+
+        except Exception:
+            per_model_props = None
+
+        model_path = None
+        served_n_ctx = None
+        vision = None
+        build_info = None
+
+        if per_model_props is not None:
+            candidate_path = per_model_props.get("model_path")
+
+            if (
+                isinstance(candidate_path, str)
+                and candidate_path.strip()
+            ):
+                model_path = candidate_path.strip()
+
+            generation_settings = per_model_props.get(
+                "default_generation_settings"
+            )
+
+            if isinstance(generation_settings, dict):
+                served_n_ctx = _positive_int_or_none(
+                    generation_settings.get("n_ctx")
+                )
+
+            modalities = per_model_props.get("modalities")
+
+            if isinstance(modalities, dict):
+                vision = bool(modalities.get("vision"))
+
+            candidate_build = per_model_props.get("build_info")
+
+            if (
+                isinstance(candidate_build, str)
+                and candidate_build.strip()
+            ):
+                build_info = candidate_build.strip()
+
+        if model_path is None:
+            model_path = _model_path_from_status_args(status)
+
+        if vision is None:
+            architecture = entry.get("architecture")
+
+            input_modalities = (
+                architecture.get("input_modalities")
+                if isinstance(architecture, dict)
+                else None
+            )
+
+            vision = (
+                isinstance(input_modalities, list)
+                and "image" in input_modalities
+            )
+
+        meta = entry.get("meta")
+
+        if not isinstance(meta, dict):
+            meta = {}
+
+        load_config = None
+
+        if loaded:
+            load_config = {}
+
+            if model_path:
+                load_config["model_path"] = model_path
+
+            if served_n_ctx is not None:
+                load_config["n_ctx"] = served_n_ctx
+
+            if build_info:
+                load_config["build_info"] = build_info
+
+            load_config = load_config or None
+
+        return AvailableModel(
+            provider_id=DEFAULT_PROVIDER_ID,
+            endpoint_url=self.endpoint_url,
+            model_key=model_id,
+            display_name=model_id,
+            size_bytes=_positive_int_or_none(meta.get("size")),
+            params_string=_params_string(meta.get("n_params")),
+            max_context_length=served_n_ctx,
+            format="gguf",
+            vision=vision,
+            trained_for_tool_use=False,
+            loaded=loaded,
+            loadable=True,
+            loaded_instance_count=1 if loaded else 0,
+            loaded_instance_identifier=None,
+            loaded_load_config=load_config,
         )
 
     def _available_model(
