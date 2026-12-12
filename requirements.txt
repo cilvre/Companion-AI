@@ -14,7 +14,7 @@
 # resolve. Without the win32 clause, silero-vad drags in an unpinned
 # PyPI torch on Windows.
 faster-whisper==1.2.1
-av==18.1.0
+av==18.1.1
 lmstudio==1.5.0
 numpy==2.5.2
 requests==2.34.2
