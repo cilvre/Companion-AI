@@ -148,12 +148,6 @@ from app.creator.ready_greeting_state import (
     CreatorReadyGreetingState,
     CreatorReadyGreetingStatus,
 )
-from app.creator.voice_selection import (
-    DeferredVoiceSelection,
-    ClonedVoiceSelection,
-    ExistingVoiceSelection,
-    VoiceSelection,
-)
 from app.creator.voice_resolution import (
     CreatorVoiceSetupResolution,
 )
@@ -1131,19 +1125,6 @@ class CompanionCreatorWebState:
                         draft
                         .review_synthesis_edited
                     ),
-                )
-
-            if (
-                review is not None
-                and draft.review_voice_selection
-                is not None
-            ):
-                review = (
-                    review
-                    .with_voice_selection(
-                        draft
-                        .review_voice_selection
-                    )
                 )
 
             self._session = session

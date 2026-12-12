@@ -55,10 +55,6 @@ from app.creator.voice_audition import (
     CreatorVoiceAuditionResult,
     DEFAULT_CREATOR_VOICE_AUDITION_TEXT,
 )
-from app.creator.voice_selection import (
-    ExistingVoiceSelection,
-)
-
 from app.creator.catalog import (
     DEFAULT_CREATOR_QUESTIONNAIRE,
 )

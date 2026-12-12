@@ -83,10 +83,6 @@ def test_creator_voice_setup_state_autosaves_and_restores(
         == resolution
     )
 
-    assert (
-        saved.review_voice_selection
-        is None
-    )
 
     resumed = chooser.CompanionCreatorWebState(
         FakeCreatorSynthesisBackend(),
@@ -119,10 +115,6 @@ def test_creator_voice_setup_state_autosaves_and_restores(
 
     assert review is not None
 
-    assert (
-        review.voice_selection
-        is None
-    )
 
     serialized = (
         resumed.serialized_state()
@@ -218,12 +210,6 @@ def test_browser_creator_installed_voice_selection_route_is_not_exposed(
         )
     )
 
-    assert (
-        creator_state
-        .review()
-        .voice_selection
-        is None
-    )
 
 
 
@@ -353,10 +339,6 @@ def test_browser_creator_generated_voice_candidates_are_read_only_and_opaque(
             draft_id
         )
 
-        assert (
-            before.review_voice_selection
-            is None
-        )
 
         payload = read_json(
             server,
@@ -420,22 +402,12 @@ def test_browser_creator_generated_voice_candidates_are_read_only_and_opaque(
             draft_id
         )
 
-        assert (
-            after.review_voice_selection
-            is None
-        )
 
         assert (
             after.updated_at
             == before.updated_at
         )
 
-        assert (
-            creator_state
-            .review()
-            .voice_selection
-            is None
-        )
 
     finally:
         server.shutdown()
@@ -633,10 +605,6 @@ def test_browser_creator_generated_voice_candidate_audition_is_read_only(
             draft_id
         )
 
-        assert (
-            before.review_voice_selection
-            is None
-        )
 
         catalog = read_json(
             server,
@@ -723,21 +691,11 @@ def test_browser_creator_generated_voice_candidate_audition_is_read_only(
             DEFAULT_CREATOR_VOICE_AUDITION_TEXT
         )
 
-        assert (
-            creator_state
-            .review()
-            .voice_selection
-            is None
-        )
 
         after = store.load(
             draft_id
         )
 
-        assert (
-            after.review_voice_selection
-            is None
-        )
 
         assert (
             after.updated_at
@@ -771,12 +729,6 @@ def test_browser_creator_generated_voice_candidate_audition_is_read_only(
             auditioner.calls
         ) == 1
 
-        assert (
-            creator_state
-            .review()
-            .voice_selection
-            is None
-        )
 
     finally:
         server.shutdown()
@@ -905,17 +857,7 @@ def test_browser_creator_generated_voice_candidate_audition_fails_closed_without
             creator_state.draft_id()
         )
 
-        assert (
-            creator_state
-            .review()
-            .voice_selection
-            is None
-        )
 
-        assert (
-            after.review_voice_selection
-            is None
-        )
 
         assert (
             after.updated_at
@@ -988,12 +930,6 @@ def test_browser_creator_installed_voice_audition_route_is_not_exposed(
         == before.voice_setup_resolution
     )
 
-    assert (
-        creator_state
-        .review()
-        .voice_selection
-        is None
-    )
 
 
 
@@ -1394,12 +1330,6 @@ def test_browser_creator_voice_design_generates_opaque_temporary_candidate(
             )
         )
 
-        assert (
-            creator_state
-            .review()
-            .voice_selection
-            is None
-        )
 
         after = store.load(
             draft_id

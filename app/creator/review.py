@@ -14,11 +14,6 @@ from app.creator.synthesis import (
     PersonaSynthesisResult,
     SYNTHESIS_RESULT_FIELDS,
 )
-from app.creator.voice_selection import (
-    VoiceSelection,
-)
-
-
 @dataclass(frozen=True)
 class CompanionCreationReview:
     """
@@ -35,7 +30,6 @@ class CompanionCreationReview:
 
     draft: CompanionCreationDraft
     synthesis: PersonaSynthesisResult
-    voice_selection: VoiceSelection | None = None
 
     synthesis_edited: bool = False
 
@@ -59,18 +53,6 @@ class CompanionCreationReview:
         ):
             raise TypeError(
                 "synthesis must be a PersonaSynthesisResult"
-            )
-
-        if (
-            self.voice_selection is not None
-            and not isinstance(
-                self.voice_selection,
-                VoiceSelection,
-            )
-        ):
-            raise TypeError(
-                "voice_selection must be an existing, "
-                "cloned, or deferred voice selection"
             )
 
         if not isinstance(
@@ -106,58 +88,6 @@ class CompanionCreationReview:
         return render_runtime_prompt(
             self.draft.display_name,
             self.synthesis,
-        )
-
-    @property
-    def voice_setup_resolved(
-        self,
-    ):
-        """
-        True after the user has made an explicit Voice Setup choice.
-
-        None means Voice Setup is still unresolved. Existing, cloned,
-        and deferred selections are all explicit completed decisions.
-        """
-
-        return (
-            self.voice_selection
-            is not None
-        )
-
-    @property
-    def has_voice_selection(
-        self,
-    ):
-        """
-        Backward-compatible alias for an explicit Voice Setup choice.
-        """
-
-        return self.voice_setup_resolved
-
-    def with_voice_selection(
-        self,
-        voice_selection,
-    ):
-        if not isinstance(
-            voice_selection,
-            VoiceSelection,
-        ):
-            raise TypeError(
-                "voice_selection must be an existing, "
-                "cloned, or deferred voice selection"
-            )
-
-        return replace(
-            self,
-            voice_selection=voice_selection,
-        )
-
-    def without_voice_selection(
-        self,
-    ):
-        return replace(
-            self,
-            voice_selection=None,
         )
 
     def with_synthesis_result(

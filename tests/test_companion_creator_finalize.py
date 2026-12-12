@@ -9,7 +9,6 @@ from app.creator.draft import (
     StartingContextBlueprint,
 )
 from app.creator.finalize import (
-    MaterializedVoiceAsset,
     derive_companion_id,
     finalize_creation_review,
 )
@@ -22,12 +21,6 @@ from app.creator.review import (
 )
 from app.creator.synthesis import (
     PersonaSynthesisResult,
-)
-from app.creator.voice_selection import (
-    DeferredVoiceSelection,
-    ClonedVoiceSelection,
-    ExistingVoiceSelection,
-    VoiceCloneSample,
 )
 from app.creator.voice_identity import (
     CanonicalVoiceIdentity,
@@ -109,26 +102,6 @@ def synthesis():
     )
 
 
-def existing_voice():
-    return ExistingVoiceSelection(
-        provider_id="local-speech",
-        voice_id="rowan-voice",
-        display_name="Rowan Voice",
-    )
-
-
-def clone_voice():
-    return ClonedVoiceSelection(
-        sample=VoiceCloneSample(
-            upload_id="upload-123",
-            original_filename="reference.wav",
-            duration_seconds=12.0,
-            media_type="audio/wav",
-        ),
-        permission_confirmed=True,
-    )
-
-
 def canonical_voice_identity():
     return CanonicalVoiceIdentity(
         canonical_voice_id=(
@@ -157,7 +130,6 @@ def ready_voice_delivery():
 
 
 def review_with_voice(
-    voice,
     *,
     creation_draft=None,
 ):
@@ -167,7 +139,27 @@ def review_with_voice(
             or draft()
         ),
         synthesis=synthesis(),
-        voice_selection=voice,
+    )
+
+
+def finalize_with_ready_delivery(
+    review,
+    **kwargs,
+):
+    """Finalize through the canonical accepted-voice path."""
+
+    return finalize_creation_review(
+        review,
+        voice_resolution=(
+            CreatorVoiceSetupResolution
+            .accepted(
+                canonical_voice_identity()
+            )
+        ),
+        voice_delivery_state=(
+            ready_voice_delivery()
+        ),
+        **kwargs,
     )
 
 
@@ -215,39 +207,6 @@ def test_canonical_resolution_finalizes_with_ready_runtime_delivery():
     assert (
         seed.voice_name
         != voice.canonical_voice_id
-    )
-
-def test_resolution_is_authoritative_over_legacy_review_selection():
-    voice = canonical_voice_identity()
-
-    seed = finalize_creation_review(
-        review_with_voice(
-            existing_voice()
-        ),
-        voice_resolution=(
-            CreatorVoiceSetupResolution
-            .accepted(
-                voice
-            )
-        ),
-        voice_delivery_state=(
-            ready_voice_delivery()
-        ),
-    )
-
-    assert (
-        seed.canonical_voice
-        == voice
-    )
-
-    assert (
-        seed.voice_provider
-        == "qwen"
-    )
-
-    assert (
-        seed.voice_name
-        == "runtime-rowan-001"
     )
 
 def test_canonical_resolution_rejects_missing_runtime_delivery():
@@ -333,20 +292,6 @@ def test_non_voice_resolution_rejects_started_runtime_delivery():
         )
 
 
-def test_legacy_finalization_rejects_new_delivery_state():
-    with pytest.raises(
-        ValueError,
-        match="only valid when voice_resolution",
-    ):
-        finalize_creation_review(
-            review_with_voice(
-                existing_voice()
-            ),
-            voice_delivery_state=(
-                ready_voice_delivery()
-            ),
-        )
-
 @pytest.mark.parametrize(
     "resolution,expected",
     (
@@ -415,36 +360,6 @@ def test_unresolved_voice_resolution_cannot_finalize():
         )
 
 
-def test_resolution_path_rejects_materialized_voice_asset():
-    review = CompanionCreationReview(
-        draft=draft(),
-        synthesis=synthesis(),
-    )
-
-    with pytest.raises(
-        ValueError,
-        match="materialized_voice is not valid",
-    ):
-        finalize_creation_review(
-            review,
-            voice_resolution=(
-                CreatorVoiceSetupResolution
-                .accepted(
-                    canonical_voice_identity()
-                )
-            ),
-            materialized_voice=(
-                MaterializedVoiceAsset(
-                    provider_id="speech",
-                    voice_id="runtime-asset",
-                )
-            ),
-            voice_delivery_state=(
-                ready_voice_delivery()
-            ),
-        )
-
-
 def test_resolution_path_requires_structured_resolution():
     review = CompanionCreationReview(
         draft=draft(),
@@ -463,12 +378,10 @@ def test_resolution_path_requires_structured_resolution():
         )
 
 
-def test_existing_voice_review_finalizes_to_companion_seed():
-    review = review_with_voice(
-        existing_voice()
-    )
+def test_accepted_voice_finalizes_to_companion_seed():
+    review = review_with_voice()
 
-    seed = finalize_creation_review(
+    seed = finalize_with_ready_delivery(
         review
     )
 
@@ -478,12 +391,12 @@ def test_existing_voice_review_finalizes_to_companion_seed():
 
     assert (
         seed.voice_provider
-        == "local-speech"
+        == "qwen"
     )
 
     assert (
         seed.voice_name
-        == "rowan-voice"
+        == "runtime-rowan-001"
     )
 
     assert (
@@ -496,9 +409,7 @@ def test_existing_voice_review_finalizes_to_companion_seed():
 
 def test_finalization_uses_reviewed_prompt():
     review = (
-        review_with_voice(
-            existing_voice()
-        )
+        review_with_voice()
         .with_synthesis_edits(
             personality=(
                 "Rowan is warm but distinctly "
@@ -507,7 +418,7 @@ def test_finalization_uses_reviewed_prompt():
         )
     )
 
-    seed = finalize_creation_review(
+    seed = finalize_with_ready_delivery(
         review
     )
 
@@ -519,10 +430,8 @@ def test_finalization_uses_reviewed_prompt():
 
 
 def test_finalization_maps_starting_context_domains():
-    seed = finalize_creation_review(
-        review_with_voice(
-            existing_voice()
-        )
+    seed = finalize_with_ready_delivery(
+        review_with_voice()
     )
 
     assert seed.user_memories == (
@@ -565,10 +474,8 @@ def test_finalization_maps_starting_context_domains():
 
 
 def test_persona_and_synthesis_do_not_become_seed_memories():
-    seed = finalize_creation_review(
-        review_with_voice(
-            existing_voice()
-        )
+    seed = finalize_with_ready_delivery(
+        review_with_voice()
     )
 
     values = tuple(
@@ -596,83 +503,15 @@ def test_persona_and_synthesis_do_not_become_seed_memories():
     )
 
 
-def test_existing_voice_rejects_materialized_clone_asset():
-    with pytest.raises(
-        ValueError,
-        match="only valid for a cloned voice",
-    ):
-        finalize_creation_review(
-            review_with_voice(
-                existing_voice()
-            ),
-            materialized_voice=(
-                MaterializedVoiceAsset(
-                    provider_id="speech",
-                    voice_id="generated",
-                    source_upload_id="upload-123",
-                )
-            ),
-        )
-
-
-def test_clone_cannot_finalize_before_materialization():
-    with pytest.raises(
-        ValueError,
-        match="must be materialized",
-    ):
-        finalize_creation_review(
-            review_with_voice(
-                clone_voice()
-            )
-        )
-
-
-def test_clone_rejects_materialized_asset_from_other_upload():
-    materialized = MaterializedVoiceAsset(
-        provider_id="speech",
-        voice_id="generated-rowan",
-        source_upload_id="different-upload",
-    )
-
-    with pytest.raises(
-        ValueError,
-        match="does not match",
-    ):
-        finalize_creation_review(
-            review_with_voice(
-                clone_voice()
-            ),
-            materialized_voice=materialized,
-        )
-
-
-def test_materialized_clone_finalizes_to_concrete_voice():
-    materialized = MaterializedVoiceAsset(
-        provider_id="speech",
-        voice_id="generated-rowan",
-        source_upload_id="upload-123",
-    )
-
-    seed = finalize_creation_review(
-        review_with_voice(
-            clone_voice()
-        ),
-        materialized_voice=materialized,
-    )
-
-    assert seed.voice_provider == "speech"
-    assert seed.voice_name == "generated-rowan"
-
-
-def test_voice_is_required_before_finalization():
+def test_voice_resolution_is_required():
     review = CompanionCreationReview(
         draft=draft(),
         synthesis=synthesis(),
     )
 
     with pytest.raises(
-        ValueError,
-        match="voice must be selected",
+        TypeError,
+        match="voice_resolution",
     ):
         finalize_creation_review(
             review
@@ -680,10 +519,8 @@ def test_voice_is_required_before_finalization():
 
 
 def test_companion_id_can_be_overridden_explicitly():
-    seed = finalize_creation_review(
-        review_with_voice(
-            existing_voice()
-        ),
+    seed = finalize_with_ready_delivery(
+        review_with_voice(),
         companion_id="rowan-private",
     )
 
@@ -691,10 +528,8 @@ def test_companion_id_can_be_overridden_explicitly():
 
 
 def test_default_companion_id_is_derived_from_display_name():
-    seed = finalize_creation_review(
-        review_with_voice(
-            existing_voice()
-        )
+    seed = finalize_with_ready_delivery(
+        review_with_voice()
     )
 
     assert seed.id == "rowan-vale"
@@ -724,9 +559,8 @@ def test_first_meeting_does_not_manufacture_history():
         ),
     )
 
-    seed = finalize_creation_review(
+    seed = finalize_with_ready_delivery(
         review_with_voice(
-            existing_voice(),
             creation_draft=creation_draft,
         )
     )
@@ -746,25 +580,17 @@ def test_first_meeting_does_not_manufacture_history():
     )
 
 
-def test_materialized_voice_asset_normalizes_identifiers():
-    value = MaterializedVoiceAsset(
-        provider_id="  speech ",
-        voice_id=" generated-rowan ",
-        source_upload_id=" upload-123 ",
-    )
-
-    assert value.provider_id == "speech"
-    assert value.voice_id == "generated-rowan"
-    assert value.source_upload_id == "upload-123"
-
-
 def test_finalizer_requires_structured_review():
     with pytest.raises(
         TypeError,
         match="CompanionCreationReview",
     ):
         finalize_creation_review(
-            {}
+            {},
+            voice_resolution=(
+                CreatorVoiceSetupResolution
+                .deferred()
+            ),
         )
 
 
@@ -810,39 +636,10 @@ def test_explicit_companion_id_remains_strictly_validated():
         ValueError,
         match="Invalid companion id",
     ):
-        finalize_creation_review(
-            review_with_voice(
-                existing_voice()
-            ),
+        finalize_with_ready_delivery(
+            review_with_voice(),
             companion_id="Rowan Vale",
         )
 
 
 
-def test_deferred_voice_finalizes_without_voice_config():
-    seed = finalize_creation_review(
-        review_with_voice(
-            DeferredVoiceSelection()
-        )
-    )
-
-    assert seed.voice_provider is None
-    assert seed.voice_name is None
-
-
-def test_deferred_voice_rejects_materialized_voice_asset():
-    with pytest.raises(
-        ValueError,
-        match="not valid for a deferred voice",
-    ):
-        finalize_creation_review(
-            review_with_voice(
-                DeferredVoiceSelection()
-            ),
-            materialized_voice=(
-                MaterializedVoiceAsset(
-                    provider_id="speech",
-                    voice_id="unexpected",
-                )
-            ),
-        )

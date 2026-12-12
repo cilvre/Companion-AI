@@ -48,11 +48,6 @@ from app.creator.session import (
 from app.creator.synthesis import (
     PersonaSynthesisResult,
 )
-from app.creator.voice_selection import (
-    ClonedVoiceSelection,
-    ExistingVoiceSelection,
-    VoiceCloneSample,
-)
 from app.creator.ready_greeting_state import (
     CreatorReadyGreetingState,
 )
@@ -833,9 +828,7 @@ def test_creator_draft_rejects_display_name_drift():
         )
 
 
-def review_ready_draft_with_voice(
-    voice_selection,
-):
+def review_ready_draft_with_voice():
     session, revisions = (
         complete_questionnaire_revisions()
     )
@@ -915,18 +908,13 @@ def review_ready_draft_with_voice(
             review_synthesis
         ),
         review_synthesis_edited=False,
-        review_voice_selection=(
-            voice_selection
-        ),
     )
 
 
 def schema_two_payload(
     voice_selection,
 ):
-    draft = review_ready_draft_with_voice(
-        None
-    )
+    draft = review_ready_draft_with_voice()
 
     payload = json.loads(
         json.dumps(
@@ -972,9 +960,7 @@ def test_creator_draft_round_trips_ready_greeting():
     )
 
     draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
+        review_ready_draft_with_voice(),
         ready_greeting_state=(
             greeting_state
         ),
@@ -1049,9 +1035,7 @@ def test_creator_draft_rejects_invalid_ready_greeting(
         error_type
     ):
         replace(
-            review_ready_draft_with_voice(
-                None
-            ),
+            review_ready_draft_with_voice(),
             ready_greeting=(
                 ready_greeting
             ),
@@ -1064,9 +1048,7 @@ def test_creator_draft_ready_greeting_requires_ready_state():
         match="requires ready lifecycle state",
     ):
         replace(
-            review_ready_draft_with_voice(
-                None
-            ),
+            review_ready_draft_with_voice(),
             ready_greeting="Hello.",
         )
 
@@ -1077,9 +1059,7 @@ def test_creator_draft_ready_state_requires_greeting_text():
         match="requires persisted greeting text",
     ):
         replace(
-            review_ready_draft_with_voice(
-                None
-            ),
+            review_ready_draft_with_voice(),
             ready_greeting_state=(
                 CreatorReadyGreetingState
                 .succeeded(
@@ -1112,9 +1092,7 @@ def test_creator_draft_round_trips_ready_delivery_state():
     )
 
     draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
+        review_ready_draft_with_voice(),
         voice_setup_resolution=(
             CreatorVoiceSetupResolution
             .accepted(
@@ -1151,9 +1129,7 @@ def test_creator_draft_restores_inflight_delivery_as_interrupted():
     )
 
     draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
+        review_ready_draft_with_voice(),
         voice_setup_resolution=(
             CreatorVoiceSetupResolution
             .accepted(
@@ -1213,9 +1189,7 @@ def test_creator_draft_rejects_delivery_without_canonical_voice(
         match="accepted canonical voice",
     ):
         replace(
-            review_ready_draft_with_voice(
-                None
-            ),
+            review_ready_draft_with_voice(),
             voice_setup_resolution=resolution,
             voice_delivery_state=(
                 CreatorVoiceDeliveryState
@@ -1262,9 +1236,7 @@ def test_creator_draft_round_trips_voice_setup_state():
     )
 
     draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
+        review_ready_draft_with_voice(),
         voice_setup_workspace=(
             workspace
         ),
@@ -1337,10 +1309,6 @@ def test_creator_draft_round_trips_voice_setup_state():
         == resolution
     )
 
-    assert (
-        restored.review_voice_selection
-        is None
-    )
 
 
 @pytest.mark.parametrize(
@@ -1356,9 +1324,7 @@ def test_creator_draft_round_trips_non_voice_resolution(
     resolution,
 ):
     draft = replace(
-        review_ready_draft_with_voice(
-            None
-        ),
+        review_ready_draft_with_voice(),
         voice_setup_resolution=(
             resolution
         ),
@@ -1429,10 +1395,6 @@ def test_creator_draft_migrates_schema_two_voice_to_unresolved(
         == CreatorVoiceSetupResolution()
     )
 
-    assert (
-        restored.review_voice_selection
-        is None
-    )
 
 
 def test_creator_draft_migrates_schema_two_deferred_voice():
@@ -1462,10 +1424,6 @@ def test_creator_draft_migrates_schema_two_deferred_voice():
         )
     )
 
-    assert (
-        restored.review_voice_selection
-        is None
-    )
 
 
 
@@ -1495,13 +1453,7 @@ def test_creator_draft_rejects_unknown_schema_two_voice_selection_field():
 
 
 def test_creator_draft_restores_legacy_cleared_inner_life():
-    draft = review_ready_draft_with_voice(
-        ExistingVoiceSelection(
-            provider_id="speech-provider",
-            voice_id="warm-voice",
-            display_name="Warm Voice",
-        )
-    )
+    draft = review_ready_draft_with_voice()
 
     payload = json.loads(
         json.dumps(

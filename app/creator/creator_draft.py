@@ -48,13 +48,6 @@ from app.creator.synthesis import (
 from app.creator.ready_greeting_state import (
     CreatorReadyGreetingState,
 )
-from app.creator.voice_selection import (
-    ClonedVoiceSelection,
-    DeferredVoiceSelection,
-    ExistingVoiceSelection,
-    VoiceCloneSample,
-    VoiceSelection,
-)
 from app.creator.voice_delivery import (
     CreatorVoiceDeliveryState,
     mark_voice_delivery_interrupted,
@@ -1330,188 +1323,6 @@ def _synthesis_from_mapping(
     )
 
 
-def _voice_selection_to_mapping(
-    value,
-):
-    if value is None:
-        return None
-
-    if isinstance(
-        value,
-        ExistingVoiceSelection,
-    ):
-        return {
-            "kind": value.kind.value,
-            "provider_id": value.provider_id,
-            "voice_id": value.voice_id,
-            "display_name": value.display_name,
-        }
-
-    if isinstance(
-        value,
-        DeferredVoiceSelection,
-    ):
-        return {
-            "kind": value.kind.value,
-        }
-
-    if isinstance(
-        value,
-        ClonedVoiceSelection,
-    ):
-        return {
-            "kind": value.kind.value,
-            "sample": {
-                "upload_id": (
-                    value.sample.upload_id
-                ),
-                "original_filename": (
-                    value
-                    .sample
-                    .original_filename
-                ),
-                "duration_seconds": (
-                    value
-                    .sample
-                    .duration_seconds
-                ),
-                "media_type": (
-                    value.sample.media_type
-                ),
-            },
-            "permission_confirmed": (
-                value.permission_confirmed
-            ),
-        }
-
-    raise TypeError(
-        "voice selection must be an existing, "
-        "cloned, or deferred voice selection"
-    )
-
-
-def _voice_selection_from_mapping(
-    value,
-):
-    if value is None:
-        return None
-
-    if not isinstance(
-        value,
-        Mapping,
-    ):
-        raise TypeError(
-            "creator draft voice selection "
-            "must be an object or null"
-        )
-
-    kind = value.get(
-        "kind"
-    )
-
-    if kind == "existing":
-        _require_exact_keys(
-            value,
-            {
-                "kind",
-                "provider_id",
-                "voice_id",
-                "display_name",
-            },
-            label=(
-                "creator draft existing "
-                "voice selection"
-            ),
-        )
-
-        return ExistingVoiceSelection(
-            provider_id=value[
-                "provider_id"
-            ],
-            voice_id=value[
-                "voice_id"
-            ],
-            display_name=value[
-                "display_name"
-            ],
-        )
-
-    if kind == "clone":
-        _require_exact_keys(
-            value,
-            {
-                "kind",
-                "sample",
-                "permission_confirmed",
-            },
-            label=(
-                "creator draft cloned "
-                "voice selection"
-            ),
-        )
-
-        sample_value = value[
-            "sample"
-        ]
-
-        _require_exact_keys(
-            sample_value,
-            {
-                "upload_id",
-                "original_filename",
-                "duration_seconds",
-                "media_type",
-            },
-            label=(
-                "creator draft voice "
-                "clone sample"
-            ),
-        )
-
-        return ClonedVoiceSelection(
-            sample=VoiceCloneSample(
-                upload_id=sample_value[
-                    "upload_id"
-                ],
-                original_filename=(
-                    sample_value[
-                        "original_filename"
-                    ]
-                ),
-                duration_seconds=(
-                    sample_value[
-                        "duration_seconds"
-                    ]
-                ),
-                media_type=sample_value[
-                    "media_type"
-                ],
-            ),
-            permission_confirmed=value[
-                "permission_confirmed"
-            ],
-        )
-
-    if kind == "deferred":
-        _require_exact_keys(
-            value,
-            {
-                "kind",
-            },
-            label=(
-                "creator draft deferred "
-                "voice selection"
-            ),
-        )
-
-        return DeferredVoiceSelection()
-
-    raise ValueError(
-        "unsupported creator draft "
-        "voice selection kind"
-    )
-
-
 def _voice_setup_resolution_to_mapping(
     value,
 ):
@@ -1559,6 +1370,81 @@ def _voice_setup_resolution_to_mapping(
             else None
         ),
     }
+
+
+def _migrate_legacy_voice_selection(value):
+    """
+    Validate a schema-2 review voice selection and report deferral.
+
+    Schema 2 stored an explicit voice selection on the review. Only
+    the explicit deferral still maps onto the canonical Voice Setup
+    resolution; existing and clone selections had no canonical
+    equivalent and leave Voice Setup unresolved. Shape validation
+    stays fail-closed so malformed legacy drafts never load silently.
+    """
+
+    if value is None:
+        return False
+
+    if not isinstance(
+        value,
+        Mapping,
+    ):
+        raise TypeError(
+            "creator draft voice selection "
+            "must be an object or null"
+        )
+
+    kind = value.get(
+        "kind"
+    )
+
+    if kind == "existing":
+        _require_exact_keys(
+            value,
+            {
+                "kind",
+                "provider_id",
+                "voice_id",
+                "display_name",
+            },
+            label=(
+                "creator draft existing "
+                "voice selection"
+            ),
+        )
+        return False
+
+    if kind == "clone":
+        _require_exact_keys(
+            value,
+            {
+                "kind",
+                "sample",
+                "permission_confirmed",
+            },
+            label=(
+                "creator draft cloned "
+                "voice selection"
+            ),
+        )
+        return False
+
+    if kind == "deferred":
+        _require_exact_keys(
+            value,
+            {"kind"},
+            label=(
+                "creator draft deferred "
+                "voice selection"
+            ),
+        )
+        return True
+
+    raise ValueError(
+        "unsupported creator draft "
+        "voice selection kind"
+    )
 
 
 def _voice_setup_resolution_from_mapping(
@@ -1662,13 +1548,6 @@ class CreatorDraft:
     ) = None
 
     review_synthesis_edited: bool = False
-
-    # Transitional compatibility surface for legacy callers only.
-    # Schema 3 never serializes this field.
-    review_voice_selection: (
-        VoiceSelection
-        | None
-    ) = None
 
     voice_setup_workspace: (
         CreatorVoiceSetupWorkspace
@@ -1852,30 +1731,6 @@ class CreatorDraft:
             raise ValueError(
                 "review cannot be marked edited "
                 "without review synthesis"
-            )
-
-        if (
-            self.review_voice_selection
-            is not None
-            and not isinstance(
-                self.review_voice_selection,
-                VoiceSelection,
-            )
-        ):
-            raise TypeError(
-                "review_voice_selection must be "
-                "an existing, cloned, or deferred "
-                "voice selection or None"
-            )
-
-        if (
-            self.review_synthesis is None
-            and self.review_voice_selection
-            is not None
-        ):
-            raise ValueError(
-                "voice selection requires "
-                "review synthesis"
             )
 
         if not isinstance(
@@ -2276,7 +2131,6 @@ class CreatorDraft:
                 if review is not None
                 else False
             ),
-            review_voice_selection=None,
             voice_setup_workspace=(
                 voice_setup_workspace
             ),
@@ -2481,7 +2335,7 @@ class CreatorDraft:
 
         review_synthesis = None
         review_synthesis_edited = False
-        legacy_voice_selection = None
+        legacy_deferred = False
 
         if review_value is not None:
             expected_review_fields = {
@@ -2554,11 +2408,14 @@ class CreatorDraft:
             )
 
             if schema_version == 2:
-                legacy_voice_selection = (
-                    _voice_selection_from_mapping(
-                        review_value[
-                            "voice_selection"
-                        ]
+                # v2 stored a voice selection on the review; the
+                # only state that still maps onto the canonical
+                # resolution is the explicit deferral. Existing and
+                # clone selections had no canonical equivalent and
+                # leave Voice Setup unresolved, as before.
+                legacy_deferred = _migrate_legacy_voice_selection(
+                    review_value.get(
+                        "voice_selection"
                     )
                 )
 
@@ -2638,10 +2495,7 @@ class CreatorDraft:
                 "ready_greeting"
             ]
 
-        elif isinstance(
-            legacy_voice_selection,
-            DeferredVoiceSelection,
-        ):
+        elif legacy_deferred:
             voice_setup_resolution = (
                 CreatorVoiceSetupResolution
                 .deferred()
@@ -2699,7 +2553,6 @@ class CreatorDraft:
             review_synthesis_edited=(
                 review_synthesis_edited
             ),
-            review_voice_selection=None,
             voice_setup_workspace=(
                 voice_setup_workspace
             ),

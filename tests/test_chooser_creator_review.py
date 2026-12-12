@@ -2219,13 +2219,6 @@ def test_browser_creator_deferred_voice_creates_without_voice_configuration(
 
     assert (
         creator_state
-        .review()
-        .voice_selection
-        is None
-    )
-
-    assert (
-        creator_state
         .voice_setup_resolution()
         == (
             chooser
@@ -2243,8 +2236,12 @@ def test_browser_creator_deferred_voice_creates_without_voice_configuration(
     )
 
     assert (
-        saved.review_voice_selection
-        is None
+        saved.voice_setup_resolution
+        == (
+            chooser
+            .CreatorVoiceSetupResolution
+            .deferred()
+        )
     )
 
     assert (
@@ -2478,9 +2475,9 @@ def test_browser_creator_deferred_voice_endpoint_rejects_fields(
 
     assert (
         creator_state
-        .review()
-        .voice_selection
-        is None
+        .voice_setup_resolution()
+        .resolved
+        is False
     )
 
 

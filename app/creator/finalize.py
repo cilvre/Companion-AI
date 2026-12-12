@@ -12,11 +12,6 @@ from app.creator.context_seed import (
 from app.creator.review import (
     CompanionCreationReview,
 )
-from app.creator.voice_selection import (
-    DeferredVoiceSelection,
-    ClonedVoiceSelection,
-    ExistingVoiceSelection,
-)
 from app.creator.voice_resolution import (
     CreatorVoiceSetupResolution,
 )
@@ -110,139 +105,8 @@ def derive_companion_id(
     )
 
 
-@dataclass(frozen=True)
-class MaterializedVoiceAsset:
-    """
-    Concrete voice asset produced by a speech-backend adapter.
-
-    source_upload_id ties a materialized cloned voice back to the
-    exact creator upload that produced it. Existing installed voices
-    do not need this object because their identifiers are already
-    concrete.
-    """
-
-    provider_id: str
-    voice_id: str
-    source_upload_id: str | None = None
-
-    def __post_init__(self):
-        object.__setattr__(
-            self,
-            "provider_id",
-            _clean_required_text(
-                self.provider_id,
-                "provider_id",
-            ),
-        )
-
-        object.__setattr__(
-            self,
-            "voice_id",
-            _clean_required_text(
-                self.voice_id,
-                "voice_id",
-            ),
-        )
-
-        object.__setattr__(
-            self,
-            "source_upload_id",
-            _clean_optional_text(
-                self.source_upload_id,
-                "source_upload_id",
-            ),
-        )
-
-
-def _resolve_voice(
-    review,
-    materialized_voice,
-):
-    selection = (
-        review.voice_selection
-    )
-
-    if selection is None:
-        raise ValueError(
-            "A voice must be selected or explicitly "
-            "deferred before companion finalization"
-        )
-
-    if isinstance(
-        selection,
-        DeferredVoiceSelection,
-    ):
-        if materialized_voice is not None:
-            raise ValueError(
-                "materialized_voice is not valid "
-                "for a deferred voice selection"
-            )
-
-        return (
-            None,
-            None,
-        )
-
-    if isinstance(
-        selection,
-        ExistingVoiceSelection,
-    ):
-        if materialized_voice is not None:
-            raise ValueError(
-                "materialized_voice is only valid "
-                "for a cloned voice selection"
-            )
-
-        return (
-            selection.provider_id,
-            selection.voice_id,
-        )
-
-    if isinstance(
-        selection,
-        ClonedVoiceSelection,
-    ):
-        if materialized_voice is None:
-            raise ValueError(
-                "Cloned voice must be materialized "
-                "before companion finalization"
-            )
-
-        if not isinstance(
-            materialized_voice,
-            MaterializedVoiceAsset,
-        ):
-            raise TypeError(
-                "materialized_voice must be a "
-                "MaterializedVoiceAsset"
-            )
-
-        expected_upload_id = (
-            selection.sample.upload_id
-        )
-
-        if (
-            materialized_voice.source_upload_id
-            != expected_upload_id
-        ):
-            raise ValueError(
-                "Materialized voice does not match "
-                "the selected clone upload"
-            )
-
-        return (
-            materialized_voice.provider_id,
-            materialized_voice.voice_id,
-        )
-
-    raise TypeError(
-        "Unsupported voice selection type"
-    )
-
-
 def _resolve_voice_setup_resolution(
     voice_resolution,
-    materialized_voice,
     voice_delivery_state,
 ):
     """
@@ -260,12 +124,6 @@ def _resolve_voice_setup_resolution(
         raise TypeError(
             "voice_resolution must be a "
             "CreatorVoiceSetupResolution"
-        )
-
-    if materialized_voice is not None:
-        raise ValueError(
-            "materialized_voice is not valid "
-            "when voice_resolution is supplied"
         )
 
     if not voice_resolution.resolved:
@@ -335,8 +193,7 @@ def finalize_creation_review(
     review,
     *,
     companion_id=None,
-    materialized_voice=None,
-    voice_resolution=None,
+    voice_resolution,
     voice_delivery_state=None,
 ):
     """
@@ -365,34 +222,15 @@ def finalize_creation_review(
             companion_id
         )
 
-    if voice_resolution is None:
-        if voice_delivery_state is not None:
-            raise ValueError(
-                "voice_delivery_state is only valid "
-                "when voice_resolution is supplied"
-            )
-
-        voice_provider, voice_name = (
-            _resolve_voice(
-                review,
-                materialized_voice,
-            )
-        )
-
-        canonical_voice = None
-        voice_disposition = None
-
-    else:
-        (
-            canonical_voice,
-            voice_disposition,
-            voice_provider,
-            voice_name,
-        ) = _resolve_voice_setup_resolution(
-            voice_resolution,
-            materialized_voice,
-            voice_delivery_state,
-        )
+    (
+        canonical_voice,
+        voice_disposition,
+        voice_provider,
+        voice_name,
+    ) = _resolve_voice_setup_resolution(
+        voice_resolution,
+        voice_delivery_state,
+    )
 
     memories = (
         starting_context_to_seed_memories(
