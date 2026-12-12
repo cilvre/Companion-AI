@@ -4920,78 +4920,6 @@ class CompanionChooserState:
 
         return resolution
 
-    def serialized_creator_voice_selection(
-        self,
-    ):
-        review = (
-            self._creator_state.review()
-        )
-
-        if (
-            review is None
-            or review.voice_selection
-            is None
-        ):
-            return None
-
-        selection = (
-            review.voice_selection
-        )
-
-        if isinstance(
-            selection,
-            ExistingVoiceSelection,
-        ):
-            voice = AvailableVoice(
-                provider_id=(
-                    selection.provider_id
-                ),
-                voice_id=(
-                    selection.voice_id
-                ),
-                display_name=(
-                    selection.display_name
-                ),
-            )
-
-            return {
-                "kind": "existing",
-                "id": (
-                    self
-                    ._creator_voice_choice_id(
-                        voice
-                    )
-                ),
-                "display_name": (
-                    selection.display_name
-                ),
-            }
-
-        if isinstance(
-            selection,
-            DeferredVoiceSelection,
-        ):
-            return {
-                "kind": "deferred",
-                "display_name": "Not now",
-            }
-
-        if isinstance(
-            selection,
-            ClonedVoiceSelection,
-        ):
-            return {
-                "kind": "clone",
-                "display_name": (
-                    selection
-                    .sample
-                    .original_filename
-                ),
-            }
-
-        raise TypeError(
-            "Unsupported creator voice selection"
-        )
 
 
     def defer_creator_voice(
@@ -5016,6 +4944,7 @@ class CompanionChooserState:
         self._maybe_start_creator_ready_greeting_generation()
 
         return resolution
+
     def choose_no_creator_voice(
         self,
     ):

@@ -150,8 +150,11 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         in chooser
     )
 
+    # The live defer path resolves the canonical resolution; the
+    # legacy '"kind": "deferred"' serialization died with
+    # serialized_creator_voice_selection (voice-compat cleanup A).
     assert (
-        '"kind": "deferred"'
+        ".deferred()"
         in chooser
     )
 
