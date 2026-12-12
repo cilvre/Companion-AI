@@ -1,2 +1,101 @@
-# Companion-AI
-work on personal project
+# Companion AI
+
+A local, private companion: a persona you create through a guided flow,
+with persistent memory, an optional voice, and image identity — all
+served on your own machine. Nothing leaves your hardware.
+
+Three moving parts:
+
+1. **Chat model** — a local OpenAI-compatible server you run yourself
+   (LM Studio, llama.cpp, or vLLM). The app only talks to it; it never
+   starts or stops it.
+2. **Speech runtime** (optional, Linux) — a Qwen-TTS service that adds
+   voice replies with an emotion channel.
+3. **This repo** — the companion profiles, memory, the Creator flow, and
+   the chat UI.
+
+## Requirements
+
+- **Python 3.12+** (3.14 is the known-good runtime)
+- **git**
+- A GPU for the chat model. 8 GB VRAM is the floor for the full
+  voice + emotion experience; smaller cards run chat-only. CPU-only
+  chat works but slowly.
+- **LM Studio** (or another OpenAI-compatible server) for the chat model
+
+Full detail, hardware tiers, and the model-choice gotchas live in
+[docs/onboarding-new-user.md](docs/onboarding-new-user.md).
+
+## Quickstart
+
+### Linux / macOS
+
+```bash
+git clone <repo-url> && cd companion-ai
+scripts/bootstrap.sh          # app venv + speech sidecar + voice weights
+./run_web.sh start            # or: ./run_web.sh status
+```
+
+Then open <http://127.0.0.1:8765>.
+
+### Windows (PowerShell)
+
+```powershell
+git clone <repo-url>
+cd companion-ai
+powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
+.\run_web.ps1 start
+```
+
+Then open <http://127.0.0.1:8765>.
+
+> Windows runs **chat-only** today: the Qwen-TTS voice sidecar is
+> Linux-only, so `bootstrap.ps1` sets up the app environment and doctor
+> reports the speech endpoint as skipped.
+
+### Before the app is usable
+
+The app needs a chat model reachable on an OpenAI-compatible endpoint.
+Install LM Studio, load a tier GGUF, and start its local server (port
+1234). **On 8 GB cards, keep the vision/mmproj adapter disabled** for
+Qwen3.5/3.6 GGUFs — left on, its ~861 MiB allocation crashes the model
+load. The in-app **System Setup** page detects your hardware, points at
+the endpoint, and flags a live vision projector.
+
+## Verify
+
+```bash
+# Linux / macOS
+.venv/bin/python -m app.doctor
+```
+
+```powershell
+# Windows
+.venv\Scripts\python.exe -m app.doctor
+```
+
+`doctor` checks the Python version, dependencies, GPU, and provider
+endpoints and prints a pass/fail line for each. A green doctor is the
+bar for "installed correctly."
+
+## First run
+
+Open <http://127.0.0.1:8765>, pick your chat model and (on Linux) speech
+provider in **System Setup**, then use the **Creator** to build your
+first companion through a guided interview. Text chat works immediately;
+voice replies need a provisioned voice (Linux).
+
+## Docker
+
+Not used, on purpose. The GPU-ownership contract and the two
+desktop-first target platforms make containers a net negative here; the
+reasoning is recorded in
+[docs/docker-decision.md](docs/docker-decision.md).
+
+## Development
+
+```bash
+.venv/bin/python -m pytest tests/ -q
+```
+
+See `docs/` for architecture notes, the roadmap, and the milestone plans.

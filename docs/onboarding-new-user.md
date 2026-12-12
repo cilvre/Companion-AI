@@ -1,10 +1,12 @@
 # Companion AI - New User Onboarding
 
-Target machine: an exact copy of the development laptop - Ubuntu 24.04,
-NVIDIA RTX 2000 Ada (8 GB VRAM), 32 GB RAM.
-Status: DRAFT for review, 2026-11-05. Steps marked **GAP** are currently
-manual or undocumented; they are the punch list for making this flow
-self-serve.
+Reference machine for the measured numbers below: Ubuntu 24.04, NVIDIA
+RTX 2000 Ada (8 GB VRAM), 32 GB RAM. The flow itself is validated on
+Linux, macOS, and Windows; Windows runs chat-only (the Qwen-TTS
+sidecar is Linux-only). Status: current as of 2026-12-12.
+
+Quick per-OS commands live in the README; this document is the full
+walkthrough with the hardware tiers and the gotchas.
 
 ## 1. What you are building
 
@@ -42,9 +44,12 @@ on emotional turns) for lower RAM and ~1.0 s latency.
 
 ```bash
 git clone <repo-url> && cd companion-ai
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+scripts/bootstrap.sh
 ```
+
+On Windows, replace the bootstrap line with
+`powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1`
+(creates the app venv only; steps 5 and 7 do not apply there).
 
 CPU-only torch wheels are deliberate: app-side speech recognition
 (Whisper) and VAD run on CPU by design.
