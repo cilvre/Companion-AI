@@ -126,11 +126,11 @@ def _build_items(container):
     # snapshot + provider catalog + model discovery). The wizard points
     # at System Setup rather than rebuilding its probes.
 
-    # --- speech provider (optional; not yet validated on Windows) ---
-    # The sidecar is a plain FastAPI + torch service; it is validated
-    # on Linux (CUDA lock) and macOS (MPS lock). Windows has no
-    # validated lock file yet, so the checklist stays quiet about it
-    # rather than claiming a platform impossibility.
+    # --- speech provider (optional; manual setup on Windows) ---
+    # The sidecar is validated on all three OSes (Linux CUDA lock,
+    # macOS MPS lock, Windows cu130 lock - see services/). On Windows
+    # bootstrap.ps1 does not create the sidecar venv yet, so the item
+    # stays skipped rather than pointing at a Linux-only script.
     if platform.system() == "Windows":
         items.append(
             _item(
@@ -139,8 +139,10 @@ def _build_items(container):
                 "skipped",
                 {
                     "text": (
-                        "Voice replies are not yet validated on "
-                        "Windows; chat works fully."
+                        "Optional: voice works on Windows via the "
+                        "Qwen-TTS sidecar, but setup is manual for "
+                        "now (services/requirements-qwen-tts-"
+                        "windows.txt)."
                     )
                 },
             )

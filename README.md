@@ -49,11 +49,12 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 
 Then open <http://127.0.0.1:8765>.
 
-> Voice replies on Windows are **not yet validated**: the Qwen-TTS sidecar
-> is a plain FastAPI + torch service (CUDA lock on Linux, MPS lock on
-> macOS) and has no validated Windows lock yet, so `bootstrap.ps1` sets
-> up the app environment and doctor reports the speech endpoint as
-> skipped.
+> Voice replies on Windows are **validated but manual**: the Qwen-TTS
+> sidecar runs on Windows with the CUDA build of torch
+> (`services/requirements-qwen-tts-windows.txt`, PyTorch cu130 index —
+> the plain PyPI torch wheel on Windows is CPU-only). `bootstrap.ps1`
+> does not create the sidecar venv yet, so doctor reports the speech
+> endpoint as skipped until the sidecar is started manually.
 
 ### Before the app is usable
 
