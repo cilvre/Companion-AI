@@ -49,12 +49,12 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 
 Then open <http://127.0.0.1:8765>.
 
-> Voice replies on Windows are **validated but manual**: the Qwen-TTS
-> sidecar runs on Windows with the CUDA build of torch
-> (`services/requirements-qwen-tts-windows.txt`, PyTorch cu130 index —
-> the plain PyPI torch wheel on Windows is CPU-only). `bootstrap.ps1`
-> does not create the sidecar venv yet, so doctor reports the speech
-> endpoint as skipped until the sidecar is started manually.
+> Voice replies work on Windows too: `bootstrap.ps1` creates the Qwen-TTS
+> sidecar venv (CUDA torch from the PyTorch cu130 index — the plain PyPI
+> torch wheel on Windows is CPU-only) and downloads the speech models,
+> then `.\run-tts.ps1 start` runs the sidecar like `scripts/tts.sh` does
+> on Linux/macOS. Skip it with `-SkipSidecar -SkipModels` for a chat-only
+> install.
 
 ### Before the app is usable
 

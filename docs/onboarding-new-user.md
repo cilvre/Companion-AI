@@ -2,12 +2,12 @@
 
 Reference machine for the measured numbers below: Ubuntu 24.04, NVIDIA
 RTX 2000 Ada (8 GB VRAM), 32 GB RAM. The flow itself is validated on
-Linux, macOS, and Windows. On Windows the Qwen-TTS sidecar is validated
-(RTX 2000 Ada, cuda:0, bfloat16) but setup is manual: create the sidecar
-venv from `services/requirements-qwen-tts-windows.txt` (the plain PyPI
-torch wheel on Windows is CPU-only; the lock pulls the CUDA build from
-the PyTorch cu130 index) and start `services/qwen_tts_service.py`.
-Status: current as of 2026-12-12.
+Linux, macOS, and Windows. On Windows `scripts\bootstrap.ps1` sets up the
+Qwen-TTS sidecar (venv + models) exactly like `bootstrap.sh` does
+elsewhere — the sidecar lock pulls the CUDA torch build from the PyTorch
+cu130 index because the plain PyPI torch wheel on Windows is CPU-only —
+and `.\run-tts.ps1 start` runs it (verified on an RTX 2000 Ada: cuda:0,
+bfloat16). Status: current as of 2026-12-12.
 
 Quick per-OS commands live in the README; this document is the full
 walkthrough with the hardware tiers and the gotchas.
