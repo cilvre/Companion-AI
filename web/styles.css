@@ -3538,3 +3538,127 @@ body.lightbox-open {
   gap: 8px;
   align-items: center;
 }
+
+
+/* ============================================================
+   First-run setup guide (P1 wizard)
+   ============================================================ */
+
+.setup-guide {
+  margin: 0 2px 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.setup-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.setup-guide-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.setup-guide-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.setup-guide-dismiss:hover {
+  color: var(--text);
+}
+
+.setup-guide-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setup-guide-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.setup-guide-marker {
+  width: 20px;
+  flex: 0 0 20px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.setup-guide-done .setup-guide-marker {
+  color: var(--green);
+}
+
+.setup-guide-blocked .setup-guide-marker {
+  color: var(--red);
+}
+
+.setup-guide-todo .setup-guide-marker {
+  color: var(--text-muted);
+}
+
+.setup-guide-warn .setup-guide-marker {
+  color: var(--creator-accent, #e0aa63);
+}
+
+.setup-guide-skipped .setup-guide-marker {
+  color: var(--text-muted);
+}
+
+.setup-guide-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.setup-guide-label {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.setup-guide-remediation {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 0.92rem;
+}
+
+.setup-guide-command {
+  align-self: flex-start;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--panel-deep);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.85rem;
+  user-select: all;
+}
+
+.setup-guide-link,
+.setup-guide-route {
+  color: var(--accent-hover);
+  font-size: 0.9rem;
+}
+
+.setup-guide-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}

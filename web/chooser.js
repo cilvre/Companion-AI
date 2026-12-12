@@ -1546,11 +1546,144 @@ if (chooserTrashToggle && chooserTrashList) {
   );
 }
 
+// ---- first-run setup guide (P1 wizard) ----
+
+let setupGuideDismissed = false;
+
+function setupGuideItemNode(item) {
+  const li = document.createElement("li");
+  li.className = `setup-guide-item setup-guide-${item.status}`;
+
+  const marker = document.createElement("span");
+  marker.className = "setup-guide-marker";
+  marker.textContent =
+    item.status === "done"
+      ? "\u2713"
+      : item.status === "skipped"
+        ? "\u2013"
+        : "\u25CB";
+  li.appendChild(marker);
+
+  const body = document.createElement("div");
+  body.className = "setup-guide-item-body";
+
+  const label = document.createElement("span");
+  label.className = "setup-guide-label";
+  label.textContent = item.label;
+  body.appendChild(label);
+
+  const remediation = item.remediation;
+
+  if (remediation && item.status !== "done") {
+    const text = document.createElement("p");
+    text.className = "setup-guide-remediation";
+    text.textContent = remediation.text || "";
+    body.appendChild(text);
+
+    if (remediation.command) {
+      const code = document.createElement("code");
+      code.className = "setup-guide-command";
+      code.textContent = remediation.command;
+      body.appendChild(code);
+    }
+
+    if (remediation.url) {
+      const link = document.createElement("a");
+      link.className = "setup-guide-link";
+      link.href = remediation.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = remediation.url;
+      body.appendChild(link);
+    }
+
+    if (remediation.route) {
+      const route = document.createElement("a");
+      route.className = "setup-guide-route";
+      route.href = remediation.route;
+      route.textContent = "Open System Setup";
+      body.appendChild(route);
+    }
+  }
+
+  li.appendChild(body);
+  return li;
+}
+
+async function loadSetupGuide({ force = false } = {}) {
+  const panel = document.getElementById("setup-guide");
+  const list = document.getElementById("setup-guide-items");
+
+  if (!panel || !list) {
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      force ? "/api/setup/status?recheck=1" : "/api/setup/status"
+    );
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      throw new Error(payload.error || "setup status failed");
+    }
+
+    const pending = payload.items.filter(
+      (item) => item.status !== "done" && item.status !== "skipped"
+    );
+
+    // A healthy setup collapses the panel entirely; dismissal is
+    // per-session only so a broken setup reappears next launch.
+    if (payload.ready && pending.length === 0) {
+      panel.hidden = true;
+      return;
+    }
+
+    if (setupGuideDismissed) {
+      return;
+    }
+
+    list.replaceChildren(
+      ...payload.items.map(setupGuideItemNode)
+    );
+
+    panel.hidden = false;
+  } catch (error) {
+    // The guide is advisory: a failed probe must never break the
+    // chooser itself.
+    panel.hidden = true;
+  }
+}
+
+const setupGuideDismissButton = document.getElementById(
+  "setup-guide-dismiss"
+);
+
+if (setupGuideDismissButton) {
+  setupGuideDismissButton.addEventListener("click", () => {
+    setupGuideDismissed = true;
+    document.getElementById("setup-guide").hidden = true;
+  });
+}
+
+const setupGuideRecheckButton = document.getElementById(
+  "setup-guide-recheck"
+);
+
+if (setupGuideRecheckButton) {
+  setupGuideRecheckButton.addEventListener("click", () => {
+    setupGuideDismissed = false;
+    loadSetupGuide({ force: true });
+  });
+}
+
 loadCompanions();
 loadCreatorDrafts();
 initializeModelStatus();
 loadStartupPreference();
 loadTrash();
+loadSetupGuide();
 
 
 // ---- bundle import/export (milestone 16) ----

@@ -337,20 +337,48 @@ def main(argv=None) -> int:
             "Read-only environment report for companion-ai."
         ),
     )
-    parser.parse_args(argv)
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help=(
+            "emit machine-readable JSON instead of the text "
+            "report (same checks, same exit code)"
+        ),
+    )
+    args = parser.parse_args(argv)
+
+    results = run_checks()
+
+    failures = sum(1 for r in results if r.status == FAIL)
+    warnings = sum(1 for r in results if r.status == WARN)
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "checks": [
+                        {
+                            "name": r.name,
+                            "status": r.status,
+                            "detail": r.detail,
+                        }
+                        for r in results
+                    ],
+                    "failures": failures,
+                    "warnings": warnings,
+                }
+            )
+        )
+        return 1 if failures else 0
 
     print("companion-ai doctor")
     print("=" * 60)
-
-    results = run_checks()
 
     marks = {OK: " ok ", WARN: "warn", FAIL: "FAIL", SKIP: "skip"}
     for result in results:
         print(f"[{marks[result.status]}] {result.name}: {result.detail}")
 
     print("=" * 60)
-    failures = sum(1 for r in results if r.status == FAIL)
-    warnings = sum(1 for r in results if r.status == WARN)
     print(
         f"{len(results)} checks: "
         f"{failures} failed, {warnings} warnings"

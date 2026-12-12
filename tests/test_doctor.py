@@ -208,3 +208,56 @@ def test_main_exit_code_one_with_failure(monkeypatch):
         lambda: [doctor.CheckResult("a", doctor.FAIL, "broken")],
     )
     assert doctor.main([]) == 1
+
+
+def test_main_json_mode(capsys, monkeypatch):
+    """--json emits the machine-readable report with the same exit code."""
+
+    import json
+
+    from app import doctor
+
+    def fake_checks():
+        return [
+            doctor.CheckResult("a", doctor.OK, "fine"),
+            doctor.CheckResult("b", doctor.WARN, "hmm"),
+            doctor.CheckResult("c", doctor.FAIL, "broken"),
+        ]
+
+    monkeypatch.setattr(doctor, "run_checks", fake_checks)
+
+    exit_code = doctor.main(["--json"])
+
+    assert exit_code == 1  # one failure
+
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["failures"] == 1
+    assert payload["warnings"] == 1
+    assert [c["name"] for c in payload["checks"]] == ["a", "b", "c"]
+    assert payload["checks"][2] == {
+        "name": "c",
+        "status": doctor.FAIL,
+        "detail": "broken",
+    }
+
+
+def test_main_json_mode_green(capsys, monkeypatch):
+    """No failures -> exit 0 and a parseable payload."""
+
+    import json
+
+    from app import doctor
+
+    monkeypatch.setattr(
+        doctor,
+        "run_checks",
+        lambda: [doctor.CheckResult("a", doctor.OK, "fine")],
+    )
+
+    assert doctor.main(["--json"]) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["failures"] == 0
+    assert payload["checks"][0]["status"] == doctor.OK

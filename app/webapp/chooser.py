@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.companion_chooser as chooser
 from app import portrait
+from app import setup_status
 from app.capability_probe import build_report
 from app.webapp.shared_routes import mount_capability_route
 from app.webapp.auth import install_token_auth
@@ -1251,6 +1252,13 @@ def create_chooser_app(container):
     @app.get("/api/system/recommendations")
     async def _api_recommendations():
         return _serve_preflight_recommendations(container)
+
+    @app.get("/api/setup/status")
+    async def _api_setup_status(request: Request):
+        force = request.query_params.get("recheck") == "1"
+        return _json_response(
+            setup_status.build_setup_status(container, force=force)
+        )
 
     mount_capability_route(
         app,
