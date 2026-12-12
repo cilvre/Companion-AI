@@ -93,7 +93,9 @@ def build_conversation_context(
         )
     )
 
-    system_prompt = build_system_prompt()
+    system_prompt = build_system_prompt(
+        current_user_text
+    )
 
     system_prompt = (
         _system_prompt_with_guidance(

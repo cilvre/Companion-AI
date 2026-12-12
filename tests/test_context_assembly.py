@@ -53,7 +53,7 @@ def stub_prompt(
     *,
     text="SYSTEM",
 ):
-    def fake_build_system_prompt():
+    def fake_build_system_prompt(current_user_text=None):
         return text
 
     monkeypatch.setattr(

@@ -9,7 +9,7 @@ def test_turn_guidance_is_temporary(
     monkeypatch.setattr(
         conversation,
         "build_system_prompt",
-        lambda: (
+        lambda current_user_text=None: (
             "BASE SYSTEM"
         ),
     )

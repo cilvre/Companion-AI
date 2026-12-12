@@ -11,7 +11,11 @@ from app.config import (
     MEMORY_INJECT_COMPANION_CHARS,
     MEMORY_INJECT_HISTORICAL_CHARS,
     MEMORY_INJECT_SHARED_HISTORY_CHARS,
+    MEMORY_INJECT_SHARED_RETRIEVED_CHARS,
     MEMORY_INJECT_SHARED_CONTEXT_CHARS,
+)
+from app.memory_retrieval import (
+    retrieve_shared_history as _retrieve_shared_history,
 )
 from app.memory_storage import (
     init_memory as _init_memory_storage,
@@ -30,6 +34,7 @@ from app.memory_companion import (
     save_companion_memory as _save_companion_memory_db,
 )
 from app.memory_shared import (
+    SHARED_CONTEXT_CATEGORIES,
     get_shared_memories as _get_shared_memories_db,
     get_shared_history as _get_shared_history_db,
     get_shared_context as _get_shared_context_db,
@@ -315,9 +320,55 @@ def _format_shared_rows(
     return "\n".join(lines)
 
 
-def format_shared_history():
-    return _format_shared_rows(
-        get_shared_history()
+def get_retrieved_shared_history(
+    query,
+    char_budget=MEMORY_INJECT_SHARED_RETRIEVED_CHARS,
+    exclude_keys=(),
+):
+    """Shared-history rows relevant to the query, deduped against core."""
+    return _retrieve_shared_history(
+        MEMORY_DB,
+        query,
+        excluded_categories=SHARED_CONTEXT_CATEGORIES,
+        char_budget=char_budget,
+        exclude_keys=exclude_keys,
+    )
+
+
+def format_shared_history(current_user_text=None):
+    """
+    Shared history: always-injected core plus retrieved depth.
+
+    The core is the newest rows under the section budget (reliable,
+    independent of wording). When a current user message is given,
+    additional rows ranked against it are appended under an explicit
+    header, so old episodic memory is available without paying its
+    full injection cost on every turn.
+    """
+
+    core = get_shared_history()
+
+    text = _format_shared_rows(core)
+
+    if not current_user_text or not isinstance(
+        current_user_text,
+        str,
+    ):
+        return text
+
+    retrieved = get_retrieved_shared_history(
+        current_user_text,
+        exclude_keys={(row[0], row[1]) for row in core},
+    )
+
+    if not retrieved:
+        return text
+
+    return (
+        text
+        + "\n\nRELEVANT EARLIER SHARED HISTORY "
+        + "(retrieved for this message):\n"
+        + _format_shared_rows(retrieved)
     )
 
 

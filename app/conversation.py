@@ -214,7 +214,7 @@ def ask_companion(
     print("\nThinking...")
 
     if runtime_store is None:
-        system_prompt = build_system_prompt()
+        system_prompt = build_system_prompt(user_text)
 
         if turn_guidance:
             system_prompt += (

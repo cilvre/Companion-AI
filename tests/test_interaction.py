@@ -54,7 +54,7 @@ def test_voice_and_text_share_conversation_history(
     monkeypatch.setattr(
         conversation,
         "build_system_prompt",
-        lambda: "SYSTEM",
+        lambda current_user_text=None: "SYSTEM",
     )
 
     responses = iter(

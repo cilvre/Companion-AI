@@ -66,7 +66,7 @@ def test_persistent_conversation_uses_only_eligible_durable_history(
     monkeypatch.setattr(
         context_assembly,
         "build_system_prompt",
-        lambda: "SYSTEM",
+        lambda current_user_text=None: "SYSTEM",
     )
 
     observed = {}
@@ -416,7 +416,7 @@ def test_live_durable_context_serializes_restored_temporal_cue(
     monkeypatch.setattr(
         context_assembly,
         "build_system_prompt",
-        lambda: "SYSTEM",
+        lambda current_user_text=None: "SYSTEM",
     )
 
     monkeypatch.setattr(

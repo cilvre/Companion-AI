@@ -91,7 +91,7 @@ def _apply_photo_capability(template, *, image_enabled):
     return head + inner + tail
 
 
-def build_system_prompt():
+def build_system_prompt(current_user_text=None):
     template = _load_companion_prompt_template()
 
     values = {
@@ -102,7 +102,7 @@ def build_system_prompt():
             format_historical_companion_memories(),
 
         "{{SHARED_HISTORY}}":
-            format_shared_history(),
+            format_shared_history(current_user_text),
 
         "{{SHARED_CONTEXT}}":
             format_shared_context(),
