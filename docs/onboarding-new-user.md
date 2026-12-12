@@ -2,8 +2,10 @@
 
 Reference machine for the measured numbers below: Ubuntu 24.04, NVIDIA
 RTX 2000 Ada (8 GB VRAM), 32 GB RAM. The flow itself is validated on
-Linux, macOS, and Windows; Windows runs chat-only (the Qwen-TTS
-sidecar is Linux-only). Status: current as of 2026-12-12.
+Linux, macOS, and Windows; on Windows voice replies are not yet
+validated (the Qwen-TTS sidecar has validated Linux/CUDA and macOS/MPS
+locks but no Windows lock yet), so plan for chat-only there.
+Status: current as of 2026-12-12.
 
 Quick per-OS commands live in the README; this document is the full
 walkthrough with the hardware tiers and the gotchas.
