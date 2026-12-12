@@ -203,6 +203,7 @@ class BootstrapModelInfo:
     host: str
     endpoint: str
     requested_model: str
+    provider_id: str | None = None
 
     def __post_init__(
         self,
@@ -5779,6 +5780,11 @@ class CompanionChooserState:
                 readiness is not None
                 and readiness.ready
             ),
+            "provider_id": (
+                info.provider_id
+                if info is not None
+                else None
+            ),
             "host": (
                 info.host
                 if info is not None
@@ -5858,6 +5864,8 @@ class CompanionChooserState:
                 == model_info.endpoint
                 and self._model_info.requested_model
                 == model_info.requested_model
+                and self._model_info.provider_id
+                == model_info.provider_id
             )
             if not unchanged:
                 self._model_info = model_info

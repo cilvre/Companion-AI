@@ -277,6 +277,7 @@ def chooser_server(tmp_path):
                     host="127.0.0.1:1234",
                     endpoint="/v1/chat/completions",
                     requested_model="test-model",
+                    provider_id="lmstudio",
                 )
             ),
             draft_store=draft_store,

@@ -25,6 +25,10 @@ const modelProviderStatus = document.querySelector(
   "#model-provider-status"
 );
 
+const modelProviderHelp = document.querySelector(
+  "#model-provider-help"
+);
+
 const modelProviderError = document.querySelector(
   "#model-provider-error"
 );
@@ -1963,6 +1967,52 @@ async function loadSystemSetup() {
     );
   }
 
+const PROVIDER_HELP = {
+  lmstudio: (
+    "LM Studio serves models it has loaded locally. Discovery and "
+    + "residency come from the LM Studio server, so the model must "
+    + "be loaded in LM Studio before it can be selected."
+  ),
+
+  llamacpp: (
+    "llama.cpp (llama-server) serves exactly one model per "
+    + "endpoint. Discovery reads the served model and its context "
+    + "window from the server; start llama-server yourself with "
+    + "the model you want to use."
+  ),
+
+  vllm: (
+    "vLLM serves one or more models from its endpoint. Discovery "
+    + "lists what vLLM reports; the model must be loaded by vLLM "
+    + "before it can be selected."
+  ),
+};
+
+
+const PROVIDER_ENDPOINT_PLACEHOLDERS = {
+  lmstudio: "http://127.0.0.1:1234",
+  llamacpp: "http://127.0.0.1:8080",
+  vllm: "http://127.0.0.1:8000",
+};
+
+
+function applyProviderHelp(providerId) {
+  modelProviderHelp.textContent = (
+    PROVIDER_HELP[providerId]
+    || (
+      "Custom OpenAI-compatible model server. Discovery speaks "
+      + "the OpenAI-compatible API, so any server that serves it "
+      + "works; the saved provider identity is preserved as-is."
+    )
+  );
+
+  modelEndpoint.placeholder = (
+    PROVIDER_ENDPOINT_PLACEHOLDERS[providerId]
+    || "http://127.0.0.1:8000"
+  );
+}
+
+
   const savedProviderId = (
     savedModelProvider
       ? savedModelProvider.provider_id
@@ -1986,6 +2036,8 @@ async function loadSystemSetup() {
   }
 
   modelProvider.value = savedProviderId;
+
+  applyProviderHelp(savedProviderId);
 
   modelDeployment.value = (
     savedModelProvider
@@ -2281,6 +2333,14 @@ modelProviderForm.addEventListener(
       button.disabled = false;
     }
   }
+);
+
+
+modelProvider.addEventListener(
+  "change",
+  () => {
+    applyProviderHelp(modelProvider.value);
+  },
 );
 
 

@@ -661,6 +661,24 @@ def test_model_server_setup_is_observational_not_operational():
     assert "Could not query the model server at " in javascript
 
 
+def test_provider_picker_lists_all_chat_providers():
+    html = system_settings_html()
+    javascript = system_settings_javascript()
+
+    # M15 shipped lmstudio/llamacpp/vllm; the picker must offer all
+    # three, and per-provider help copy must exist for each.
+    assert '<option value="lmstudio">' in html
+    assert '<option value="llamacpp">' in html
+    assert '<option value="vllm">' in html
+    assert 'id="model-provider-help"' in html
+
+    for provider in ("lmstudio", "llamacpp", "vllm"):
+        assert f"{provider}:" in javascript
+
+    # A saved provider identity outside the list stays preserved.
+    assert "(saved)" in javascript
+
+
 def test_model_observations_report_visibility_and_loaded_state():
     javascript = system_settings_javascript()
 

@@ -330,6 +330,8 @@ def _resolve_creator_model_generation_target():
     post = None
 
     if selection is None:
+        provider_id = "lmstudio"
+
         endpoint_url = os.environ.get(
             CREATOR_SYNTHESIS_URL_ENV,
             DEFAULT_CREATOR_SYNTHESIS_URL,
@@ -349,6 +351,8 @@ def _resolve_creator_model_generation_target():
                 "Unsupported Creator Model provider: "
                 f"{selection.provider_id}"
             )
+
+        provider_id = selection.provider_id
 
         if (
             selection.endpoint_url
@@ -389,6 +393,7 @@ def _resolve_creator_model_generation_target():
         endpoint_url,
         model,
         post,
+        provider_id,
     )
 
 
@@ -401,6 +406,7 @@ def _create_creator_synthesis_backend():
         endpoint_url,
         model,
         post,
+        _,
     ) = (
         _resolve_creator_model_generation_target()
     )
@@ -428,6 +434,7 @@ def _create_creator_ready_greeting_generator():
         endpoint_url,
         model,
         post,
+        _,
     ) = (
         _resolve_creator_model_generation_target()
     )
@@ -845,6 +852,7 @@ def _create_runtime_speech_provider_catalog():
 
 def _create_creator_model_info(
     backend,
+    provider_id=None,
 ):
     """
     Extract only safe display metadata from the configured endpoint.
@@ -877,6 +885,7 @@ def _create_creator_model_info(
             or "/"
         ),
         requested_model=backend.model,
+        provider_id=provider_id,
     )
 
 
@@ -888,10 +897,19 @@ def _create_creator_model_target():
     Creator Model selection takes effect without a process restart.
     """
 
+    (
+        _,
+        _,
+        _,
+        provider_id,
+    ) = (
+        _resolve_creator_model_generation_target()
+    )
+
     backend = _create_creator_synthesis_backend()
 
     return (
-        _create_creator_model_info(backend),
+        _create_creator_model_info(backend, provider_id),
         backend,
         _create_creator_ready_greeting_generator(),
     )
@@ -908,6 +926,15 @@ def _choose_companion(
 
     No active-companion runtime modules have been imported yet.
     """
+    (
+        _,
+        _,
+        _,
+        creator_provider_id,
+    ) = (
+        _resolve_creator_model_generation_target()
+    )
+
     synthesis_backend = (
         _create_creator_synthesis_backend()
     )
@@ -918,7 +945,8 @@ def _choose_companion(
 
     model_info = (
         _create_creator_model_info(
-            synthesis_backend
+            synthesis_backend,
+            creator_provider_id,
         )
     )
 

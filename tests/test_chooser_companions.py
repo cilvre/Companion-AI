@@ -265,6 +265,7 @@ def test_model_status_exposes_safe_ready_configuration(
     assert payload["model"] == {
         "state": "ready",
         "ready": True,
+        "provider_id": "lmstudio",
         "host": "127.0.0.1:1234",
         "endpoint": "/v1/chat/completions",
         "requested_model": "test-model",

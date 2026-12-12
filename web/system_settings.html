@@ -69,16 +69,20 @@
             <option value="lmstudio">
               LM Studio
             </option>
+
+            <option value="llamacpp">
+              llama.cpp (llama-server)
+            </option>
+
+            <option value="vllm">
+              vLLM
+            </option>
           </select>
 
-          <p class="settings-help">
-            Model server provider. Discovery speaks the
-            OpenAI-compatible API, so any server that serves it
-            works; pick the one that matches your endpoint. A
-            saved provider identity that is not listed here is
-            preserved as-is. Provider identity is stored
-            separately from individual model selections.
-          </p>
+          <p
+            id="model-provider-help"
+            class="settings-help"
+          ></p>
         </div>
 
         <div class="settings-field">

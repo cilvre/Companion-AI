@@ -1321,10 +1321,20 @@ async function checkCreatorModel() {
     }
 
     if (result) {
+      // Name the provider and host so a failure points at the right
+      // server: the creator model may live on a different provider
+      // than the chat model (M15 provider-agnostic backends).
+      const target = [
+        payload.model.provider_id,
+        payload.model.host,
+      ].filter(Boolean).join(" @ ");
+
+      const targetSuffix = target ? ` (${target})` : "";
+
       result.textContent = (
         payload.model.ready
           ? (
-              "The model is reachable. "
+              `The model is reachable${targetSuffix}. `
               + "Retry a failed persona section "
               + "successfully to continue."
             )
@@ -1332,6 +1342,11 @@ async function checkCreatorModel() {
               payload.model.message
               || "The model is still unavailable."
             )
+          + (
+            payload.model.ready
+              ? ""
+              : targetSuffix
+          )
       );
     }
   } catch (error) {
