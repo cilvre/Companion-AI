@@ -23,7 +23,11 @@ Three moving parts:
   chat works but slowly.
 - **LM Studio** (or another OpenAI-compatible server) for the chat model
 
-Full detail, hardware tiers, and the model-choice gotchas live in
+Step-by-step setup guides for each platform live in
+[docs/user-guide/](docs/user-guide/) ([Linux](docs/user-guide/linux.md)
+· [Windows](docs/user-guide/windows.md) ·
+[macOS](docs/user-guide/macos.md)). Full detail, hardware tiers, and
+the model-choice gotchas live in
 [docs/onboarding-new-user.md](docs/onboarding-new-user.md).
 
 ## Quickstart
