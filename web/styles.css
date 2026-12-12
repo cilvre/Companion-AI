@@ -3491,3 +3491,50 @@ body.lightbox-open {
 .message-row-empty {
   display: none;
 }
+
+
+/* Saved facts browse list (user memory cleanup surface) */
+
+.saved-memories-browse {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.saved-memories-browse h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.saved-memories-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.saved-memory-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.saved-memory-meta {
+  font-size: 0.8rem;
+  opacity: 0.7;
+  word-break: break-word;
+}
+
+.saved-memory-value {
+  word-break: break-word;
+}
+
+.saved-memory-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

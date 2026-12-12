@@ -53,6 +53,84 @@ def save_user_memory(memory_db, category, key, value):
         )
 
 
+def list_user_memories(memory_db):
+    """Full active user-memory set for the review UI, no char budget.
+
+    Unlike get_user_memories() (prompt injection, budgeted, no ids),
+    this returns every active row with its id and status so the
+    cleanup surface can show and act on each saved fact. Newest first.
+    """
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT id, category, key, value, status, created_at
+        FROM user_memories
+        WHERE status IN ('APPROVED', 'PENDING')
+        ORDER BY id DESC
+        """
+    )
+
+    rows = cur.fetchall()
+
+    conn.close()
+
+    return [
+        {
+            "memory_id": row[0],
+            "category": row[1],
+            "key": row[2],
+            "value": row[3],
+            "status": row[4],
+            "created_at": row[5],
+        }
+        for row in rows
+    ]
+
+
+def delete_user_memory_by_id(memory_db, memory_id):
+    """Delete one user memory by primary key.
+
+    Id-scoped so the UI can act on exactly the row it rendered even
+    if an extraction re-saved the same (category, key) meanwhile.
+    """
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT category, key
+        FROM user_memories
+        WHERE id = ?
+        """,
+        (memory_id,),
+    )
+
+    existing = cur.fetchone()
+
+    cur.execute(
+        """
+        DELETE FROM user_memories
+        WHERE id = ?
+        """,
+        (memory_id,),
+    )
+
+    deleted = cur.rowcount > 0
+
+    conn.commit()
+
+    conn.close()
+
+    if deleted:
+        print(
+            f"MEMORY DELETED: {existing[0]}/{existing[1]}"
+        )
+
+    return deleted
+
+
 def delete_user_memory(memory_db, category, key):
     conn = sqlite3.connect(memory_db)
     cur = conn.cursor()

@@ -306,6 +306,13 @@ def create_chat_app():
         records = web_server.get_pending_memory_review_records()
         return _json_response({"pending": records, "count": len(records)})
 
+    @app.get("/api/memory/user")
+    async def _memory_user_list():
+        memories = web_server.list_user_memories()
+        return _json_response(
+            {"memories": memories, "count": len(memories)}
+        )
+
     @app.get("/api/state")
     async def _state():
         # Milestone 13: first poll kicks off the one-shot capability
@@ -1258,6 +1265,42 @@ def create_chat_app():
     @app.post("/api/memory/pending/reject")
     async def _memory_reject(request: Request):
         return await _pending_memory_action("reject", request)
+
+    @app.post("/api/memory/user/delete")
+    async def _memory_user_delete(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        allowed = {"memory_id"}
+        unknown = set(payload) - allowed
+        if unknown:
+            return _json_error(
+                "Unknown user memory field: " + sorted(unknown)[0]
+            )
+
+        memory_id = payload.get("memory_id")
+
+        if (
+            isinstance(memory_id, bool)
+            or not isinstance(memory_id, int)
+            or memory_id <= 0
+        ):
+            return _json_error("memory_id must be a positive integer")
+
+        deleted = web_server.delete_user_memory_by_id(memory_id)
+
+        if not deleted:
+            return _json_error("User memory not found", status=404)
+
+        remaining = web_server.list_user_memories()
+        return _json_response(
+            {"ok": True, "count": len(remaining)}
+        )
 
     @app.post("/api/gallery/generate")
     async def _gallery_generate(request: Request):

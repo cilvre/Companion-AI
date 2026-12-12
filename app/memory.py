@@ -18,6 +18,8 @@ from app.memory_storage import (
 )
 from app.memory_user import (
     delete_user_memory as _delete_user_memory_user,
+    delete_user_memory_by_id as _delete_user_memory_by_id_user,
+    list_user_memories as _list_user_memories_user,
     format_user_memories as _format_user_memories_user,
     get_user_memories as _get_user_memories_user,
     save_user_memory as _save_user_memory_user,
@@ -94,6 +96,17 @@ def delete_user_memory(category, key):
         MEMORY_DB,
         category,
         key,
+    )
+
+
+def list_user_memories():
+    return _list_user_memories_user(MEMORY_DB)
+
+
+def delete_user_memory_by_id(memory_id):
+    return _delete_user_memory_by_id_user(
+        MEMORY_DB,
+        memory_id,
     )
 
 

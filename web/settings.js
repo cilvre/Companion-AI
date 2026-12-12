@@ -186,6 +186,23 @@ const rememberMemoryButton = document.querySelector(
   "#remember-memory"
 );
 
+
+
+const savedMemoriesList = document.querySelector(
+  "#saved-memories-list"
+);
+
+const savedMemoriesEmpty = document.querySelector(
+  "#saved-memories-empty"
+);
+
+const savedMemoriesStatus = document.querySelector(
+  "#saved-memories-status"
+);
+
+const savedMemoriesError = document.querySelector(
+  "#saved-memories-error"
+);
 const memoryReviewStatus = document.querySelector(
   "#memory-review-status"
 );
@@ -196,6 +213,8 @@ const memoryReviewError = document.querySelector(
 
 
 let pendingMemories = [];
+
+let savedUserMemories = [];
 let memoryReviewBusy = false;
 
 
@@ -542,6 +561,143 @@ function renderMemoryReview() {
 }
 
 
+function setSavedMemoriesStatus(text) {
+  savedMemoriesStatus.textContent = text;
+}
+
+
+function showSavedMemoriesError(text) {
+  savedMemoriesError.textContent = text;
+  savedMemoriesError.hidden = false;
+}
+
+
+function clearSavedMemoriesError() {
+  savedMemoriesError.textContent = "";
+  savedMemoriesError.hidden = true;
+}
+
+
+function renderSavedUserMemories() {
+  savedMemoriesList.textContent = "";
+  savedMemoriesEmpty.hidden = savedUserMemories.length > 0;
+
+  for (const memory of savedUserMemories) {
+    const row = document.createElement("div");
+    row.className = "saved-memory-row";
+
+    const meta = document.createElement("span");
+    meta.className = "saved-memory-meta";
+    meta.textContent = `${memory.category} / ${memory.key}`;
+
+    const value = document.createElement("span");
+    value.className = "saved-memory-value";
+    value.textContent = memory.value;
+
+    const actions = document.createElement("span");
+    actions.className = "saved-memory-actions";
+
+    if (memory.status === "PENDING") {
+      const badge = document.createElement("span");
+      badge.className = "settings-count-badge";
+      badge.textContent = "pending";
+      actions.appendChild(badge);
+    }
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "secondary-button";
+    del.textContent = "Delete";
+    del.dataset.memoryId = String(memory.memory_id);
+    actions.appendChild(del);
+
+    row.append(meta, value, actions);
+    savedMemoriesList.appendChild(row);
+  }
+}
+
+
+async function loadSavedUserMemories() {
+  clearSavedMemoriesError();
+
+  try {
+    const payload = await fetchJSON(
+      "/api/memory/user"
+    );
+
+    if (!Array.isArray(payload.memories)) {
+      throw new Error(
+        "Invalid saved memories response."
+      );
+    }
+
+    savedUserMemories = payload.memories;
+    renderSavedUserMemories();
+
+  } catch (error) {
+    savedUserMemories = [];
+    renderSavedUserMemories();
+    showSavedMemoriesError(
+      error.message
+      || "Saved memories could not be loaded."
+    );
+  }
+}
+
+
+savedMemoriesList.addEventListener(
+  "click",
+  async (event) => {
+    const button = event.target.closest(
+      "button[data-memory-id]"
+    );
+
+    if (!button) {
+      return;
+    }
+
+    const memoryId = Number(button.dataset.memoryId);
+
+    clearSavedMemoriesError();
+    setSavedMemoriesStatus("");
+    button.disabled = true;
+
+    try {
+      await fetchJSON(
+        "/api/memory/user/delete",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            memory_id: memoryId,
+          }),
+        }
+      );
+
+      savedUserMemories = savedUserMemories.filter(
+        (candidate) => candidate.memory_id !== memoryId
+      );
+
+      renderSavedUserMemories();
+      setSavedMemoriesStatus("Fact deleted.");
+
+      // The deleted row may have been the pending item the
+      // review queue is showing; refresh both views.
+      await loadMemoryReview();
+
+    } catch (error) {
+      button.disabled = false;
+      showSavedMemoriesError(
+        error.message
+        || "Delete failed."
+      );
+    }
+  }
+);
+
+
 async function loadMemoryReview() {
   clearMemoryReviewError();
   setMemoryReviewStatus("");
@@ -662,6 +818,8 @@ async function resolveCurrentMemory(action) {
     ) {
       await loadMemoryReview();
     }
+
+    await loadSavedUserMemories();
 
   } catch (error) {
     showMemoryReviewError(
@@ -1378,6 +1536,7 @@ emotionVariantList.addEventListener(
 
 loadSettings();
 loadMemoryReview();
+loadSavedUserMemories();
 loadPortrait();
 loadImageIdentity();
 loadEmotionVariants();

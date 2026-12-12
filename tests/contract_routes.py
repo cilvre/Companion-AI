@@ -26,6 +26,8 @@ CHAT_ROUTES = [
     ("chat", "GET", "/app.js", None, "shape"),
     ("chat", "GET", "/settings.js", None, "shape"),
     ("chat", "GET", "/api/memory/pending", None, "full"),
+    ("chat", "GET", "/api/memory/user", None, "full"),
+    ("chat", "POST", "/api/memory/user/delete", {"memory_id": 0}, "full"),
     ("chat", "GET", "/api/state", None, "full"),
     ("chat", "GET", "/api/settings", None, "shape"),
     ("chat", "GET", "/api/companions", None, "shape"),
