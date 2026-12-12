@@ -30,11 +30,6 @@ def test_missing_file_uses_safe_defaults(
     assert state.default_companion_id is None
     assert state.model_provider is None
     assert state.speech_provider is None
-    assert not hasattr(
-        state,
-        "qwen_voice_design_installation",
-    )
-
     assert not path.exists()
 
 
@@ -1018,9 +1013,13 @@ def test_legacy_provider_settings_load_with_unspecified_deployment(
     )
 
 
-def test_legacy_qwen_voice_design_installation_loads_without_materializing(
+def test_retired_qwen_voice_design_installation_key_is_rejected(
     tmp_path,
 ):
+    """The ignore-key tolerance was removed 2026-12-12 after every
+    fleet settings file (3090box, Dell, MacBook) was verified free of
+    the key. A settings file that still carries it must fail loudly."""
+
     path = tmp_path / "settings.json"
 
     path.write_text(
@@ -1031,9 +1030,6 @@ def test_legacy_qwen_voice_design_installation_loads_without_materializing(
                     "python_executable": (
                         "/opt/qwen/bin/python"
                     ),
-                    "model_path": (
-                        "/srv/models/qwen"
-                    ),
                 },
             }
         )
@@ -1041,72 +1037,16 @@ def test_legacy_qwen_voice_design_installation_loads_without_materializing(
         encoding="utf-8",
     )
 
-    state = ApplicationSettingsStore(
-        path
-    ).state()
-
-    assert state.microphone_mode == "manual"
-
-    assert not hasattr(
-        state,
-        "qwen_voice_design_installation",
-    )
+    with pytest.raises(
+        ValueError,
+        match="Unsupported application setting",
+    ):
+        ApplicationSettingsStore(
+            path
+        ).state()
 
 
-def test_normal_update_drops_legacy_qwen_installation_from_disk(
-    tmp_path,
-):
-    path = tmp_path / "settings.json"
-
-    path.write_text(
-        json.dumps(
-            {
-                "output_device_id": "speaker-1",
-                "qwen_voice_design_installation": {
-                    "python_executable": (
-                        "/opt/qwen/bin/python"
-                    ),
-                    "model_path": (
-                        "/srv/models/qwen"
-                    ),
-                },
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    store = ApplicationSettingsStore(
-        path
-    )
-
-    state = store.update(
-        microphone_mode="push_to_talk"
-    )
-
-    payload = json.loads(
-        path.read_text(
-            encoding="utf-8"
-        )
-    )
-
-    assert (
-        state.output_device_id
-        == "speaker-1"
-    )
-
-    assert (
-        state.microphone_mode
-        == "push_to_talk"
-    )
-
-    assert (
-        "qwen_voice_design_installation"
-        not in payload
-    )
-
-
-def test_legacy_qwen_installation_update_is_accepted_and_ignored(
+def test_retired_qwen_installation_update_is_rejected(
     tmp_path,
 ):
     path = tmp_path / "settings.json"
@@ -1115,29 +1055,15 @@ def test_legacy_qwen_installation_update_is_accepted_and_ignored(
         path
     )
 
-    state = store.update(
-        qwen_voice_design_installation={
-            "python_executable": "",
-            "model_path": "",
-            "obsolete_field": True,
-        }
-    )
-
-    payload = json.loads(
-        path.read_text(
-            encoding="utf-8"
+    with pytest.raises(
+        ValueError,
+        match="Unsupported application setting",
+    ):
+        store.update(
+            qwen_voice_design_installation={
+                "python_executable": "",
+            }
         )
-    )
-
-    assert not hasattr(
-        state,
-        "qwen_voice_design_installation",
-    )
-
-    assert (
-        "qwen_voice_design_installation"
-        not in payload
-    )
 
 
 def test_context_max_history_exchanges_round_trip(tmp_path):

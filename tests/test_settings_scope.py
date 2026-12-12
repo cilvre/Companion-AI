@@ -445,29 +445,6 @@ def test_runtime_payload_still_hides_provider_deployment_topology():
     assert "model_provider" not in payload
     assert "creator_compute_resource_id" not in payload
     assert "speech_provider" not in payload
-    assert (
-        "qwen_voice_design_installation"
-        not in payload
-    )
     assert "deployment" not in payload
 
 
-def test_runtime_blocking_still_blocks_legacy_qwen_installation_key():
-    blocked = (
-        blocked_runtime_application_settings(
-            {
-                "qwen_voice_design_installation": {
-                    "python_executable": (
-                        "/opt/qwen/bin/python"
-                    ),
-                    "model_path": (
-                        "/srv/models/qwen"
-                    ),
-                },
-            }
-        )
-    )
-
-    assert blocked == (
-        "qwen_voice_design_installation",
-    )

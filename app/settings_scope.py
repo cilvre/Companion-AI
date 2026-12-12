@@ -16,15 +16,6 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
     )
 )
 
-LEGACY_PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
-    frozenset(
-        {
-            "qwen_voice_design_installation",
-        }
-    )
-)
-
-
 def runtime_application_settings_payload(
     settings,
 ):
@@ -89,7 +80,6 @@ def blocked_runtime_application_settings(
             set(updates)
             & (
                 PREFLIGHT_ONLY_APPLICATION_SETTINGS
-                | LEGACY_PREFLIGHT_ONLY_APPLICATION_SETTINGS
             )
         )
     )

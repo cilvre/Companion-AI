@@ -66,13 +66,6 @@ SETTING_FIELDS = frozenset(
     }
 )
 
-LEGACY_SETTING_FIELDS = frozenset(
-    {
-        "qwen_voice_design_installation",
-    }
-)
-
-
 @dataclass(frozen=True)
 class ApplicationSettings:
     microphone_mode: str = "manual"
@@ -134,7 +127,6 @@ def _settings_from_mapping(
     unknown = (
         set(values)
         - SETTING_FIELDS
-        - LEGACY_SETTING_FIELDS
     )
 
     if unknown:
@@ -468,7 +460,6 @@ class ApplicationSettingsStore:
         unknown = (
             set(updates)
             - SETTING_FIELDS
-            - LEGACY_SETTING_FIELDS
         )
 
         if unknown:
