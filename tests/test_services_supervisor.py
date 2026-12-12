@@ -322,6 +322,10 @@ def test_bootstrap_powershell_creates_sidecar_and_models():
 
     assert "requirements-qwen-tts-windows.txt" in ps_text
     assert "Qwen3-TTS-12Hz-1.7B-CustomVoice" in ps_text
+    # Model downloads must use the venv hf executable (same contract
+    # as setup-qwen-tts-models.sh), not the deprecated module form.
+    assert "Scripts\\hf.exe" in ps_text
+    assert "huggingface_hub.commands" not in ps_text
     assert "$SkipSidecar" in ps_text
     assert "$SkipModels" in ps_text
     assert "$RuntimeOnly" in ps_text

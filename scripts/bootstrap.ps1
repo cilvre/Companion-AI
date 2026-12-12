@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 #   .\scripts\bootstrap.ps1 -ForceVenv
 #   .\scripts\bootstrap.ps1 -SkipSidecar -SkipModels   (no voice setup)
+#   .\scripts\bootstrap.ps1 -SkipApp                   (voice-only rerun)
 #   .\scripts\bootstrap.ps1 -RuntimeOnly               (skip VoiceDesign)
 #
 # Deliberately out of scope (same list as bootstrap.sh):
@@ -24,6 +25,7 @@
 #                        matching the supervisor's default)
 param(
     [switch]$ForceVenv,
+    [switch]$SkipApp,
     [switch]$SkipSidecar,
     [switch]$SkipModels,
     [switch]$RuntimeOnly
@@ -67,29 +69,33 @@ Write-Host "repo:      $Repo"
 Write-Host "app venv:  $AppVenv"
 
 # ---------- app environment ----------
-Say "app environment"
+if (-not $SkipApp) {
+    Say "app environment"
 
-$venvPython = Join-Path $AppVenv "Scripts\python.exe"
-$venvPip = Join-Path $AppVenv "Scripts\pip.exe"
+    $venvPython = Join-Path $AppVenv "Scripts\python.exe"
+    $venvPip = Join-Path $AppVenv "Scripts\pip.exe"
 
-# Same rule as bootstrap.sh: a venv counts as existing only when pip is
-# present too, so a run that died mid-creation is recreated, not reused.
-$venvExists = (Test-Path $venvPython) -and (Test-Path $venvPip)
+    # Same rule as bootstrap.sh: a venv counts as existing only when pip is
+    # present too, so a run that died mid-creation is recreated, not reused.
+    $venvExists = (Test-Path $venvPython) -and (Test-Path $venvPip)
 
-if ($venvExists -and -not $ForceVenv) {
-    Write-Host "app venv exists: $AppVenv (use -ForceVenv to recreate)"
-} else {
-    if ((Test-Path $AppVenv) -and $ForceVenv) {
-        Remove-Item -Recurse -Force $AppVenv
+    if ($venvExists -and -not $ForceVenv) {
+        Write-Host "app venv exists: $AppVenv (use -ForceVenv to recreate)"
+    } else {
+        if ((Test-Path $AppVenv) -and $ForceVenv) {
+            Remove-Item -Recurse -Force $AppVenv
+        }
+        Write-Host "creating app venv: $AppVenv"
+        & $PythonCmd -m venv $AppVenv
+        if ($LASTEXITCODE -ne 0) { Write-Host "venv creation failed" -ForegroundColor Red; exit 1 }
     }
-    Write-Host "creating app venv: $AppVenv"
-    & $PythonCmd -m venv $AppVenv
-    if ($LASTEXITCODE -ne 0) { Write-Host "venv creation failed" -ForegroundColor Red; exit 1 }
-}
 
-& $venvPython -m pip install --quiet --upgrade pip
-& $venvPython -m pip install -r (Join-Path $Repo "requirements.txt")
-if ($LASTEXITCODE -ne 0) { Write-Host "pip install failed" -ForegroundColor Red; exit 1 }
+    & $venvPython -m pip install --quiet --upgrade pip
+    & $venvPython -m pip install -r (Join-Path $Repo "requirements.txt")
+    if ($LASTEXITCODE -ne 0) { Write-Host "pip install failed" -ForegroundColor Red; exit 1 }
+} else {
+    Say "app environment (skipped)"
+}
 
 # ---------- speech sidecar ----------
 if (-not $SkipSidecar) {
@@ -119,6 +125,7 @@ if (-not $SkipSidecar) {
 # ---------- speech model weights ----------
 if (-not $SkipModels) {
     Say "speech model weights"
+    New-Item -ItemType Directory -Force -Path (Join-Path $Workspace "models") | Out-Null
     $models = @(
         "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
         "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
@@ -126,6 +133,35 @@ if (-not $SkipModels) {
     if (-not $RuntimeOnly) {
         $models += "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
     }
+
+    # Same CLI resolution as setup-qwen-tts-models.sh: the venv's hf
+    # executable (huggingface-cli as fallback). Do NOT invoke the old
+    # python -m module form: that module is deprecated and removed in
+    # newer huggingface_hub releases (guard test enforces this).
+    $HfCli = Join-Path $SidecarVenv "Scripts\hf.exe"
+    if (-not (Test-Path $HfCli)) {
+        $HfCli = Join-Path $SidecarVenv "Scripts\huggingface-cli.exe"
+    }
+    if (-not (Test-Path $HfCli)) {
+        Write-Host "no hf CLI in the sidecar venv - run without -SkipSidecar first" -ForegroundColor Red
+        exit 1
+    }
+
+    # Warn (do not block) when free space looks tight (~4.3 GB per
+    # model), mirroring the bash script's df check.
+    $missing = @($models | Where-Object {
+        $d = Join-Path (Join-Path $Workspace "models") (($_ -split "/")[1])
+        -not ((Test-Path $d) -and ((Get-ChildItem $d | Measure-Object).Count -gt 0))
+    })
+    if ($missing.Count -gt 0) {
+        $drive = ($Workspace -replace "^(.):.*", '$1')
+        $freeGB = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)
+        $needGB = [math]::Round($missing.Count * 4.6, 1)
+        if ($freeGB -lt $needGB) {
+            Write-Host "warning: $freeGB GiB free, roughly $needGB GiB needed for $($missing.Count) model(s)" -ForegroundColor Yellow
+        }
+    }
+
     foreach ($repo in $models) {
         $name = ($repo -split "/")[1]
         $dest = Join-Path (Join-Path $Workspace "models") $name
@@ -134,17 +170,23 @@ if (-not $SkipModels) {
             continue
         }
         Write-Host "downloading: $repo -> $dest (~4.3 GB)"
-        & $SidecarPy -m huggingface_hub.commands.huggingface_cli download $repo --local-dir $dest
+        & $HfCli download $repo --local-dir $dest
         if ($LASTEXITCODE -ne 0) { Write-Host "model download failed: $repo" -ForegroundColor Red; exit 1 }
     }
+    Write-Host "qwen-tts models ready in $(Join-Path $Workspace "models")"
 } else {
     Say "speech model weights (skipped - rerun without -SkipModels later)"
 }
 
 # ---------- verification ----------
-Say "doctor"
-& $venvPython -m app.doctor
-$doctorCode = $LASTEXITCODE
+if (-not $SkipApp) {
+    Say "doctor"
+    & $venvPython -m app.doctor
+    $doctorCode = $LASTEXITCODE
+} else {
+    # No app venv in play this run; nothing to verify against.
+    $doctorCode = 0
+}
 
 # ---------- next steps ----------
 Say "done"
