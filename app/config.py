@@ -140,6 +140,11 @@ MEMORY_INJECT_COMPANION_CHARS = 4000
 MEMORY_INJECT_HISTORICAL_CHARS = 1000
 MEMORY_INJECT_SHARED_HISTORY_CHARS = 800
 MEMORY_INJECT_SHARED_RETRIEVED_CHARS = 2000
+
+# Optional OpenAI-compatible embedding endpoint for semantic recall
+# (e.g. http://127.0.0.1:10004). Empty disables semantic scoring and
+# retrieval stays lexical-only. Operator-managed like every provider.
+MEMORY_EMBED_URL = os.environ.get("COMPANION_MEMORY_EMBED_URL", "")
 MEMORY_INJECT_SHARED_CONTEXT_CHARS = 1000
 
 

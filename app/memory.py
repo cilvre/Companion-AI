@@ -7,6 +7,7 @@ from app.config import (
     LM_STUDIO_URL,
     LM_MODEL,
     MEMORY_DB,
+    MEMORY_EMBED_URL,
     MEMORY_INJECT_USER_CHARS,
     MEMORY_INJECT_COMPANION_CHARS,
     MEMORY_INJECT_HISTORICAL_CHARS,
@@ -332,6 +333,7 @@ def get_retrieved_shared_history(
         excluded_categories=SHARED_CONTEXT_CATEGORIES,
         char_budget=char_budget,
         exclude_keys=exclude_keys,
+        embed_endpoint=MEMORY_EMBED_URL or None,
     )
 
 

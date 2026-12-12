@@ -19,10 +19,32 @@ Design constraints:
     quality only, never in availability.
 - Query text is tokenized defensively: only word characters survive,
     so user input can never inject FTS5 query syntax.
+- Semantic scoring is optional. When an embedding endpoint is
+    configured, row vectors are embedded incrementally (new rows
+    only) into a side table and blended with the lexical ranking via
+    reciprocal rank fusion. Any embedding failure leaves the lexical
+    ranking untouched.
 """
 
 import re
 import sqlite3
+import struct
+
+from app.memory_embedding import (
+    cosine,
+    embed_texts,
+)
+
+
+# Cosines below this are conversational noise, not recall. Measured on
+# Qwen3-Embedding-0.6B: related pairs ~0.6+, unrelated pairs ~0.2-0.35.
+MEMORY_EMBED_MIN_COSINE = 0.45
+
+# Reciprocal rank fusion constant; standard value for small
+# candidate pools.
+_RRF_K = 60
+
+_EMBED_BATCH_SIZE = 32
 
 
 _TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
@@ -255,6 +277,191 @@ def _fallback_ranked(rows, terms):
     return [row_id for _, _, row_id in scored]
 
 
+def _load_vectors(memory_db):
+    """
+    Row id -> vector map from the side table.
+
+    The table is derived, incremental state: shared_memories rows are
+    immutable (supersede = new row), so a stored vector never goes
+    stale for its row id. Rows that leave the active set simply stop
+    being scored; the table is never a source of truth.
+    """
+
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    vectors = {}
+
+    try:
+        cur.execute(
+            "SELECT rowid, dim, vector FROM shared_history_vectors"
+        )
+
+        for row_id, dim, blob in cur.fetchall():
+            if isinstance(blob, bytes):
+                components = list(struct.unpack(f"{dim}f", blob))
+
+                if components:
+                    vectors[row_id] = components
+
+    except sqlite3.OperationalError:
+        vectors = {}
+
+    finally:
+        conn.close()
+
+    return vectors
+
+
+def _store_vectors(memory_db, pairs):
+    if not pairs:
+        return
+
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    try:
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS shared_history_vectors ("
+            "rowid INTEGER PRIMARY KEY, "
+            "dim INTEGER NOT NULL, "
+            "vector BLOB NOT NULL)"
+        )
+
+        for row_id, vector in pairs:
+            cur.execute(
+                "INSERT OR REPLACE INTO shared_history_vectors "
+                "(rowid, dim, vector) VALUES (?, ?, ?)",
+                (
+                    row_id,
+                    len(vector),
+                    struct.pack(f"{len(vector)}f", *vector),
+                ),
+            )
+
+        conn.commit()
+
+    except sqlite3.OperationalError:
+        pass
+
+    finally:
+        conn.close()
+
+
+def _semantic_ranked(
+    memory_db,
+    rows,
+    query,
+    *,
+    embed_endpoint,
+    embed_fn,
+):
+    """
+    Row ids ranked by cosine similarity to the query, threshold-gated.
+
+    Returns an empty list when embeddings are disabled or any part of
+    the embedding path fails; the caller then relies on lexical
+    ranking alone.
+    """
+
+    if not embed_endpoint:
+        return []
+
+    vectors = _load_vectors(memory_db)
+
+    missing = [row for row in rows if row[0] not in vectors]
+
+    if missing:
+        texts = [
+            f"{key}: {value}"
+            for _, _, key, value in missing
+        ]
+
+        for start in range(0, len(texts), _EMBED_BATCH_SIZE):
+            batch = texts[start : start + _EMBED_BATCH_SIZE]
+            batch_rows = missing[start : start + _EMBED_BATCH_SIZE]
+
+            embedded = embed_fn(
+                batch,
+                embed_endpoint,
+                timeout_seconds=60.0,
+            )
+
+            if embedded is None:
+                break
+
+            _store_vectors(
+                memory_db,
+                [
+                    (row[0], vector)
+                    for row, vector in zip(batch_rows, embedded)
+                ],
+            )
+
+            for row, vector in zip(batch_rows, embedded):
+                vectors[row[0]] = vector
+
+    query_vector = embed_fn(
+        [query],
+        embed_endpoint,
+        timeout_seconds=10.0,
+    )
+
+    if not query_vector:
+        return []
+
+    scored = []
+
+    for row_id, _, _, _ in rows:
+        vector = vectors.get(row_id)
+
+        if vector is None:
+            continue
+
+        similarity = cosine(query_vector[0], vector)
+
+        if (
+            similarity is not None
+            and similarity >= MEMORY_EMBED_MIN_COSINE
+        ):
+            scored.append((similarity, row_id))
+
+    scored.sort(reverse=True)
+
+    return [row_id for _, row_id in scored]
+
+
+def _fuse_rankings(lexical_ids, semantic_ids, rows):
+    """
+    Reciprocal rank fusion of the lexical and semantic rankings.
+
+    A row earns 1/(K + rank) from each ranking it appears in, so a
+    row ranked well by both scorers outranks a row ranked well by
+    only one. Rows in neither ranking are not candidates. Ties break
+    toward newer rows.
+    """
+
+    scores = {}
+
+    for rank, row_id in enumerate(lexical_ids):
+        scores[row_id] = scores.get(row_id, 0.0) + 1.0 / (
+            _RRF_K + rank + 1
+        )
+
+    for rank, row_id in enumerate(semantic_ids):
+        scores[row_id] = scores.get(row_id, 0.0) + 1.0 / (
+            _RRF_K + rank + 1
+        )
+
+    recency = {row[0]: -position for position, row in enumerate(rows)}
+
+    return sorted(
+        scores,
+        key=lambda row_id: (scores[row_id], recency.get(row_id, 0)),
+        reverse=True,
+    )
+
+
 def retrieve_shared_history(
     memory_db,
     query,
@@ -262,6 +469,8 @@ def retrieve_shared_history(
     excluded_categories,
     char_budget,
     exclude_keys=(),
+    embed_endpoint=None,
+    embed_fn=None,
 ):
     """
     Shared-history rows relevant to the query, under a char budget.
@@ -271,7 +480,15 @@ def retrieve_shared_history(
     appear in exclude_keys are skipped so retrieved depth never
     duplicates the always-injected core. An empty or stopword-only
     query returns no rows: no signal, no injection.
+
+    When embed_endpoint is set, semantic ranking is fused with the
+    lexical ranking; embedding failures silently reduce to lexical
+    ranking. embed_fn is injectable for tests and defaults to the
+    HTTP client.
     """
+
+    if embed_fn is None:
+        embed_fn = embed_texts
 
     if char_budget is None or char_budget <= 0:
         return []
@@ -295,9 +512,19 @@ def retrieve_shared_history(
         _rebuild_index(memory_db, rows)
 
     try:
-        ranked_ids = _fts_ranked(memory_db, terms)
+        lexical_ids = _fts_ranked(memory_db, terms)
     except sqlite3.OperationalError:
-        ranked_ids = _fallback_ranked(rows, terms)
+        lexical_ids = _fallback_ranked(rows, terms)
+
+    semantic_ids = _semantic_ranked(
+        memory_db,
+        rows,
+        query,
+        embed_endpoint=embed_endpoint,
+        embed_fn=embed_fn,
+    )
+
+    ranked_ids = _fuse_rankings(lexical_ids, semantic_ids, rows)
 
     excluded = set(exclude_keys)
 

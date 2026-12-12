@@ -1,0 +1,20 @@
+[Unit]
+Description=llama.cpp embedding server (Qwen3-Embedding-0.6B, Radeon VII Vulkan, port 10004)
+
+After=network.target
+
+[Service]
+Type=simple
+# Operator-managed semantic scorer for memory recall. Companion AI
+# only POSTs /v1/embeddings; it never starts, stops, or reconfigures
+# this service. If it is down, retrieval falls back to lexical-only
+# ranking. --pooling last matches Qwen3 embedding usage; -c 2048 is
+# ample for memory rows and short queries.
+ExecStart=/work/llama.cpp/llama-b12110-vulkan/llama-server -m /work/models/Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --device Vulkan0 --port 10004 --host 127.0.0.1 -c 2048 -ngl 99
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+MemoryMax=4G
+
+[Install]
+WantedBy=multi-user.target
