@@ -9,8 +9,8 @@ Three moving parts:
 1. **Chat model** — a local OpenAI-compatible server you run yourself
    (LM Studio, llama.cpp, or vLLM). The app only talks to it; it never
    starts or stops it.
-2. **Speech runtime** (optional, Linux) — a Qwen-TTS service that adds
-   voice replies with an emotion channel.
+2. **Speech runtime** (optional — Linux and Windows) — a Qwen-TTS
+   service that adds voice replies with an emotion channel.
 3. **This repo** — the companion profiles, memory, the Creator flow, and
    the chat UI.
 
@@ -83,10 +83,11 @@ bar for "installed correctly."
 
 ## First run
 
-Open <http://127.0.0.1:8765>, pick your chat model and (on Linux) speech
-provider in **System Setup**, then use the **Creator** to build your
-first companion through a guided interview. Text chat works immediately;
-voice replies need a provisioned voice (Linux).
+Open <http://127.0.0.1:8765>, pick your chat model and (Linux/Windows)
+speech provider in **System Setup**, then use the **Creator** to build
+your first companion through a guided interview. Text chat works
+immediately; voice replies need a provisioned voice (Linux/Windows).
+macOS runs chat-only — the speech sidecar lock is CUDA-pinned.
 
 ## Docker
 

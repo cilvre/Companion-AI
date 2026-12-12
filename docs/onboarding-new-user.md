@@ -116,21 +116,12 @@ then voice. For voice: record or upload a **6-12 s expressive clip**
 (this window is what gives the emotion instruct headroom), audition,
 canonicalize, provision.
 
-**GAP - x-vector extraction is manual today.** A freshly provisioned
-voice has no `xvec.npy`, and the CustomVoice runtime will reject it.
-The Creator flow itself has no x-vector awareness at all (zero `xvec`
-references in `app/`): provisioning silently succeeds, and the failure
-surfaces later at synthesis time. Current sequence:
-
-```bash
-# stop the speech service (Base + CustomVoice cannot co-reside on 8 GB)
-pkill -f qwen_tts_service
-~/companion-workspace/qwen-tts/run-xvec-extract.sh --voice-id <id>
-# restart the speech service
-```
-
-**GAP:** no first-run wizard links provisioning to extraction to
-restart.
+x-vector extraction is automated: the Creator flow's delivery
+provisioner (`run_web.py` wires `QwenCreatorVoiceDeliveryProvisioner`)
+runs the extraction choreography itself - stop the runtime service,
+load the 1.7B Base speaker encoder, write `xvec.npy`, restart - with
+stage progress shown in the UI. The manual CLI
+(`scripts/run-xvec-extract.sh`) remains for debugging.
 
 ## 10. First conversation
 
