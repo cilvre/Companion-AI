@@ -219,6 +219,22 @@ const allMemoriesEmpty = document.querySelector(
 const allMemoriesError = document.querySelector(
   "#all-memories-error"
 );
+
+const allMemoriesSearch = document.querySelector(
+  "#all-memories-search"
+);
+
+const allMemoriesCategory = document.querySelector(
+  "#all-memories-category"
+);
+
+const allMemoriesSort = document.querySelector(
+  "#all-memories-sort"
+);
+
+const allMemoriesCount = document.querySelector(
+  "#all-memories-count"
+);
 const memoryReviewStatus = document.querySelector(
   "#memory-review-status"
 );
@@ -647,15 +663,128 @@ function renderSavedUserMemories() {
 }
 
 
-function renderAllMemories() {
-  allMemoriesList.textContent = "";
-  allMemoriesEmpty.hidden = savedUserMemories.length > 0;
+function populateAllMemoriesCategories() {
+  // Rebuild the category filter from the loaded rows, keeping the
+  // current selection when it still exists.
+  const previous = allMemoriesCategory.value;
+  const categories = [...new Set(
+    savedUserMemories.map((memory) => memory.category)
+  )].sort((left, right) =>
+    String(left).localeCompare(String(right))
+  );
 
-  for (const memory of savedUserMemories) {
+  allMemoriesCategory.textContent = "";
+
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "All categories";
+  allMemoriesCategory.appendChild(all);
+
+  for (const category of categories) {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    allMemoriesCategory.appendChild(option);
+  }
+
+  const stillExists = categories.includes(previous);
+  allMemoriesCategory.value = stillExists ? previous : "";
+}
+
+
+function filteredSortedMemories() {
+  const term = allMemoriesSearch.value.trim().toLowerCase();
+  const category = allMemoriesCategory.value;
+
+  let memories = savedUserMemories.filter((memory) => {
+    if (category && memory.category !== category) {
+      return false;
+    }
+
+    if (!term) {
+      return true;
+    }
+
+    const haystack = [
+      memory.category,
+      memory.key,
+      memory.value,
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    return haystack.includes(term);
+  });
+
+  const sort = allMemoriesSort.value;
+
+  if (sort === "newest" || sort === "oldest") {
+    memories = [...memories].sort((left, right) => {
+      const leftTime = String(left.created_at || "");
+      const rightTime = String(right.created_at || "");
+      const order = leftTime.localeCompare(rightTime);
+      return sort === "newest" ? -order : order;
+    });
+  } else if (sort === "category") {
+    memories = [...memories].sort((left, right) => {
+      const byCategory = String(left.category).localeCompare(
+        String(right.category)
+      );
+      if (byCategory !== 0) {
+        return byCategory;
+      }
+      return String(left.key).localeCompare(String(right.key));
+    });
+  } else if (sort === "value") {
+    memories = [...memories].sort((left, right) =>
+      String(left.value).localeCompare(String(right.value))
+    );
+  }
+
+  return memories;
+}
+
+
+function renderAllMemories() {
+  populateAllMemoriesCategories();
+
+  const memories = filteredSortedMemories();
+
+  allMemoriesList.textContent = "";
+  allMemoriesEmpty.hidden = memories.length > 0;
+
+  allMemoriesEmpty.textContent =
+    savedUserMemories.length === 0
+      ? "No saved memories yet."
+      : "No memories match the current search or filter.";
+
+  if (savedUserMemories.length === 0) {
+    allMemoriesCount.textContent = "";
+  } else if (memories.length === savedUserMemories.length) {
+    allMemoriesCount.textContent =
+      `${savedUserMemories.length} memories`;
+  } else {
+    allMemoriesCount.textContent =
+      `Showing ${memories.length} of ` +
+      `${savedUserMemories.length} memories`;
+  }
+
+  for (const memory of memories) {
     allMemoriesList.appendChild(
       buildSavedMemoryRow(memory)
     );
   }
+}
+
+
+for (const control of [
+  allMemoriesSearch,
+  allMemoriesCategory,
+  allMemoriesSort,
+]) {
+  control.addEventListener("input", () => {
+    renderAllMemories();
+  });
 }
 
 

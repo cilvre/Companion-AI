@@ -266,6 +266,40 @@
         Deleting here forgets it for good.
       </p>
 
+      <div class="all-memories-toolbar">
+        <input
+          id="all-memories-search"
+          class="all-memories-search"
+          type="search"
+          placeholder="Search memories…"
+          aria-label="Search memories"
+        />
+
+        <select
+          id="all-memories-category"
+          class="all-memories-select"
+          aria-label="Filter by category"
+        >
+          <option value="">All categories</option>
+        </select>
+
+        <select
+          id="all-memories-sort"
+          class="all-memories-select"
+          aria-label="Sort memories"
+        >
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="category">Category A–Z</option>
+          <option value="value">Text A–Z</option>
+        </select>
+      </div>
+
+      <span
+        id="all-memories-count"
+        class="all-memories-count"
+      ></span>
+
       <div
         id="all-memories-list"
         class="all-memories-list"

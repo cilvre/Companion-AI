@@ -76,6 +76,29 @@ def test_all_memories_dialog_is_bounded_and_internally_scrolled():
     assert "min-height: 0" in list_block
 
 
+def test_dialog_has_search_filter_and_sort_controls():
+    html = settings_html()
+
+    for element_id in (
+        "all-memories-search",
+        "all-memories-category",
+        "all-memories-sort",
+        "all-memories-count",
+    ):
+        assert f'id="{element_id}"' in html
+
+    javascript = settings_javascript()
+
+    assert "function filteredSortedMemories()" in javascript
+    assert "function populateAllMemoriesCategories()" in javascript
+
+    # The renderer must go through the filter/sort pipeline.
+    start = javascript.index("function renderAllMemories()")
+    body = javascript[start:javascript.index("\n}\n", start)]
+    assert "filteredSortedMemories()" in body
+    assert "populateAllMemoriesCategories()" in body
+
+
 def test_dialog_opens_with_showmodal_and_shared_delete():
     javascript = settings_javascript()
 

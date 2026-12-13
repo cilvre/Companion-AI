@@ -3568,6 +3568,37 @@ body.lightbox-open {
   margin: 0;
 }
 
+.all-memories-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.all-memories-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.all-memories-select {
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-deep);
+  color: var(--text);
+  font: inherit;
+}
+
+.all-memories-count {
+  color: var(--text-soft);
+  font-size: 0.85rem;
+}
+
 .all-memories-list {
   display: flex;
   flex-direction: column;
