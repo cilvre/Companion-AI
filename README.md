@@ -90,8 +90,8 @@ bar for "installed correctly."
 Open <http://127.0.0.1:8765>, pick your chat model and (Linux/Windows)
 speech provider in **System Setup**, then use the **Creator** to build
 your first companion through a guided interview. Text chat works
-immediately; voice replies need a provisioned voice (Linux/Windows).
-macOS runs chat-only — the speech sidecar lock is CUDA-pinned.
+immediately; voice replies need a provisioned voice (CUDA on
+Linux/Windows, MPS on Apple Silicon).
 
 ## Docker
 

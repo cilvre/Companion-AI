@@ -10,10 +10,9 @@ Pick your platform:
 |---|---|---|---|
 | Linux (NVIDIA GPU) | ✅ | ✅ | [linux.md](linux.md) |
 | Windows 10/11 (NVIDIA GPU) | ✅ | ✅ | [windows.md](windows.md) |
-| macOS (Apple Silicon) | ✅ | ❌ chat-only | [macos.md](macos.md) |
+| macOS (Apple Silicon) | ✅ | ✅ (MPS) | [macos.md](macos.md) |
 
-Voice is CUDA-pinned on both supported platforms, so macOS runs
-chat-only today.
+Voice runs on CUDA (Linux/Windows) or MPS (Apple Silicon).
 
 ## The three moving parts
 
