@@ -182,27 +182,6 @@ def resolve_runtime_speech_provider(
             f"provider {selection.provider_id!r}."
         )
 
-    if provider_id == "alltalk":
-        from app.alltalk_speech_provider import (
-            AllTalkSpeechProvider,
-        )
-
-        try:
-            return AllTalkSpeechProvider(
-                endpoint_url=(
-                    selection.endpoint_url
-                ),
-                config=selection.config,
-            )
-        except (
-            TypeError,
-            ValueError,
-        ) as exc:
-            raise RuntimeSpeechProviderUnavailable(
-                "AllTalk runtime speech provider "
-                f"configuration is invalid: {exc}"
-            ) from exc
-
     if provider_id == "qwen":
         from app.qwen_speech_provider import (
             QwenSpeechProvider,

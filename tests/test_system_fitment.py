@@ -423,15 +423,15 @@ def test_local_qwen_non_nvidia_fitment_remains_unknown_not_rejected():
     )
 
 
-def test_local_alltalk_does_not_receive_guessed_profile():
+def test_local_unknown_provider_does_not_receive_guessed_profile():
     settings = ApplicationSettings(
         speech_provider=(
             SpeechProviderSelection(
-                provider_id="alltalk",
+                provider_id="future-provider",
                 deployment="local",
                 endpoint_url=(
-                    "http://127.0.0.1:7851/"
-                    "api/tts-generate"
+                    "http://127.0.0.1:9500/"
+                    "api/synthesize"
                 ),
             )
         ),

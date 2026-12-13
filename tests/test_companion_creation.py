@@ -361,11 +361,11 @@ def test_companion_seed_accepts_voice_selection():
         id="rowan",
         display_name="Rowan",
         prompt_template="You are Rowan.",
-        voice_provider=" alltalk ",
+        voice_provider=" qwen ",
         voice_name=" Rowan.wav ",
     )
 
-    assert seed.voice_provider == "alltalk"
+    assert seed.voice_provider == "qwen"
     assert seed.voice_name == "Rowan.wav"
 
 
@@ -439,8 +439,8 @@ def test_create_companion_builds_profile_and_database(
         prompt_template=(
             complete_prompt_template()
         ),
-        voice_provider="alltalk",
-        voice_name="Rowan.wav",
+        voice_provider="qwen",
+        voice_name="rowan-voice",
         user_memories=[
             SeedMemory(
                 "preference",
@@ -472,8 +472,8 @@ def test_create_companion_builds_profile_and_database(
 
     assert profile.id == "rowan"
     assert profile.display_name == "Rowan"
-    assert profile.voice_provider == "alltalk"
-    assert profile.voice_name == "Rowan.wav"
+    assert profile.voice_provider == "qwen"
+    assert profile.voice_name == "rowan-voice"
 
     assert profile.prompt_file == (
         definitions
@@ -631,8 +631,8 @@ def test_create_companion_writes_loadable_manifest(
             prompt_template=(
                 complete_prompt_template()
             ),
-            voice_provider="alltalk",
-            voice_name='Rowan "Warm".wav',
+            voice_provider="qwen",
+            voice_name='Rowan "Warm"',
         ),
         definitions_dir=definitions,
         data_home=data_home,
@@ -659,12 +659,12 @@ def test_create_companion_writes_loadable_manifest(
 
     assert (
         manifest["voice"]["provider"]
-        == "alltalk"
+        == "qwen"
     )
 
     assert (
         manifest["voice"]["name"]
-        == 'Rowan "Warm".wav'
+        == 'Rowan "Warm"'
     )
 
 

@@ -1,8 +1,5 @@
 import pytest
 
-from app.alltalk_speech_provider import (
-    AllTalkSpeechProvider,
-)
 from app.qwen_speech_provider import (
     QwenSpeechProvider,
 )
@@ -14,23 +11,6 @@ from app.speech_provider import (
 from app.speech_provider_selection import (
     SpeechProviderSelection,
 )
-
-
-def alltalk_selection(
-    *,
-    endpoint_url=(
-        "http://speech.test/api/tts-generate"
-    ),
-):
-    return SpeechProviderSelection(
-        provider_id="alltalk",
-        endpoint_url=endpoint_url,
-        config={
-            "host_output_dir": (
-                "/srv/alltalk/outputs"
-            ),
-        },
-    )
 
 
 def qwen_selection(
@@ -111,32 +91,6 @@ def test_synthesis_request_rejects_blank_required_fields(
         SpeechSynthesisRequest(
             **values
         )
-
-
-def test_alltalk_provider_resolves_from_saved_selection():
-    selection = alltalk_selection()
-
-    provider = (
-        resolve_runtime_speech_provider(
-            "alltalk",
-            selection,
-        )
-    )
-
-    assert isinstance(
-        provider,
-        AllTalkSpeechProvider,
-    )
-
-    assert provider.provider_id == "alltalk"
-
-    assert provider.endpoint_url == (
-        "http://speech.test/api/tts-generate"
-    )
-
-    assert provider.host_output_dir == (
-        "/srv/alltalk/outputs"
-    )
 
 
 def test_qwen_provider_resolves_from_saved_selection():
@@ -247,7 +201,7 @@ def test_missing_companion_voice_provider_fails_closed(
     ):
         resolve_runtime_speech_provider(
             provider_id,
-            alltalk_selection(),
+            qwen_selection(),
         )
 
 
@@ -257,7 +211,7 @@ def test_missing_application_speech_provider_fails_closed():
         match="No application speech provider",
     ):
         resolve_runtime_speech_provider(
-            "alltalk",
+            "qwen",
             None,
         )
 
@@ -275,7 +229,7 @@ def test_companion_and_application_provider_must_match():
         match="does not match",
     ):
         resolve_runtime_speech_provider(
-            "alltalk",
+            "future-provider",
             selection,
         )
 
@@ -298,27 +252,10 @@ def test_unknown_runtime_provider_fails_closed():
         )
 
 
-def test_alltalk_requires_saved_endpoint():
-    selection = SpeechProviderSelection(
-        provider_id="alltalk",
-        config={
-            "host_output_dir": (
-                "/srv/alltalk/outputs"
-            ),
-        },
-    )
+def test_retired_alltalk_provider_fails_closed():
+    """AllTalk was retired 2026-12-12; a companion or settings file
+    still naming it must fail loudly, never silently fall back."""
 
-    with pytest.raises(
-        RuntimeSpeechProviderUnavailable,
-        match="endpoint_url",
-    ):
-        resolve_runtime_speech_provider(
-            "alltalk",
-            selection,
-        )
-
-
-def test_alltalk_requires_saved_host_output_directory():
     selection = SpeechProviderSelection(
         provider_id="alltalk",
         endpoint_url=(
@@ -328,7 +265,7 @@ def test_alltalk_requires_saved_host_output_directory():
 
     with pytest.raises(
         RuntimeSpeechProviderUnavailable,
-        match="host_output_dir",
+        match="Unsupported runtime speech provider",
     ):
         resolve_runtime_speech_provider(
             "alltalk",
@@ -342,8 +279,8 @@ def test_invalid_selection_object_fails_closed():
         match="configuration is invalid",
     ):
         resolve_runtime_speech_provider(
-            "alltalk",
+            "qwen",
             {
-                "provider_id": "alltalk",
+                "provider_id": "qwen",
             },
         )

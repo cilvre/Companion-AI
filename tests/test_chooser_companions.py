@@ -785,8 +785,8 @@ def test_chooser_exposes_speech_provider_discovery_without_memory_routes(
         ):
             return (
                 AvailableSpeechProvider(
-                    provider_id="alltalk",
-                    display_name="AllTalk",
+                    provider_id="qwen",
+                    display_name="Qwen",
                     description=(
                         "Local speech server."
                     ),
@@ -794,17 +794,14 @@ def test_chooser_exposes_speech_provider_discovery_without_memory_routes(
                     default_selection=(
                         SpeechProviderSelection(
                             provider_id=(
-                                "alltalk"
+                                "qwen"
                             ),
                             endpoint_url=(
                                 "http://speech.test/"
-                                "api/tts-generate"
+                                "api/synthesize"
                             ),
                             config={
-                                "host_output_dir": (
-                                    "/srv/alltalk/"
-                                    "outputs"
-                                ),
+                                "runtime": {},
                             },
                         )
                     ),
@@ -840,7 +837,7 @@ def test_chooser_exposes_speech_provider_discovery_without_memory_routes(
         assert (
             providers["providers"][0]
             ["provider_id"]
-            == "alltalk"
+            == "qwen"
         )
 
         with pytest.raises(

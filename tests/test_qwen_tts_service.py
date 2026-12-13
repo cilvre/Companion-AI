@@ -791,7 +791,7 @@ def test_voice_store_rejects_wrong_provider(
         json.dumps(
             {
                 "schema_version": 1,
-                "provider_id": "alltalk",
+                "provider_id": "other-provider",
                 "voice_id": (
                     "rowan-canonical"
                 ),

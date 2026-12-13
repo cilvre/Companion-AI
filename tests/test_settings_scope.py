@@ -55,15 +55,13 @@ def configured_settings():
         ),
         speech_provider=(
             SpeechProviderSelection(
-                provider_id="alltalk",
+                provider_id="qwen",
                 endpoint_url=(
                     "http://speech.test/"
-                    "api/tts-generate"
+                    "api/synthesize"
                 ),
                 config={
-                    "host_output_dir": (
-                        "/srv/alltalk/outputs"
-                    ),
+                    "runtime": {},
                 },
             )
         ),
@@ -150,7 +148,7 @@ def test_preflight_payload_contains_only_infrastructure():
         ][
             "provider_id"
         ]
-        == "alltalk"
+        == "qwen"
     )
 
 
@@ -248,15 +246,13 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         ),
         speech_provider=(
             SpeechProviderSelection(
-                provider_id="alltalk",
+                provider_id="qwen",
                 endpoint_url=(
                     "http://speech.test/"
-                    "api/tts-generate"
+                    "api/synthesize"
                 ),
                 config={
-                    "host_output_dir": (
-                        "/srv/alltalk/outputs"
-                    ),
+                    "runtime": {},
                 },
             )
         ),
@@ -307,7 +303,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
     assert (
         payload["speech_provider"]
         ["provider_id"]
-        == "alltalk"
+        == "qwen"
     )
 
     for field_name in (

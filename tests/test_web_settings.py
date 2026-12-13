@@ -381,15 +381,13 @@ def test_unavailable_default_companion_is_rejected(
         (
             "speech_provider",
             {
-                "provider_id": "alltalk",
+                "provider_id": "qwen",
                 "endpoint_url": (
                     "http://speech.test/"
-                    "api/tts-generate"
+                    "api/synthesize"
                 ),
                 "config": {
-                    "host_output_dir": (
-                        "/srv/alltalk/outputs"
-                    ),
+                    "runtime": {},
                 },
             },
         ),
@@ -462,15 +460,13 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
             "model_key": "chat-model",
         },
         speech_provider={
-            "provider_id": "alltalk",
+            "provider_id": "qwen",
             "endpoint_url": (
                 "http://speech.test/"
-                "api/tts-generate"
+                "api/synthesize"
             ),
             "config": {
-                "host_output_dir": (
-                    "/srv/alltalk/outputs"
-                ),
+                "runtime": {},
             },
         },
     )

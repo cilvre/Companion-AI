@@ -38,7 +38,7 @@ class VoiceWorkloadRequirement:
     Estimated incremental GPU requirement for one voice-provider phase.
 
     Providers describe their own workloads. Qwen VoiceDesign, Qwen
-    provisioning, Qwen runtime synthesis, AllTalk, or another provider
+    provisioning, Qwen runtime synthesis, or another provider
     can therefore publish different requirements without putting
     provider-specific model names into the creator domain.
     """

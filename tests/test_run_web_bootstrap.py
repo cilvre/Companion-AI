@@ -821,14 +821,11 @@ def test_non_qwen_speech_provider_does_not_configure_voice_design(
     )
 
     selection = SpeechProviderSelection(
-        provider_id="alltalk",
+        provider_id="future-provider",
         endpoint_url=(
-            "http://speech.test/"
-            "api/tts-generate"
+            "http://speech.test/api/synthesize"
         ),
-        config={
-            "host_output_dir": "/tmp",
-        },
+        config={},
     )
 
     monkeypatch.setattr(
@@ -985,10 +982,9 @@ def test_non_qwen_speech_provider_does_not_configure_voice_delivery(
     )
 
     selection = SpeechProviderSelection(
-        provider_id="alltalk",
+        provider_id="future-provider",
         endpoint_url=(
-            "http://speech.test/"
-            "api/tts-generate"
+            "http://speech.test/api/synthesize"
         ),
         config={
             "provisioning": {
@@ -1031,7 +1027,6 @@ def test_runtime_speech_provider_catalog_exposes_builtin_providers():
         provider.provider_id
         for provider in providers
     ] == [
-        "alltalk",
         "qwen",
     ]
 
@@ -1042,18 +1037,9 @@ def test_runtime_speech_provider_catalog_exposes_builtin_providers():
         .default_selection
         .endpoint_url
         == (
-            "http://127.0.0.1:7851/"
-            "api/tts-generate"
+            "http://127.0.0.1:9000/"
+            "api/synthesize"
         )
-    )
-
-    assert (
-        provider
-        .default_selection
-        .config[
-            "host_output_dir"
-        ]
-        == "~/alltalk/outputs"
     )
 
 

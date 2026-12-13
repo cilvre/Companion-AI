@@ -28,31 +28,6 @@ class BuiltinSpeechProviderCatalog:
     ):
         return (
             AvailableSpeechProvider(
-                provider_id="alltalk",
-                display_name="AllTalk",
-                description=(
-                    "Local AllTalk speech synthesis "
-                    "server."
-                ),
-                endpoint_required=True,
-                default_selection=(
-                    SpeechProviderSelection(
-                        provider_id="alltalk",
-                        endpoint_url=(
-                            "http://127.0.0.1:7851/"
-                            "api/tts-generate"
-                        ),
-                        config={
-                            "host_output_dir": (
-                                "~/alltalk/outputs"
-                            ),
-                            "language": "en",
-                            "timeout_seconds": 180,
-                        },
-                    )
-                ),
-            ),
-            AvailableSpeechProvider(
                 provider_id="qwen",
                 display_name="Qwen3-TTS",
                 description=(

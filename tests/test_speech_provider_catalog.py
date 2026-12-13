@@ -14,24 +14,24 @@ from app.speech_provider_selection import (
 
 def selection(
     *,
-    provider_id="alltalk",
+    provider_id="qwen",
     endpoint_url=(
-        "http://speech.test/api/tts-generate"
+        "http://speech.test/api/synthesize"
     ),
 ):
     return SpeechProviderSelection(
         provider_id=provider_id,
         endpoint_url=endpoint_url,
         config={
-            "host_output_dir": "/tmp",
+            "runtime": {},
         },
     )
 
 
 def test_available_speech_provider_normalizes_metadata():
     provider = AvailableSpeechProvider(
-        provider_id="  alltalk  ",
-        display_name="  AllTalk  ",
+        provider_id="  qwen  ",
+        display_name="  Qwen  ",
         description=(
             "  Local speech server.  "
         ),
@@ -39,8 +39,8 @@ def test_available_speech_provider_normalizes_metadata():
         default_selection=selection(),
     )
 
-    assert provider.provider_id == "alltalk"
-    assert provider.display_name == "AllTalk"
+    assert provider.provider_id == "qwen"
+    assert provider.display_name == "Qwen"
 
     assert provider.description == (
         "Local speech server."
@@ -51,24 +51,24 @@ def test_available_speech_provider_copies_default_selection():
     original = selection()
 
     provider = AvailableSpeechProvider(
-        provider_id="alltalk",
-        display_name="AllTalk",
+        provider_id="qwen",
+        display_name="Qwen",
         description="Local speech server.",
         endpoint_required=True,
         default_selection=original,
     )
 
     original.config[
-        "host_output_dir"
-    ] = "/mutated"
+        "runtime"
+    ] = {"mutated": True}
 
     assert (
         provider
         .default_selection
         .config[
-            "host_output_dir"
+            "runtime"
         ]
-        == "/tmp"
+        == {}
     )
 
 
@@ -78,12 +78,12 @@ def test_available_speech_provider_requires_matching_identity():
         match="must match",
     ):
         AvailableSpeechProvider(
-            provider_id="alltalk",
-            display_name="AllTalk",
+            provider_id="qwen",
+            display_name="Qwen",
             description="Local speech server.",
             endpoint_required=True,
             default_selection=selection(
-                provider_id="qwen"
+                provider_id="other-provider"
             ),
         )
 
@@ -94,8 +94,8 @@ def test_available_speech_provider_enforces_required_endpoint():
         match="endpoint_url",
     ):
         AvailableSpeechProvider(
-            provider_id="alltalk",
-            display_name="AllTalk",
+            provider_id="qwen",
+            display_name="Qwen",
             description="Local speech server.",
             endpoint_required=True,
             default_selection=selection(
@@ -112,47 +112,6 @@ def test_builtin_catalog_implements_provider_contract():
     assert isinstance(
         catalog,
         SpeechProviderCatalog,
-    )
-
-
-def test_builtin_catalog_exposes_alltalk_defaults():
-    catalog = (
-        BuiltinSpeechProviderCatalog()
-    )
-
-    providers = (
-        catalog.list_providers()
-    )
-
-    assert len(providers) == 2
-
-    provider = providers[0]
-
-    assert provider.provider_id == "alltalk"
-    assert provider.display_name == "AllTalk"
-    assert provider.endpoint_required is True
-
-    assert (
-        provider
-        .default_selection
-        .endpoint_url
-        == (
-            "http://127.0.0.1:7851/"
-            "api/tts-generate"
-        )
-    )
-
-    assert (
-        provider
-        .default_selection
-        .config
-        == {
-            "host_output_dir": (
-                "~/alltalk/outputs"
-            ),
-            "language": "en",
-            "timeout_seconds": 180,
-        }
     )
 
 
@@ -406,15 +365,3 @@ def test_qwen_catalog_publishes_characterized_runtime_fitment():
     )
 
 
-def test_alltalk_catalog_does_not_guess_runtime_fitment():
-    provider = next(
-        provider
-        for provider
-        in BuiltinSpeechProviderCatalog()
-        .list_providers()
-        if provider.provider_id
-        == "alltalk"
-    )
-
-    assert provider.runtime_fitment is None
-    assert provider.advisory_notes == ()
