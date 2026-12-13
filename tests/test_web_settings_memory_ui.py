@@ -1,0 +1,91 @@
+"""Guards for the settings memory-review UI contract.
+
+The settings "Saved memories" section is a review queue: it lists
+only unreviewed (PENDING) rows. Full browsing lives in the
+all-memories dialog, which must stay a bounded, internally
+scrollable window (never a list that grows the page).
+"""
+
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def settings_html():
+    return (ROOT / "web" / "settings.html").read_text(
+        encoding="utf-8"
+    )
+
+
+def settings_javascript():
+    return (ROOT / "web" / "settings.js").read_text(
+        encoding="utf-8"
+    )
+
+
+def settings_css():
+    return (ROOT / "web" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_review_section_lists_only_pending_rows():
+    javascript = settings_javascript()
+
+    start = javascript.index(
+        "function renderSavedUserMemories()"
+    )
+    end = javascript.index(
+        "function renderAllMemories()",
+        start,
+    )
+    body = javascript[start:end]
+
+    assert 'memory.status === "PENDING"' in body
+    assert "savedUserMemories.filter" in body
+
+
+def test_all_memories_dialog_markup_exists():
+    html = settings_html()
+
+    for element_id in (
+        "all-memories-dialog",
+        "all-memories-list",
+        "all-memories-empty",
+        "all-memories-error",
+        "open-all-memories",
+        "close-all-memories",
+    ):
+        assert f'id="{element_id}"' in html
+
+    assert "<dialog" in html
+    assert 'class="all-memories-dialog"' in html
+
+
+def test_all_memories_dialog_is_bounded_and_internally_scrolled():
+    css = settings_css()
+
+    start = css.index(".all-memories-dialog {")
+    dialog_block = css[start:css.index("}", start)]
+    assert "max-height" in dialog_block
+
+    start = css.index(".all-memories-list {")
+    list_block = css[start:css.index("}", start)]
+    assert "overflow-y: auto" in list_block
+    assert "min-height: 0" in list_block
+
+
+def test_dialog_opens_with_showmodal_and_shared_delete():
+    javascript = settings_javascript()
+
+    assert "allMemoriesDialog.showModal()" in javascript
+    assert "allMemoriesDialog.close()" in javascript
+    assert (
+        "attachSavedMemoryDeleteHandler("
+        "allMemoriesList)"
+    ) in javascript
+    assert (
+        "attachSavedMemoryDeleteHandler("
+        "savedMemoriesList)"
+    ) in javascript

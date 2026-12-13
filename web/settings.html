@@ -208,11 +208,11 @@
 
       <div class="saved-memories-browse">
         <h3>
-          Your saved facts
+          Waiting for review
         </h3>
 
         <p class="settings-help">
-          Everything currently remembered about you.
+          Saved facts you have not gone over yet.
           Deleting here forgets it for good.
         </p>
 
@@ -226,10 +226,18 @@
           class="memory-review-empty"
           hidden
         >
-          No saved facts yet.
+          Nothing waiting for review.
         </p>
 
         <div class="settings-actions">
+          <button
+            id="open-all-memories"
+            class="secondary-button"
+            type="button"
+          >
+            Browse all saved memories
+          </button>
+
           <span
             id="saved-memories-status"
             class="settings-status"
@@ -246,6 +254,48 @@
         ></div>
       </div>
     </section>
+
+    <dialog
+      id="all-memories-dialog"
+      class="all-memories-dialog"
+    >
+      <h2>All saved memories</h2>
+
+      <p class="bundle-dialog-hint">
+        Every fact currently remembered about you.
+        Deleting here forgets it for good.
+      </p>
+
+      <div
+        id="all-memories-list"
+        class="all-memories-list"
+      ></div>
+
+      <p
+        id="all-memories-empty"
+        class="memory-review-empty"
+        hidden
+      >
+        No saved memories yet.
+      </p>
+
+      <div
+        id="all-memories-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+
+      <div class="bundle-dialog-actions">
+        <button
+          id="close-all-memories"
+          class="secondary-button"
+          type="button"
+        >
+          Close
+        </button>
+      </div>
+    </dialog>
 
     <form
       id="microphone-settings-form"

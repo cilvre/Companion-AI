@@ -3540,6 +3540,52 @@ body.lightbox-open {
 }
 
 
+.all-memories-dialog {
+  width: min(640px, calc(100% - 36px));
+  max-height: min(70vh, 640px);
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel-deep);
+  color: var(--text);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.all-memories-dialog::backdrop {
+  background: rgba(4, 8, 15, 0.72);
+}
+
+.all-memories-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.all-memories-dialog .bundle-dialog-hint {
+  margin: 0;
+}
+
+.all-memories-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+
+.all-memories-list .saved-memory-row {
+  flex-shrink: 0;
+}
+
+.all-memories-dialog .bundle-dialog-actions {
+  margin-top: 4px;
+}
+
+
 /* ============================================================
    First-run setup guide (P1 wizard)
    ============================================================ */

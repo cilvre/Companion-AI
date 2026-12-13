@@ -203,6 +203,22 @@ const savedMemoriesStatus = document.querySelector(
 const savedMemoriesError = document.querySelector(
   "#saved-memories-error"
 );
+
+const allMemoriesDialog = document.querySelector(
+  "#all-memories-dialog"
+);
+
+const allMemoriesList = document.querySelector(
+  "#all-memories-list"
+);
+
+const allMemoriesEmpty = document.querySelector(
+  "#all-memories-empty"
+);
+
+const allMemoriesError = document.querySelector(
+  "#all-memories-error"
+);
 const memoryReviewStatus = document.querySelector(
   "#memory-review-status"
 );
@@ -578,41 +594,67 @@ function clearSavedMemoriesError() {
 }
 
 
+function buildSavedMemoryRow(memory) {
+  const row = document.createElement("div");
+  row.className = "saved-memory-row";
+
+  const meta = document.createElement("span");
+  meta.className = "saved-memory-meta";
+  meta.textContent = `${memory.category} / ${memory.key}`;
+
+  const value = document.createElement("span");
+  value.className = "saved-memory-value";
+  value.textContent = memory.value;
+
+  const actions = document.createElement("span");
+  actions.className = "saved-memory-actions";
+
+  if (memory.status === "PENDING") {
+    const badge = document.createElement("span");
+    badge.className = "settings-count-badge";
+    badge.textContent = "pending";
+    actions.appendChild(badge);
+  }
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "secondary-button";
+  del.textContent = "Delete";
+  del.dataset.memoryId = String(memory.memory_id);
+  actions.appendChild(del);
+
+  row.append(meta, value, actions);
+  return row;
+}
+
+
 function renderSavedUserMemories() {
+  // The settings section is a review queue: only facts that have
+  // been saved but not gone over (PENDING). Full browsing lives
+  // in the all-memories dialog.
+  const unreviewed = savedUserMemories.filter(
+    (memory) => memory.status === "PENDING"
+  );
+
   savedMemoriesList.textContent = "";
-  savedMemoriesEmpty.hidden = savedUserMemories.length > 0;
+  savedMemoriesEmpty.hidden = unreviewed.length > 0;
+
+  for (const memory of unreviewed) {
+    savedMemoriesList.appendChild(
+      buildSavedMemoryRow(memory)
+    );
+  }
+}
+
+
+function renderAllMemories() {
+  allMemoriesList.textContent = "";
+  allMemoriesEmpty.hidden = savedUserMemories.length > 0;
 
   for (const memory of savedUserMemories) {
-    const row = document.createElement("div");
-    row.className = "saved-memory-row";
-
-    const meta = document.createElement("span");
-    meta.className = "saved-memory-meta";
-    meta.textContent = `${memory.category} / ${memory.key}`;
-
-    const value = document.createElement("span");
-    value.className = "saved-memory-value";
-    value.textContent = memory.value;
-
-    const actions = document.createElement("span");
-    actions.className = "saved-memory-actions";
-
-    if (memory.status === "PENDING") {
-      const badge = document.createElement("span");
-      badge.className = "settings-count-badge";
-      badge.textContent = "pending";
-      actions.appendChild(badge);
-    }
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "secondary-button";
-    del.textContent = "Delete";
-    del.dataset.memoryId = String(memory.memory_id);
-    actions.appendChild(del);
-
-    row.append(meta, value, actions);
-    savedMemoriesList.appendChild(row);
+    allMemoriesList.appendChild(
+      buildSavedMemoryRow(memory)
+    );
   }
 }
 
@@ -645,55 +687,90 @@ async function loadSavedUserMemories() {
 }
 
 
-savedMemoriesList.addEventListener(
-  "click",
-  async (event) => {
-    const button = event.target.closest(
-      "button[data-memory-id]"
+async function deleteSavedMemory(button) {
+  const memoryId = Number(button.dataset.memoryId);
+
+  clearSavedMemoriesError();
+  allMemoriesError.hidden = true;
+  setSavedMemoriesStatus("");
+  button.disabled = true;
+
+  try {
+    await fetchJSON(
+      "/api/memory/user/delete",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          memory_id: memoryId,
+        }),
+      }
     );
 
-    if (!button) {
-      return;
+    savedUserMemories = savedUserMemories.filter(
+      (candidate) => candidate.memory_id !== memoryId
+    );
+
+    renderSavedUserMemories();
+    renderAllMemories();
+    setSavedMemoriesStatus("Fact deleted.");
+
+    // The deleted row may have been the pending item the
+    // review queue is showing; refresh both views.
+    await loadMemoryReview();
+
+  } catch (error) {
+    button.disabled = false;
+    showSavedMemoriesError(
+      error.message
+      || "Delete failed."
+    );
+  }
+}
+
+
+function attachSavedMemoryDeleteHandler(list) {
+  list.addEventListener(
+    "click",
+    (event) => {
+      const button = event.target.closest(
+        "button[data-memory-id]"
+      );
+
+      if (!button) {
+        return;
+      }
+
+      deleteSavedMemory(button);
     }
+  );
+}
 
-    const memoryId = Number(button.dataset.memoryId);
 
-    clearSavedMemoriesError();
-    setSavedMemoriesStatus("");
-    button.disabled = true;
+attachSavedMemoryDeleteHandler(savedMemoriesList);
+attachSavedMemoryDeleteHandler(allMemoriesList);
 
-    try {
-      await fetchJSON(
-        "/api/memory/user/delete",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            memory_id: memoryId,
-          }),
-        }
-      );
 
-      savedUserMemories = savedUserMemories.filter(
-        (candidate) => candidate.memory_id !== memoryId
-      );
+document.querySelector(
+  "#open-all-memories"
+).addEventListener(
+  "click",
+  () => {
+    allMemoriesError.hidden = true;
+    renderAllMemories();
+    allMemoriesDialog.showModal();
+  }
+);
 
-      renderSavedUserMemories();
-      setSavedMemoriesStatus("Fact deleted.");
 
-      // The deleted row may have been the pending item the
-      // review queue is showing; refresh both views.
-      await loadMemoryReview();
-
-    } catch (error) {
-      button.disabled = false;
-      showSavedMemoriesError(
-        error.message
-        || "Delete failed."
-      );
-    }
+document.querySelector(
+  "#close-all-memories"
+).addEventListener(
+  "click",
+  () => {
+    allMemoriesDialog.close();
   }
 );
 
