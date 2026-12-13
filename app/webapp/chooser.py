@@ -1203,6 +1203,12 @@ def create_chooser_app(container):
 
     app = FastAPI()
 
+    from app import network_access
+
+    network_access.set_lan_enabled_provider(
+        lambda: container.application_settings.state().lan_access_enabled
+    )
+
     install_token_auth(app)
 
     @app.exception_handler(StarletteHTTPException)
@@ -1340,6 +1346,36 @@ def create_chooser_app(container):
         return _send_avatar(container, companion_ids[0])
 
     # ---- POST (dispatch order mirrors stdlib do_POST) ----
+    @app.get("/api/network-access")
+    async def _network_access_status():
+        from app import network_access
+
+        return _json_response(
+            {
+                "enabled": bool(
+                    container.application_settings.state()
+                    .lan_access_enabled
+                ),
+                "has_token": (
+                    network_access.stored_token_hash() is not None
+                ),
+            }
+        )
+
+    @app.post("/api/network-access/generate")
+    async def _network_access_generate():
+        from app import network_access
+
+        token = network_access.generate_token()
+        return _json_response({"token": token})
+
+    @app.post("/api/network-access/revoke")
+    async def _network_access_revoke():
+        from app import network_access
+
+        network_access.clear_token()
+        return _json_response({"ok": True})
+
     @app.post("/api/settings")
     async def _post_settings(request: Request):
         try:

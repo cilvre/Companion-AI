@@ -496,7 +496,9 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
         run_web,
         "APPLICATION_SETTINGS",
         SimpleNamespace(
-            state=lambda: object(),
+            state=lambda: SimpleNamespace(
+                lan_access_enabled=False,
+            ),
         ),
     )
 

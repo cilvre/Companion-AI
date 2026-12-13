@@ -2987,3 +2987,161 @@ loadSystemSetup().catch(
     );
   }
 );
+
+
+// ---- Network access (LAN gate) ----
+
+const lanAccessToggle = document.querySelector(
+  "#lan-access-enabled"
+);
+
+const networkAccessStatus = document.querySelector(
+  "#network-access-status"
+);
+
+const networkAccessError = document.querySelector(
+  "#network-access-error"
+);
+
+const networkAccessTokenDisplay = document.querySelector(
+  "#network-access-token-display"
+);
+
+const generateTokenButton = document.querySelector(
+  "#generate-access-token"
+);
+
+const revokeTokenButton = document.querySelector(
+  "#revoke-access-token"
+);
+
+
+function setNetworkAccessStatus(text) {
+  networkAccessStatus.textContent = text;
+}
+
+
+async function loadNetworkAccess() {
+  try {
+    const payload = await fetchJSON(
+      "/api/network-access"
+    );
+
+    lanAccessToggle.checked = Boolean(
+      payload.enabled
+    );
+
+    setNetworkAccessStatus(
+      payload.has_token
+        ? "An access token is active."
+        : "No access token yet."
+    );
+  } catch (error) {
+    showError(
+      networkAccessError,
+      error.message
+      || "Network access status could not be loaded."
+    );
+  }
+}
+
+
+lanAccessToggle.addEventListener(
+  "change",
+  async () => {
+    clearError(networkAccessError);
+    setNetworkAccessStatus("");
+
+    try {
+      await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            lan_access_enabled: lanAccessToggle.checked,
+          }),
+        }
+      );
+
+      setNetworkAccessStatus(
+        lanAccessToggle.checked
+          ? "Network access will be allowed after the next start."
+          : "Network access will stop after the next start."
+      );
+    } catch (error) {
+      lanAccessToggle.checked = !lanAccessToggle.checked;
+      showError(
+        networkAccessError,
+        error.message
+        || "The network access setting could not be saved."
+      );
+    }
+  }
+);
+
+
+generateTokenButton.addEventListener(
+  "click",
+  async () => {
+    clearError(networkAccessError);
+    setNetworkAccessStatus("");
+    generateTokenButton.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/network-access/generate",
+        { method: "POST" }
+      );
+
+      networkAccessTokenDisplay.textContent =
+        "Access token (shown once): " + payload.token;
+      networkAccessTokenDisplay.hidden = false;
+      setNetworkAccessStatus("Token generated.");
+    } catch (error) {
+      showError(
+        networkAccessError,
+        error.message
+        || "The access token could not be generated."
+      );
+    } finally {
+      generateTokenButton.disabled = false;
+    }
+  }
+);
+
+
+revokeTokenButton.addEventListener(
+  "click",
+  async () => {
+    clearError(networkAccessError);
+    setNetworkAccessStatus("");
+    revokeTokenButton.disabled = true;
+
+    try {
+      await fetchJSON(
+        "/api/network-access/revoke",
+        { method: "POST" }
+      );
+
+      networkAccessTokenDisplay.hidden = true;
+      networkAccessTokenDisplay.textContent = "";
+      setNetworkAccessStatus(
+        "Access revoked. Existing devices are signed out."
+      );
+    } catch (error) {
+      showError(
+        networkAccessError,
+        error.message
+        || "Access could not be revoked."
+      );
+    } finally {
+      revokeTokenButton.disabled = false;
+    }
+  }
+);
+
+
+loadNetworkAccess();

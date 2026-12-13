@@ -784,6 +784,82 @@
         hidden
       ></div>
     </section>
+
+    <section
+      id="network-access-card"
+      class="settings-card"
+    >
+      <div class="settings-card-heading">
+        <div>
+          <h2>Network access</h2>
+          <p>
+            By default the web interface is reachable only from
+            this machine. Allowing your network lets phones and
+            tablets on the same Wi-Fi connect after entering an
+            access token.
+          </p>
+        </div>
+
+        <span
+          class="settings-section-icon"
+          aria-hidden="true"
+        >
+          ⚭
+        </span>
+      </div>
+
+      <label class="bundle-scope-row">
+        <input
+          id="lan-access-enabled"
+          type="checkbox"
+        />
+        Allow access from my network
+      </label>
+
+      <p class="settings-help">
+        Turning this on takes effect the next time the web
+        interface starts. Non-local devices must enter an access
+        token; this machine never has to.
+      </p>
+
+      <div class="settings-actions">
+        <button
+          id="generate-access-token"
+          class="secondary-button"
+          type="button"
+        >
+          Generate access token
+        </button>
+
+        <button
+          id="revoke-access-token"
+          class="secondary-button"
+          type="button"
+        >
+          Revoke access
+        </button>
+
+        <span
+          id="network-access-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <p
+        id="network-access-token-display"
+        class="bundle-status"
+        hidden
+      ></p>
+
+      <div
+        id="network-access-error"
+        class="ui-error"
+        role="alert"
+        hidden
+      ></div>
+    </section>
   </main>
 
   <script src="/settings.js"></script>

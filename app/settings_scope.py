@@ -12,6 +12,7 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
             "deployment_profile",
             "remember_last_companion",
             "last_companion_id",
+            "lan_access_enabled",
         }
     )
 )

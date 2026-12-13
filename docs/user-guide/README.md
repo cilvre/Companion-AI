@@ -53,5 +53,28 @@ Voice runs on CUDA (Linux/Windows) or MPS (Apple Silicon).
    interview (persona → prompt → voice). Text chat works immediately;
    voice replies need a provisioned voice.
 
+## Using it from your phone or tablet
+
+By default the app is reachable only from the machine it runs on.
+To use your companion from another device on the same Wi-Fi:
+
+1. Open **System Setup → Network access** on the host machine.
+2. Tick **Allow access from my network**, then restart the app.
+   It now listens on your local network address (for example
+   `http://192.168.1.92:8765`).
+3. Click **Generate access token**. The token is shown once —
+   write it down.
+4. On your phone, open the host's address and enter the token.
+   The device stays signed in until you revoke access.
+
+The host machine never needs the token. **Revoke access** signs every
+device out at once and invalidates the token; generating a new token
+does the same. If network access is on but no token exists, outside
+devices are refused until you create one.
+
+Only devices on your own network can reach the app; it is not exposed
+to the internet. Keep the token private anyway — it protects your
+conversations and memories.
+
 Docker is deliberately not used — the reasoning is in
 [docs/docker-decision.md](../docker-decision.md).

@@ -244,6 +244,7 @@ def test_persisted_shape_is_plain_json(
         "chat_model": None,
         "context_max_history_exchanges": 12,
         "creator_compute_resource_id": None,
+        "lan_access_enabled": False,
         "creator_model": None,
         "default_companion_id": None,
         "deployment_profile": "auto",
@@ -1095,3 +1096,32 @@ def test_context_max_history_exchanges_rejects_bad_values(tmp_path):
             store.update(
                 context_max_history_exchanges=bad
             )
+
+
+def test_lan_access_enabled_round_trip(tmp_path):
+    store = ApplicationSettingsStore(
+        tmp_path / "application-settings.json"
+    )
+
+    assert store.state().lan_access_enabled is False
+
+    state = store.update(lan_access_enabled=True)
+    assert state.lan_access_enabled is True
+
+    # Survives a reload (persisted through the mapping builder).
+    store.reload()
+    assert store.state().lan_access_enabled is True
+
+    store.update(lan_access_enabled=False)
+    store.reload()
+    assert store.state().lan_access_enabled is False
+
+
+def test_lan_access_enabled_rejects_non_booleans(tmp_path):
+    store = ApplicationSettingsStore(
+        tmp_path / "application-settings.json"
+    )
+
+    for bad in ("yes", 1, None):
+        with pytest.raises(TypeError):
+            store.update(lan_access_enabled=bad)

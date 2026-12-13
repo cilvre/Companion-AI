@@ -243,6 +243,12 @@ def create_chat_app():
     """Build the FastAPI chat app reproducing the stdlib contract."""
     app = FastAPI()
 
+    from app import network_access
+
+    network_access.set_lan_enabled_provider(
+        lambda: web_server.APPLICATION_SETTINGS.state().lan_access_enabled
+    )
+
     install_token_auth(app)
 
     @app.exception_handler(StarletteHTTPException)

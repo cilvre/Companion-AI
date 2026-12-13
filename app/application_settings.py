@@ -63,6 +63,7 @@ SETTING_FIELDS = frozenset(
         "image_strength",
         "retained_speech_cap",
         "context_max_history_exchanges",
+        "lan_access_enabled",
     }
 )
 
@@ -93,6 +94,7 @@ class ApplicationSettings:
     image_strength: float = 0.9
     retained_speech_cap: int = 100
     context_max_history_exchanges: int = 12
+    lan_access_enabled: bool = False
 
 
 def _validate_optional_string(
@@ -358,6 +360,13 @@ def _settings_from_mapping(
         field_name="last_companion_id",
     )
 
+    lan_access_enabled = values.get(
+        "lan_access_enabled",
+        False,
+    )
+    if not isinstance(lan_access_enabled, bool):
+        raise TypeError("lan_access_enabled must be a boolean")
+
     return ApplicationSettings(
         deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
@@ -386,6 +395,7 @@ def _settings_from_mapping(
         context_max_history_exchanges=(
             context_max_history_exchanges
         ),
+        lan_access_enabled=lan_access_enabled,
     )
 
 

@@ -273,6 +273,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         "deployment_profile",
         "remember_last_companion",
         "last_companion_id",
+        "lan_access_enabled",
     }
 
     assert (

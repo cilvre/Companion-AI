@@ -1277,10 +1277,17 @@ def _run_fastapi_chat_server(companion, *, host, port):
 
 
 def main():
-    host = os.environ.get(
-        "COMPANION_WEB_HOST",
-        "127.0.0.1",
-    )
+    host = os.environ.get("COMPANION_WEB_HOST")
+
+    if host is None:
+        # Explicit env override wins; otherwise the persisted System
+        # Setup toggle decides (LAN on binds all interfaces). The
+        # auth gate in app/webapp/auth.py protects non-loopback
+        # clients whenever LAN access is enabled.
+        if APPLICATION_SETTINGS.state().lan_access_enabled:
+            host = "0.0.0.0"
+        else:
+            host = "127.0.0.1"
 
     port = int(
         os.environ.get(
