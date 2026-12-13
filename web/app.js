@@ -2265,6 +2265,220 @@ document.addEventListener(
   }
 );
 
+// ---- History search ----
+
+const historySearchInput = document.querySelector(
+  "#history-search-input"
+);
+
+const historySearchResults = document.querySelector(
+  "#history-search-results"
+);
+
+let historySearchTimer = null;
+let historySearchPayload = [];
+
+
+function closeHistorySearch() {
+  historySearchResults.hidden = true;
+  historySearchResults.textContent = "";
+  historySearchPayload = [];
+}
+
+
+function renderHistorySearchResults() {
+  historySearchResults.textContent = "";
+
+  if (!historySearchPayload.length) {
+    const hint = document.createElement("div");
+    hint.className = "history-search-empty";
+    hint.textContent = "No matching messages.";
+    historySearchResults.appendChild(hint);
+    historySearchResults.hidden = false;
+    return;
+  }
+
+  for (const hit of historySearchPayload) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "history-search-item";
+    item.dataset.messageId = hit.message_id;
+    item.setAttribute("role", "option");
+
+    const head = document.createElement("div");
+    head.className = "history-search-head";
+
+    const who = document.createElement("span");
+    who.className = "history-search-who";
+    who.textContent = hit.role === "companion"
+      ? companionName
+      : "You";
+    head.appendChild(who);
+
+    const when = document.createElement("span");
+    when.className = "history-search-when";
+    const stamp = new Date(hit.created_at);
+    when.textContent = Number.isNaN(stamp.getTime())
+      ? ""
+      : formatDayLabel(localDayKey(stamp));
+    head.appendChild(when);
+
+    const snippet = document.createElement("div");
+    snippet.className = "history-search-snippet";
+    snippet.textContent = hit.snippet;
+
+    item.append(head, snippet);
+    historySearchResults.appendChild(item);
+  }
+
+  historySearchResults.hidden = false;
+}
+
+
+async function runHistorySearch() {
+  const query = historySearchInput.value.trim();
+
+  if (query.length < 2) {
+    closeHistorySearch();
+    return;
+  }
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript/search"
+      + `?q=${encodeURIComponent(query)}`
+      + "&limit=50"
+    );
+
+    historySearchPayload = payload.results || [];
+    renderHistorySearchResults();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+
+historySearchInput.addEventListener(
+  "input",
+  () => {
+    if (historySearchTimer) {
+      clearTimeout(historySearchTimer);
+    }
+
+    const query = historySearchInput.value.trim();
+
+    if (query.length < 2) {
+      closeHistorySearch();
+      return;
+    }
+
+    historySearchTimer = setTimeout(
+      runHistorySearch,
+      250
+    );
+  }
+);
+
+
+historySearchInput.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape") {
+      closeHistorySearch();
+      historySearchInput.value = "";
+    }
+  }
+);
+
+
+async function jumpToHistoryMessage(messageId) {
+  if (!messageId || loadingOlder) {
+    return;
+  }
+
+  loadingOlder = true;
+  historyStatus.hidden = true;
+
+  try {
+    const payload = await fetchJSON(
+      "/api/transcript/jump-message"
+      + `?message_id=${encodeURIComponent(messageId)}`
+      + "&limit=100"
+    );
+
+    if (!payload.entries.length) {
+      historyStatus.textContent = (
+        "That message could not be loaded."
+      );
+      historyStatus.hidden = false;
+      return;
+    }
+
+    closeHistorySearch();
+    closeHistoryCalendar();
+    historySearchInput.value = "";
+
+    historyViewing = true;
+    windowHasNewer = Boolean(payload.has_newer);
+    olderAvailable = Boolean(payload.has_older);
+
+    renderHistoryWindow(payload.entries);
+    updateHistoryNavButtons();
+
+    // Land on the hit itself, not the top of the window, and flash
+    // it so it is easy to spot in context.
+    const hit = transcript.querySelector(
+      `[data-message-id="${CSS.escape(messageId)}"]`
+    );
+
+    if (hit) {
+      transcript.style.scrollBehavior = "auto";
+      hit.scrollIntoView({ block: "center" });
+      transcript.style.scrollBehavior = "";
+      hit.classList.add("message-row--flash");
+      setTimeout(
+        () => hit.classList.remove("message-row--flash"),
+        1600
+      );
+    }
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    loadingOlder = false;
+  }
+}
+
+
+historySearchResults.addEventListener(
+  "click",
+  (event) => {
+    const item = event.target.closest(
+      "button[data-message-id]"
+    );
+
+    if (!item) {
+      return;
+    }
+
+    jumpToHistoryMessage(item.dataset.messageId);
+  }
+);
+
+
+document.addEventListener(
+  "click",
+  (event) => {
+    if (
+      !historySearchResults.hidden
+      && !historySearchResults.contains(event.target)
+      && event.target !== historySearchInput
+    ) {
+      closeHistorySearch();
+    }
+  }
+);
+
+
 historyNewerButton.addEventListener(
   "click",
   loadNewerMessages

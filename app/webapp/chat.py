@@ -586,6 +586,78 @@ def create_chat_app():
             }
         )
 
+    @app.get("/api/transcript/search")
+    async def _transcript_search(request: Request):
+        """Search the durable transcript for a text query.
+
+        Returns matching messages newest-first with a short snippet
+        centered on the match, so the chat's history search can list
+        hits and deep-link to a window around any of them.
+        """
+
+        query = parse_qs(str(request.url.query))
+
+        raw_query = query.get("q", [""])[0]
+        if not raw_query.strip():
+            return _json_error("q is required")
+
+        raw_limit = query.get("limit", ["50"])[0]
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return _json_error("limit must be an integer")
+
+        try:
+            results = web_server.ACTIVE_SESSION.search_messages(
+                raw_query,
+                limit=limit,
+            )
+        except (web_server.RuntimeConversationError, ValueError) as exc:
+            return _json_error(str(exc), status=400)
+
+        return _json_response({"results": list(results)})
+
+    @app.get("/api/transcript/jump-message")
+    async def _transcript_jump_message(request: Request):
+        """Load a transcript window centered on one message id.
+
+        The deep-link target for history search results: the hit sits
+        at the window center so users land inside the surrounding
+        conversation.
+        """
+
+        query = parse_qs(str(request.url.query))
+
+        message_id = query.get("message_id", [None])[0]
+        if message_id is None:
+            return _json_error("message_id is required")
+
+        raw_limit = query.get("limit", ["100"])[0]
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return _json_error("limit must be an integer")
+
+        try:
+            entries, has_older, has_newer = (
+                web_server.ACTIVE_SESSION.jump_to_message(
+                    message_id, limit=limit
+                )
+            )
+        except (web_server.RuntimeConversationError, ValueError) as exc:
+            return _json_error(str(exc), status=400)
+
+        payload = list(entries)
+        _enrich_entries_with_images(payload)
+        return _json_response(
+            {
+                "entries": payload,
+                "has_older": has_older,
+                "has_newer": has_newer,
+                "anchor_message_id": message_id,
+            }
+        )
+
     @app.get("/api/transcript/dates")
     async def _transcript_dates():
         """List the local calendar days that hold conversation history.

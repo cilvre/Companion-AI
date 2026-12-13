@@ -1887,6 +1887,161 @@ class RuntimeConversationStore:
             views
         )
 
+    def search_messages(
+        self,
+        query,
+        limit=50,
+    ):
+        """
+        Durable messages whose text contains the query, newest first.
+
+        Case-insensitive substring match over the full transcript
+        (personal-scale history; no separate index to keep in sync).
+        LIKE wildcards in the query are escaped so users search for
+        literal text. Returns ConversationMessageView tuples ordered
+        newest first, each with a snippet window around the match.
+        """
+
+        query = _clean_nonempty_text(
+            query,
+            label="query",
+        )
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 100
+        ):
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 100"
+            )
+
+        escaped = (
+            query
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+
+        conn = self._connect()
+
+        try:
+            rows = conn.execute(
+                """
+                SELECT
+                    m.message_id,
+                    m.exchange_id,
+                    m.role,
+                    m.text,
+                    m.ordinal,
+                    m.created_at,
+                    e.source,
+                    e.kind
+                FROM conversation_messages m
+                JOIN conversation_exchanges e
+                    ON e.exchange_id = m.exchange_id
+                WHERE lower(m.text) LIKE
+                    lower(?) ESCAPE '\\'
+                ORDER BY m.sequence DESC
+                LIMIT ?
+                """,
+                (
+                    f"%{escaped}%",
+                    limit,
+                ),
+            ).fetchall()
+
+        finally:
+            conn.close()
+
+        views = []
+
+        for row in rows:
+            views.append(
+                ConversationMessageView(
+                    message_id=row[0],
+                    exchange_id=row[1],
+                    role=row[2],
+                    text=row[3],
+                    ordinal=row[4],
+                    created_at=_datetime_from_text(
+                        row[5],
+                        label="message created_at",
+                    ),
+                    exchange_source=row[6],
+                    exchange_kind=row[7],
+                )
+            )
+
+        return tuple(
+            views
+        )
+
+    def message_view(
+        self,
+        message_id,
+    ):
+        """
+        One durable message by id, or None when it does not exist.
+        """
+
+        message_id = _clean_nonempty_text(
+            message_id,
+            label="message_id",
+        )
+
+        conn = self._connect()
+
+        try:
+            row = conn.execute(
+                """
+                SELECT
+                    m.message_id,
+                    m.exchange_id,
+                    m.role,
+                    m.text,
+                    m.ordinal,
+                    m.created_at,
+                    e.source,
+                    e.kind
+                FROM conversation_messages m
+                JOIN conversation_exchanges e
+                    ON e.exchange_id = m.exchange_id
+                WHERE m.message_id = ?
+                """,
+                (
+                    message_id,
+                ),
+            ).fetchone()
+
+        finally:
+            conn.close()
+
+        if row is None:
+            return None
+
+        return ConversationMessageView(
+            message_id=row[0],
+            exchange_id=row[1],
+            role=row[2],
+            text=row[3],
+            ordinal=row[4],
+            created_at=_datetime_from_text(
+                row[5],
+                label="message created_at",
+            ),
+            exchange_source=row[6],
+            exchange_kind=row[7],
+        )
+
     def count_messages_after(
         self,
         message_id,

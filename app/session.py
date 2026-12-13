@@ -14,6 +14,7 @@ from app.photo_markers import (
     reconstruct_photo_marker,
 )
 from app.runtime_conversation import (
+    RuntimeConversationError,
     RuntimeConversationStore,
 )
 
@@ -946,6 +947,181 @@ class CompanionSession:
             has_newer = (
                 self._runtime_store
                 .count_messages_after(
+                    views[-1].message_id
+                )
+                > 0
+            )
+
+            entries = tuple(
+                {
+                    "message_id": view.message_id,
+                    "exchange_id": view.exchange_id,
+                    "role": view.role,
+                    "text": view.text,
+                    "turn_source": view.exchange_source,
+                    "kind": view.exchange_kind,
+                    "created_at": (
+                        view.created_at.isoformat()
+                    ),
+                }
+                for view in views
+            )
+
+            return entries, has_older, has_newer
+
+    def search_messages(
+        self,
+        query,
+        *,
+        limit=50,
+    ):
+        """
+        Transcript messages containing the query, newest first.
+
+        Returns presentation dicts (message_id, role, created_at,
+        snippet) where snippet is a short window of the message text
+        centered on the first case-insensitive match, so the UI can
+        show context without shipping whole messages.
+        """
+
+        if not query or not query.strip():
+            return ()
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return ()
+
+            views = self._runtime_store.search_messages(
+                query.strip(),
+                limit=limit,
+            )
+
+        needle = query.strip().lower()
+
+        results = []
+
+        for view in views:
+            text = view.text
+            lowered = text.lower()
+            position = lowered.find(needle)
+
+            if position < 0:
+                snippet = text[:160]
+            else:
+                start = max(0, position - 60)
+                end = min(len(text), position + len(needle) + 100)
+                snippet = (
+                    ("..." if start > 0 else "")
+                    + text[start:end]
+                    + ("..." if end < len(text) else "")
+                )
+
+            results.append(
+                {
+                    "message_id": view.message_id,
+                    "role": view.role,
+                    "created_at": view.created_at.isoformat(),
+                    "snippet": snippet,
+                }
+            )
+
+        return tuple(results)
+
+    def jump_to_message(
+        self,
+        message_id,
+        *,
+        limit=100,
+    ):
+        """
+        Load a bounded transcript window centered on one message.
+
+        The hit sits at the window center so users land inside the
+        surrounding conversation, not at its edge. Returns
+        (entries, has_older, has_newer) like jump_to_time; raises
+        RuntimeConversationError for an unknown message id.
+        """
+
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 200
+        ):
+            raise ValueError(
+                "limit must be an integer between "
+                "1 and 200"
+            )
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                raise RuntimeConversationError(
+                    "No durable conversation is available."
+                )
+
+            anchor = self._runtime_store.message_view(
+                message_id
+            )
+
+            if anchor is None:
+                raise RuntimeConversationError(
+                    "That message no longer exists."
+                )
+
+            before = (limit - 1) // 2
+            after = limit - 1 - before
+
+            earlier = self._runtime_store.load_messages_before(
+                anchor.message_id,
+                before,
+            )
+            later = self._runtime_store.load_messages_after(
+                anchor.message_id,
+                after,
+            )
+
+            # Fill the unused side so a hit near either end still
+            # fills the screen.
+            if len(earlier) < before:
+                later = [
+                    *later,
+                    *self._runtime_store.load_messages_after(
+                        later[-1].message_id if later
+                        else anchor.message_id,
+                        before - len(earlier),
+                    ),
+                ]
+            elif len(later) < after:
+                earlier = [
+                    *self._runtime_store.load_messages_before(
+                        earlier[0].message_id if earlier
+                        else anchor.message_id,
+                        after - len(later),
+                    ),
+                    *earlier,
+                ]
+
+            views = [*earlier, anchor, *later]
+
+            has_older = (
+                self._runtime_store.count_messages_before(
+                    views[0].message_id
+                )
+                > 0
+            )
+
+            has_newer = (
+                self._runtime_store.count_messages_after(
                     views[-1].message_id
                 )
                 > 0
