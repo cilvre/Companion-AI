@@ -165,11 +165,6 @@ from app.creator.voice_audition import (
 from app.creator.session import (
     CreationSession,
 )
-from app.voice_catalog import (
-    AvailableVoice,
-    VoiceCatalog,
-    VoiceCatalogUnavailable,
-)
 from app.paths import PROJECT_ROOT
 
 
@@ -3045,7 +3040,6 @@ class CompanionChooserState:
         creator_ready_greeting_generator=None,
         model_info=None,
         draft_store=None,
-        voice_catalog=None,
         creator_resource_lifecycle=None,
         creator_voice_auditioner=None,
         creator_voice_candidate_source=None,
@@ -3082,18 +3076,6 @@ class CompanionChooserState:
                 "model_info must be a "
                 "BootstrapModelInfo or None"
             )
-        if (
-            voice_catalog is not None
-            and not isinstance(
-                voice_catalog,
-                VoiceCatalog,
-            )
-        ):
-            raise TypeError(
-                "voice_catalog must implement "
-                "VoiceCatalog or be None"
-            )
-
         if (
             creator_voice_auditioner is not None
             and not isinstance(
@@ -3218,10 +3200,6 @@ class CompanionChooserState:
         )
 
         self._draft_store = draft_store
-        self._voice_catalog = (
-            voice_catalog
-        )
-
         self._creator_voice_auditioner = (
             creator_voice_auditioner
         )
@@ -3299,123 +3277,6 @@ class CompanionChooserState:
             cull_threshold=(
                 VOICE_CANDIDATE_CULL_THRESHOLD
             ),
-        )
-
-    def available_creator_voices(
-        self,
-    ):
-        catalog = self._voice_catalog
-
-        if catalog is None:
-            raise VoiceCatalogUnavailable(
-                "Creator voice catalog "
-                "is not configured"
-            )
-
-        voices = tuple(
-            catalog.list_voices()
-        )
-
-        seen = set()
-
-        for voice in voices:
-            if not isinstance(
-                voice,
-                AvailableVoice,
-            ):
-                raise TypeError(
-                    "voice catalog must return "
-                    "AvailableVoice values"
-                )
-
-            key = (
-                voice.provider_id,
-                voice.voice_id,
-            )
-
-            if key in seen:
-                raise ValueError(
-                    "voice catalog returned "
-                    "duplicate voices"
-                )
-
-            seen.add(
-                key
-            )
-
-        return tuple(
-            sorted(
-                voices,
-                key=lambda voice: (
-                    voice
-                    .display_name
-                    .casefold(),
-                    voice.voice_id,
-                ),
-            )
-        )
-
-    @staticmethod
-    def _creator_voice_choice_id(
-        voice,
-    ):
-        if not isinstance(
-            voice,
-            AvailableVoice,
-        ):
-            raise TypeError(
-                "voice must be an AvailableVoice"
-            )
-
-        digest = sha256(
-            (
-                voice.provider_id
-                + "\0"
-                + voice.voice_id
-            ).encode(
-                "utf-8"
-            )
-        ).hexdigest()[:24]
-
-        return (
-            "voice-"
-            + digest
-        )
-
-    def _creator_voice_choices(
-        self,
-    ):
-        choices = []
-        seen = set()
-
-        for voice in (
-            self.available_creator_voices()
-        ):
-            choice_id = (
-                self._creator_voice_choice_id(
-                    voice
-                )
-            )
-
-            if choice_id in seen:
-                raise ValueError(
-                    "Creator voice catalog produced "
-                    "an ambiguous selection id"
-                )
-
-            seen.add(
-                choice_id
-            )
-
-            choices.append(
-                (
-                    choice_id,
-                    voice,
-                )
-            )
-
-        return tuple(
-            choices
         )
 
     def start_creator_voice_design_generation(
@@ -3971,135 +3832,6 @@ class CompanionChooserState:
                 ._creator_voice_candidate_choices()
             )
         ]
-
-    def serialized_creator_voices(
-        self,
-    ):
-        return [
-            {
-                "id": choice_id,
-                "display_name": (
-                    voice.display_name
-                ),
-            }
-            for (
-                choice_id,
-                voice,
-            )
-            in self._creator_voice_choices()
-        ]
-
-    def audition_creator_voice(
-        self,
-        choice_id,
-    ):
-        """
-        Audition one available creator voice without accepting it.
-
-        Browser-facing choice ids remain opaque. The exact AvailableVoice is
-        resolved through the same catalog inventory used for selection.
-
-        This method performs no creator-state mutation and no draft save.
-        """
-
-        if (
-            not isinstance(
-                choice_id,
-                str,
-            )
-            or not choice_id.strip()
-        ):
-            raise ValueError(
-                "voice_id is required"
-            )
-
-        session = (
-            self._creator_state
-            .session()
-        )
-
-        review = (
-            self._creator_state
-            .review()
-        )
-
-        if (
-            session is None
-            or review is None
-            or session.current_stage.id
-            != "voice_setup"
-        ):
-            raise RuntimeError(
-                "Creator voice setup is not "
-                "ready for audition"
-            )
-
-        auditioner = (
-            self._creator_voice_auditioner
-        )
-
-        if auditioner is None:
-            raise CreatorVoiceAuditionUnavailable(
-                "Creator voice audition is "
-                "not configured"
-            )
-
-        choice_id = (
-            choice_id.strip()
-        )
-
-        matches = [
-            voice
-            for (
-                candidate_id,
-                voice,
-            )
-            in self._creator_voice_choices()
-            if candidate_id == choice_id
-        ]
-
-        if not matches:
-            raise KeyError(
-                choice_id
-            )
-
-        if len(matches) != 1:
-            raise ValueError(
-                "Voice audition choice is ambiguous"
-            )
-
-        request = (
-            CreatorVoiceAuditionRequest(
-                target=matches[0],
-                text=(
-                    DEFAULT_CREATOR_VOICE_AUDITION_TEXT
-                ),
-            )
-        )
-
-        try:
-            result = (
-                auditioner.audition(
-                    request
-                )
-            )
-        except CreatorVoiceAuditionUnavailable:
-            raise
-        except Exception as exc:
-            raise CreatorVoiceAuditionUnavailable(
-                "Creator voice audition failed"
-            ) from exc
-
-        if not isinstance(
-            result,
-            CreatorVoiceAuditionResult,
-        ):
-            raise CreatorVoiceAuditionUnavailable(
-                "Creator voice auditioner returned "
-                "an invalid result"
-            )
-
-        return result
 
     def audition_creator_voice_candidate(
         self,
