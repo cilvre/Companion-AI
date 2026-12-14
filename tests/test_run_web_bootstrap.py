@@ -1763,6 +1763,16 @@ def test_local_hardware_snapshot_is_best_effort(
         FakeMemoryMonitor,
     )
 
+    class EmptyAmdMonitor:
+        def snapshots(self):
+            return ()
+
+    monkeypatch.setattr(
+        run_web,
+        "LinuxAmdSysfsResourceMonitor",
+        EmptyAmdMonitor,
+    )
+
     monkeypatch.setattr(
         run_web,
         "NvidiaSmiResourceMonitor",
@@ -1840,6 +1850,16 @@ def test_local_hardware_snapshot_preserves_multiple_accelerators(
         FakeMemoryMonitor,
     )
 
+    class EmptyAmdMonitor:
+        def snapshots(self):
+            return ()
+
+    monkeypatch.setattr(
+        run_web,
+        "LinuxAmdSysfsResourceMonitor",
+        EmptyAmdMonitor,
+    )
+
     monkeypatch.setattr(
         run_web,
         "NvidiaSmiResourceMonitor",
@@ -1889,6 +1909,16 @@ def test_local_hardware_snapshot_tolerates_missing_telemetry(
         run_web,
         "ProcMeminfoSystemMemoryMonitor",
         MissingMemoryMonitor,
+    )
+
+    class EmptyAmdMonitor:
+        def snapshots(self):
+            return ()
+
+    monkeypatch.setattr(
+        run_web,
+        "LinuxAmdSysfsResourceMonitor",
+        EmptyAmdMonitor,
     )
 
     monkeypatch.setattr(
@@ -2044,6 +2074,16 @@ def test_local_hardware_snapshot_preserves_detected_accelerators(
         run_web,
         "ProcMeminfoSystemMemoryMonitor",
         MissingMemoryMonitor,
+    )
+
+    class EmptyAmdMonitor:
+        def snapshots(self):
+            return ()
+
+    monkeypatch.setattr(
+        run_web,
+        "LinuxAmdSysfsResourceMonitor",
+        EmptyAmdMonitor,
     )
 
     monkeypatch.setattr(

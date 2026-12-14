@@ -56,6 +56,13 @@ _PCI_ACCELERATOR_BACKENDS = {
     "0x8086": "intel",
 }
 
+_AMD_DEVICE_NAMES = {
+    "0x66af": "AMD Radeon VII",
+    "0x66a1": "AMD Radeon Pro VII",
+    "0x67ff": "AMD Radeon Vega 64",
+    "0x6879": "AMD Radeon Vega 56",
+}
+
 _BACKEND_DISPLAY_NAMES = {
     "nvidia": "NVIDIA",
     "amd": "AMD",
@@ -945,6 +952,138 @@ class WindowsSystemMemoryMonitor:
             total_ram_bytes=total,
             available_ram_bytes=available,
         )
+
+
+class LinuxAmdSysfsResourceMonitor:
+    """
+    Read AMD GPU VRAM state through amdgpu sysfs, without ROCm.
+
+    The amdgpu driver exposes per-card memory files
+    (mem_info_vram_total / mem_info_vram_used) under
+    /sys/class/drm/card*/device. Cards missing those files, or owned
+    by another driver, are skipped rather than guessed about.
+
+    resource_id is stable per PCI address: ``amd:pci:<address>``.
+    """
+
+    def __init__(
+        self,
+        drm_root="/sys/class/drm",
+    ):
+        self.drm_root = Path(drm_root)
+
+    def _read_int(self, path):
+        try:
+            return int(
+                path.read_text(encoding="utf-8").strip()
+            )
+        except (OSError, UnicodeError, ValueError):
+            return None
+
+    def snapshots(
+        self,
+    ) -> tuple[
+        ComputeResourceSnapshot,
+        ...,
+    ]:
+        try:
+            cards = sorted(
+                self.drm_root.iterdir(),
+                key=lambda value: value.name,
+            )
+        except OSError:
+            return ()
+
+        snapshots = []
+        seen_devices = set()
+
+        for card in cards:
+            device = card / "device"
+
+            # card1 and renderD129 both point at the same PCI
+            # device; report each physical card once.
+            try:
+                resolved = device.resolve()
+            except OSError:
+                continue
+
+            if resolved in seen_devices:
+                continue
+            seen_devices.add(resolved)
+
+            try:
+                vendor = (
+                    (device / "vendor")
+                    .read_text(encoding="utf-8")
+                    .strip()
+                    .lower()
+                )
+            except (OSError, UnicodeError):
+                continue
+
+            if vendor != "0x1002":
+                continue
+
+            total = self._read_int(
+                device / "mem_info_vram_total"
+            )
+            used = self._read_int(
+                device / "mem_info_vram_used"
+            )
+
+            if (
+                total is None
+                or used is None
+                or total <= 0
+                or used > total
+            ):
+                continue
+
+            try:
+                device_id = (
+                    (device / "device")
+                    .read_text(encoding="utf-8")
+                    .strip()
+                    .lower()
+                )
+            except (OSError, UnicodeError):
+                device_id = ""
+
+            try:
+                pci_address = (
+                    device.resolve().name
+                )
+            except OSError:
+                pci_address = card.name
+
+            name = (
+                _AMD_DEVICE_NAMES.get(device_id)
+                or f"AMD GPU {device_id}"
+            )
+
+            snapshots.append(
+                ComputeResourceSnapshot(
+                    resource_id=f"amd:pci:{pci_address}",
+                    display_name=name,
+                    total_vram_bytes=total,
+                    used_vram_bytes=used,
+                    free_vram_bytes=total - used,
+                )
+            )
+
+        return tuple(snapshots)
+
+    def snapshot(
+        self,
+    ) -> ComputeResourceSnapshot:
+        snapshots = self.snapshots()
+
+        if len(snapshots) != 1:
+            raise ComputeResourceUnavailable(
+                "Expected exactly one AMD sysfs GPU"
+            )
+
+        return snapshots[0]
 
 
 class ComputeResourceUnavailable(

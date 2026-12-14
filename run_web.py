@@ -41,6 +41,7 @@ from app.compute_resources import (
     ComputeResourceUnavailable,
     DarwinSystemMemoryMonitor,
     LinuxPciAcceleratorDiscovery,
+    LinuxAmdSysfsResourceMonitor,
     NvidiaSmiResourceMonitor,
     ProcMeminfoSystemMemoryMonitor,
     SystemMemoryUnavailable,
@@ -803,6 +804,12 @@ def _create_local_hardware_snapshot():
         )
     except ComputeResourceUnavailable:
         pass
+
+    # AMD cards get VRAM telemetry from amdgpu sysfs (no ROCm
+    # needed); they join the confirmed list so placement can name them.
+    accelerators = accelerators + (
+        LinuxAmdSysfsResourceMonitor().snapshots()
+    )
 
     return LocalHardwareSnapshot(
         system_memory=system_memory,
