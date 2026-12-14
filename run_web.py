@@ -1091,6 +1091,7 @@ def _choose_companion(
             host=host,
             port=port,
             log_level="warning",
+            **_ssl_options(),
         )
     )
     thread = Thread(
@@ -1262,6 +1263,7 @@ def _run_fastapi_chat_server(companion, *, host, port):
         host=host,
         port=port,
         log_level="info",
+        **_ssl_options(),
         # Browsers hold the /api/events SSE stream open indefinitely,
         # so an unbounded graceful shutdown never completes: it wedges
         # both /api/exit (return to menu) and run_web.sh restart.
@@ -1283,6 +1285,35 @@ def _run_fastapi_chat_server(companion, *, host, port):
         server.run()
     except KeyboardInterrupt:
         print("\nStopping Companion AI...")
+
+
+def _ssl_options():
+    """uvicorn SSL kwargs when HTTPS is enabled and a cert exists.
+
+    The toggle lives in System Setup; the certificate is generated
+    there too. If either is missing the server stays plain HTTP, which
+    is the loopback default and always works.
+    """
+
+    if not APPLICATION_SETTINGS.state().https_enabled:
+        return {}
+
+    from app import https_access
+
+    paths = https_access.ssl_file_paths()
+    if paths is None:
+        print(
+            "HTTPS is enabled but no certificate exists yet; "
+            "starting with plain HTTP. Generate the certificate in "
+            "System Setup."
+        )
+        return {}
+
+    cert_path, key_path = paths
+    return {
+        "ssl_certfile": str(cert_path),
+        "ssl_keyfile": str(key_path),
+    }
 
 
 def main():

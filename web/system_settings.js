@@ -3144,4 +3144,194 @@ revokeTokenButton.addEventListener(
 );
 
 
+const httpsEnabledToggle = document.querySelector(
+  "#https-enabled"
+);
+
+const httpsCertHostsInput = document.querySelector(
+  "#https-cert-hosts"
+);
+
+const generateCertButton = document.querySelector(
+  "#generate-https-cert"
+);
+
+const revokeCertButton = document.querySelector(
+  "#revoke-https-cert"
+);
+
+const downloadCaLink = document.querySelector(
+  "#download-ca-cert"
+);
+
+const httpsAccessStatus = document.querySelector(
+  "#https-access-status"
+);
+
+const httpsAccessInfo = document.querySelector(
+  "#https-access-info"
+);
+
+
+function setHttpsStatus(text) {
+  httpsAccessStatus.textContent = text;
+}
+
+
+function renderHttpsInfo(payload) {
+  if (payload.has_cert && payload.hosts && payload.hosts.length) {
+    httpsAccessInfo.hidden = false;
+    httpsAccessInfo.textContent =
+      "Certificate covers: "
+      + payload.hosts.join(", ")
+      + (payload.expires_at
+        ? " (expires "
+          + payload.expires_at.slice(0, 10)
+          + ")"
+        : "");
+  } else {
+    httpsAccessInfo.hidden = true;
+    httpsAccessInfo.textContent = "";
+  }
+
+  downloadCaLink.hidden = !payload.has_ca;
+}
+
+
+async function loadHttpsAccess() {
+  try {
+    const payload = await fetchJSON(
+      "/api/https-access"
+    );
+
+    httpsEnabledToggle.checked = Boolean(
+      payload.enabled
+    );
+
+    if (payload.hosts && payload.hosts.length) {
+      httpsCertHostsInput.value = payload.hosts
+        .filter((host) => host !== "localhost" && host !== "127.0.0.1")
+        .join(" ");
+    }
+
+    renderHttpsInfo(payload);
+  } catch (error) {
+    showError(
+      networkAccessError,
+      error.message
+      || "HTTPS status could not be loaded."
+    );
+  }
+}
+
+
+httpsEnabledToggle.addEventListener(
+  "change",
+  async () => {
+    clearError(networkAccessError);
+    setHttpsStatus("");
+
+    try {
+      await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            https_enabled: httpsEnabledToggle.checked,
+          }),
+        }
+      );
+
+      setHttpsStatus(
+        httpsEnabledToggle.checked
+          ? "HTTPS will be served after the next start."
+          : "HTTPS will stop after the next start."
+      );
+    } catch (error) {
+      httpsEnabledToggle.checked = !httpsEnabledToggle.checked;
+      showError(
+        networkAccessError,
+        error.message
+        || "The HTTPS setting could not be saved."
+      );
+    }
+  }
+);
+
+
+generateCertButton.addEventListener(
+  "click",
+  async () => {
+    clearError(networkAccessError);
+    setHttpsStatus("");
+    generateCertButton.disabled = true;
+
+    try {
+      const payload = await fetchJSON(
+        "/api/https-access/generate",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            hosts: httpsCertHostsInput.value,
+          }),
+        }
+      );
+
+      httpsCertHostsInput.value = payload.hosts
+        .filter((host) => host !== "localhost" && host !== "127.0.0.1")
+        .join(" ");
+
+      setHttpsStatus(
+        "Certificate generated. Download the device certificate "
+        + "and install it on each device, then enable HTTPS above."
+      );
+      await loadHttpsAccess();
+    } catch (error) {
+      showError(
+        networkAccessError,
+        error.message
+        || "The certificate could not be generated."
+      );
+    } finally {
+      generateCertButton.disabled = false;
+    }
+  }
+);
+
+
+revokeCertButton.addEventListener(
+  "click",
+  async () => {
+    clearError(networkAccessError);
+    setHttpsStatus("");
+    revokeCertButton.disabled = true;
+
+    try {
+      await fetchJSON(
+        "/api/https-access/revoke",
+        { method: "POST" }
+      );
+
+      setHttpsStatus("Certificates removed.");
+      await loadHttpsAccess();
+    } catch (error) {
+      showError(
+        networkAccessError,
+        error.message
+        || "The certificates could not be removed."
+      );
+    } finally {
+      revokeCertButton.disabled = false;
+    }
+  }
+);
+
+
 loadNetworkAccess();
+loadHttpsAccess();

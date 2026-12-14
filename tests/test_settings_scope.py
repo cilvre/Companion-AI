@@ -274,6 +274,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         "remember_last_companion",
         "last_companion_id",
         "lan_access_enabled",
+        "https_enabled",
     }
 
     assert (

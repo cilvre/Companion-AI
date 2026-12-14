@@ -3855,6 +3855,37 @@ body.lightbox-open {
 /* Mobile pass (backlog item 5): phone-width fixes for components
    that arrived after the original responsive work. */
 
+/* HTTPS section inside the System Setup network-access card. */
+.settings-divider {
+  margin: 22px 0 14px;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.settings-text-input {
+  display: block;
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-deep);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.settings-text-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.settings-card h3 {
+  margin: 0 0 4px;
+  font-size: 1.02rem;
+}
+
 @media (max-width: 620px) {
   /* iOS Safari force-zooms the page when a focused control is
      smaller than 16px; pin form controls so the viewport stays put. */

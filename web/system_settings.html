@@ -853,6 +853,80 @@
         hidden
       ></p>
 
+      <hr class="settings-divider" />
+
+      <h3>HTTPS (voice features)</h3>
+
+      <p class="settings-help">
+        Browsers only allow microphone access on secure pages, so
+        voice chat and calling need HTTPS. Companion AI can create a
+        small certificate authority for your network. After you
+        install its certificate once on each device, the padlock
+        appears and voice features unlock.
+      </p>
+
+      <label class="bundle-scope-row">
+        <input
+          id="https-enabled"
+          type="checkbox"
+        />
+        Serve HTTPS (takes effect at next start)
+      </label>
+
+      <p class="settings-help">
+        Addresses to include on the certificate (IPs or hostnames,
+        space or comma separated). Include every address your devices
+        use, e.g. 192.168.1.92.
+      </p>
+
+      <input
+        id="https-cert-hosts"
+        class="settings-text-input"
+        type="text"
+        placeholder="192.168.1.92 box.local"
+        autocomplete="off"
+      />
+
+      <div class="settings-actions">
+        <button
+          id="generate-https-cert"
+          class="secondary-button"
+          type="button"
+        >
+          Generate certificate
+        </button>
+
+        <button
+          id="revoke-https-cert"
+          class="secondary-button"
+          type="button"
+        >
+          Remove certificates
+        </button>
+
+        <a
+          id="download-ca-cert"
+          class="secondary-button"
+          href="/ca.pem"
+          hidden
+        >
+          Download device certificate
+        </a>
+
+        <span
+          id="https-access-status"
+          class="settings-status"
+          role="status"
+          aria-live="polite"
+        ></span>
+      </div>
+
+      <p
+        id="https-access-info"
+        class="bundle-status"
+        hidden
+      ></p>
+
       <div
         id="network-access-error"
         class="ui-error"

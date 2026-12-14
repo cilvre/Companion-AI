@@ -1380,6 +1380,58 @@ def create_chooser_app(container, lan_enabled_provider=None):
         network_access.clear_token()
         return _json_response({"ok": True})
 
+    @app.get("/api/https-access")
+    async def _https_access_status():
+        from app import https_access
+
+        payload = https_access.status()
+        payload["enabled"] = bool(
+            container.application_settings.state().https_enabled
+        )
+        return _json_response(payload)
+
+    @app.post("/api/https-access/generate")
+    async def _https_access_generate(request: Request):
+        from app import https_access
+
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc), status=400)
+
+        hosts = payload.get("hosts") if isinstance(payload, dict) else None
+        try:
+            meta = https_access.generate_server_cert(hosts or [])
+        except https_access.HttpsAccessError as exc:
+            return _json_error(str(exc), status=400)
+        return _json_response({"ok": True, "hosts": meta["hosts"]})
+
+    @app.post("/api/https-access/revoke")
+    async def _https_access_revoke():
+        from app import https_access
+
+        https_access.revoke()
+        return _json_response({"ok": True})
+
+    @app.get("/ca.pem")
+    async def _https_access_ca_download():
+        # Public CA certificate for device trust stores. Exempt from
+        # the LAN gate (see app/webapp/auth.py) because a device must
+        # be able to fetch it before it trusts anything.
+        from app import https_access
+
+        try:
+            data = https_access.ca_certificate_bytes()
+        except https_access.HttpsAccessError:
+            return _json_error("No certificate authority exists yet", status=404)
+        return Response(
+            content=data,
+            media_type="application/x-x509-ca-cert",
+            headers={
+                "Content-Disposition": 'attachment; filename="companion-ai-ca.pem"'
+            },
+        )
+
     @app.post("/api/settings")
     async def _post_settings(request: Request):
         try:

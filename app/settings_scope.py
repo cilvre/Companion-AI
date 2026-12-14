@@ -13,6 +13,7 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
             "remember_last_companion",
             "last_companion_id",
             "lan_access_enabled",
+            "https_enabled",
         }
     )
 )

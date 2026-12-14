@@ -196,7 +196,14 @@ def install_token_auth(app):
             return await call_next(request)
 
         path = request.url.path
-        if path == LOGIN_PATH or path.startswith(AUTH_API_PREFIX):
+        if (
+            path == LOGIN_PATH
+            or path.startswith(AUTH_API_PREFIX)
+            # A device must be able to download the CA certificate
+            # before it trusts anything, so this stays gate-exempt.
+            # It serves only the public CA cert, never private keys.
+            or path == "/ca.pem"
+        ):
             return await call_next(request)
 
         cookie = request.cookies.get(network_access.SESSION_COOKIE, "")

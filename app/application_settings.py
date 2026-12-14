@@ -64,6 +64,7 @@ SETTING_FIELDS = frozenset(
         "retained_speech_cap",
         "context_max_history_exchanges",
         "lan_access_enabled",
+        "https_enabled",
     }
 )
 
@@ -95,6 +96,7 @@ class ApplicationSettings:
     retained_speech_cap: int = 100
     context_max_history_exchanges: int = 12
     lan_access_enabled: bool = False
+    https_enabled: bool = False
 
 
 def _validate_optional_string(
@@ -367,6 +369,13 @@ def _settings_from_mapping(
     if not isinstance(lan_access_enabled, bool):
         raise TypeError("lan_access_enabled must be a boolean")
 
+    https_enabled = values.get(
+        "https_enabled",
+        False,
+    )
+    if not isinstance(https_enabled, bool):
+        raise TypeError("https_enabled must be a boolean")
+
     return ApplicationSettings(
         deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
@@ -396,6 +405,7 @@ def _settings_from_mapping(
             context_max_history_exchanges
         ),
         lan_access_enabled=lan_access_enabled,
+        https_enabled=https_enabled,
     )
 
 

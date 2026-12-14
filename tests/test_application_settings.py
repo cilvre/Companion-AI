@@ -245,6 +245,7 @@ def test_persisted_shape_is_plain_json(
         "context_max_history_exchanges": 12,
         "creator_compute_resource_id": None,
         "lan_access_enabled": False,
+        "https_enabled": False,
         "creator_model": None,
         "default_companion_id": None,
         "deployment_profile": "auto",
