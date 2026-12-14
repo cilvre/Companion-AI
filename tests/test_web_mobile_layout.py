@@ -134,3 +134,21 @@ def test_short_landscape_block_compacts_chat_shell():
         ".control-strip",
     ):
         assert needle in block
+
+
+def test_image_button_uses_svg_not_emoji():
+    """The attach-image button must use an inline SVG glyph.
+
+    The framed-picture emoji renders as a tiny Mona Lisa on Android
+    (Noto), which is unreadable as an affordance at button size.
+    """
+
+    html = (
+        Path(__file__).resolve().parent.parent
+        / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+
+    button = html[html.index('id="image-button"') :]
+    button = button[: button.index("</button>")]
+    assert "\U0001F5BC" not in button  # framed-picture emoji
+    assert "<svg" in button

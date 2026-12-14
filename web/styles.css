@@ -701,18 +701,26 @@ button.settings-link:disabled {
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   background: var(--panel-soft);
-  color: var(--text);
-  font-size: 20px;
-  line-height: 1;
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition:
     border-color 120ms ease,
-    background 120ms ease;
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.image-button svg {
+  width: 22px;
+  height: 22px;
 }
 
 .image-button:hover:not(:disabled) {
   border-color: rgba(132, 111, 226, 0.72);
   background: rgba(115, 95, 211, 0.16);
+  color: var(--text);
 }
 
 .image-button:disabled {

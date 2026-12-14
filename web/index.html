@@ -279,7 +279,23 @@
             aria-label="Attach image"
             hidden
           >
-            <span aria-hidden="true">🖼</span>
+            <!-- Inline SVG instead of the framed-picture emoji:
+                 Noto renders that as a tiny Mona Lisa which reads as
+                 an unknown thumbnail; a stroked glyph in currentColor
+                 is legible and theme-consistent on every platform. -->
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+              <circle cx="8.6" cy="9.4" r="1.6"></circle>
+              <path d="M3.5 17.5 9 12l4 4 3-2.6 4 4"></path>
+            </svg>
           </button>
 
           <input
