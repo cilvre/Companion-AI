@@ -1297,6 +1297,25 @@ def create_chooser_app(container, lan_enabled_provider=None):
             )
         return _send_static("creator.html")
 
+    @app.get("/ca.pem")
+    async def _https_access_ca_download():
+        # Public CA certificate for device trust stores. Exempt from
+        # the LAN gate (see app/webapp/auth.py) because a device must
+        # be able to fetch it before it trusts anything.
+        from app import https_access
+
+        try:
+            data = https_access.ca_certificate_bytes()
+        except https_access.HttpsAccessError:
+            return _json_error("No certificate authority exists yet", status=404)
+        return Response(
+            content=data,
+            media_type="application/x-x509-ca-cert",
+            headers={
+                "Content-Disposition": 'attachment; filename="companion-ai-ca.pem"'
+            },
+        )
+
     @app.get(
         "/{asset}",
         name="creator_assets",
@@ -1419,25 +1438,6 @@ def create_chooser_app(container, lan_enabled_provider=None):
 
         https_access.revoke()
         return _json_response({"ok": True})
-
-    @app.get("/ca.pem")
-    async def _https_access_ca_download():
-        # Public CA certificate for device trust stores. Exempt from
-        # the LAN gate (see app/webapp/auth.py) because a device must
-        # be able to fetch it before it trusts anything.
-        from app import https_access
-
-        try:
-            data = https_access.ca_certificate_bytes()
-        except https_access.HttpsAccessError:
-            return _json_error("No certificate authority exists yet", status=404)
-        return Response(
-            content=data,
-            media_type="application/x-x509-ca-cert",
-            headers={
-                "Content-Disposition": 'attachment; filename="companion-ai-ca.pem"'
-            },
-        )
 
     @app.post("/api/settings")
     async def _post_settings(request: Request):

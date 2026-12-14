@@ -7,6 +7,7 @@ before trusting anything).
 """
 
 import json
+import pathlib
 import subprocess
 
 from cryptography import x509
@@ -161,3 +162,21 @@ def test_ca_download_404_without_ca(monkeypatch, tmp_path):
         pass  # mini route raises directly; chooser route maps to 404
     else:
         raise AssertionError("expected HttpsAccessError")
+
+
+def test_ca_route_registered_before_asset_catchall():
+    """FastAPI matches routes in registration order.
+
+    The chooser has a /{asset} catch-all for creator static assets;
+    if /ca.pem registers after it, the catch-all swallows the request
+    and answers 404. Pin the ordering in the source.
+    """
+
+    source = (
+        pathlib.Path(__file__).resolve().parent.parent
+        / "app" / "webapp" / "chooser.py"
+    ).read_text(encoding="utf-8")
+
+    assert source.index('@app.get("/ca.pem")') < source.index(
+        '"/{asset}"'
+    )
