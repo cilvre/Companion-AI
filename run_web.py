@@ -1082,7 +1082,12 @@ def _choose_companion(
 
     uvicorn_server = uvicorn.Server(
         uvicorn.Config(
-            create_chooser_app(chooser_container),
+            create_chooser_app(
+                chooser_container,
+                lan_enabled_provider=lambda: (
+                    APPLICATION_SETTINGS.state().lan_access_enabled
+                ),
+            ),
             host=host,
             port=port,
             log_level="warning",
@@ -1249,7 +1254,11 @@ def _run_fastapi_chat_server(companion, *, host, port):
     create_chat_app._server_holder = chat_server_holder
 
     config = uvicorn.Config(
-        create_chat_app(),
+        create_chat_app(
+            lan_enabled_provider=lambda: (
+                APPLICATION_SETTINGS.state().lan_access_enabled
+            ),
+        ),
         host=host,
         port=port,
         log_level="info",

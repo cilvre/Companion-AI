@@ -1198,16 +1198,20 @@ def build_chooser_container(**kwargs):
     )
 
 
-def create_chooser_app(container):
-    """FastAPI app with real route handlers (no stdlib dispatch reuse)."""
+def create_chooser_app(container, lan_enabled_provider=None):
+    """FastAPI app with real route handlers (no stdlib dispatch reuse).
+
+    ``lan_enabled_provider`` is wired ONLY by the production entry point
+    (run_web.py); tests building the app directly keep the module
+    default (gate inactive).
+    """
 
     app = FastAPI()
 
-    from app import network_access
+    if lan_enabled_provider is not None:
+        from app import network_access
 
-    network_access.set_lan_enabled_provider(
-        lambda: container.application_settings.state().lan_access_enabled
-    )
+        network_access.set_lan_enabled_provider(lan_enabled_provider)
 
     install_token_auth(app)
 

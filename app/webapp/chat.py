@@ -239,15 +239,20 @@ def _handle_speech_regenerate(payload):
     )
 
 
-def create_chat_app():
-    """Build the FastAPI chat app reproducing the stdlib contract."""
+def create_chat_app(lan_enabled_provider=None):
+    """Build the FastAPI chat app reproducing the stdlib contract.
+
+    ``lan_enabled_provider`` is wired ONLY by the production entry point
+    (run_web.py). Tests that build the app directly leave the module
+    default in place (gate inactive), so a developer's live
+    lan_access_enabled setting can never 401 an in-process test.
+    """
     app = FastAPI()
 
-    from app import network_access
+    if lan_enabled_provider is not None:
+        from app import network_access
 
-    network_access.set_lan_enabled_provider(
-        lambda: web_server.APPLICATION_SETTINGS.state().lan_access_enabled
-    )
+        network_access.set_lan_enabled_provider(lan_enabled_provider)
 
     install_token_auth(app)
 

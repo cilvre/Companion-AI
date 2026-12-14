@@ -330,7 +330,7 @@ def test_web_chooser_receives_creator_synthesis_backend(
     monkeypatch.setattr(
         chooser_module,
         "create_chooser_app",
-        lambda container: None,
+        lambda container, **kwargs: None,
     )
 
     class FakeUvicornServer:
