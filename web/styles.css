@@ -3843,3 +3843,43 @@ body.lightbox-open {
   display: flex;
   justify-content: flex-end;
 }
+
+
+/* Mobile pass (backlog item 5): phone-width fixes for components
+   that arrived after the original responsive work. */
+
+@media (max-width: 620px) {
+  /* iOS Safari force-zooms the page when a focused control is
+     smaller than 16px; pin form controls so the viewport stays put. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  /* Memory rows: the 3-column grid (meta / value / actions) has no
+     room at phone width; stack value above its actions instead. */
+  .saved-memory-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .saved-memory-actions {
+    justify-content: flex-end;
+  }
+
+  /* Decorative section glyphs steal heading room on narrow cards. */
+  .settings-section-icon {
+    display: none;
+  }
+
+  /* All-memories toolbar: search takes the full row, the two
+     selects share the next one. */
+  .all-memories-search {
+    flex: 1 1 100%;
+  }
+
+  .all-memories-select {
+    flex: 1 1 40%;
+  }
+}
