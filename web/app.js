@@ -2425,6 +2425,13 @@ async function jumpToHistoryMessage(messageId) {
     renderHistoryWindow(payload.entries);
     updateHistoryNavButtons();
 
+    // renderHistoryWindow armed the initial-scroll settle (pins the
+    // view to newest content for ~1s, for restored-conversation
+    // loads). A jump is deliberate history navigation: cancel it or
+    // its rAF/250/700ms pins yank the view off the hit -- on touch
+    // devices nothing else cancels it (desktop wheel/touchmove did).
+    cancelInitialSettle();
+
     // Land on the hit itself, not the top of the window, and flash
     // it so it is easy to spot in context.
     const hit = transcript.querySelector(

@@ -70,3 +70,63 @@ def test_mobile_block_hides_section_icons():
     icon_start = block.index(".settings-section-icon {")
     icon_block = block[icon_start:block.index("}", icon_start)]
     assert "display: none" in icon_block
+
+
+def test_history_jump_cancels_scroll_settle():
+    """A search jump must cancel the initial-scroll settle pin.
+
+    renderHistoryWindow pins the view to newest content for ~1s
+    (rAF/250/700ms). Without cancelInitialSettle() the pin yanks the
+    view off the jumped-to message -- invisible on desktop where
+    wheel/scroll cancels the settle, total on touch devices.
+    """
+
+    js = (
+        Path(__file__).resolve().parent.parent
+        / "web" / "app.js"
+    ).read_text(encoding="utf-8")
+
+    jump = js[js.index("async function jumpToHistoryMessage") :]
+    jump = jump[: jump.index("historySearchResults.addEventListener")]
+    # The cancel must run after the window renders (which arms the
+    # settle) and before the scrollIntoView lands on the hit.
+    assert jump.index("renderHistoryWindow(payload.entries)") < jump.index(
+        "cancelInitialSettle()"
+    )
+    assert jump.index("cancelInitialSettle()") < jump.index(
+        "scrollIntoView"
+    )
+
+
+def test_control_strip_disables_longpress_selection():
+    css = settings_css()
+    start = css.index(".control-strip {")
+    block = css[start:css.index("}", start)]
+    assert "user-select: none" in block
+    assert "-webkit-touch-callout: none" in block
+
+
+def test_secondary_button_centers_link_labels():
+    css = settings_css()
+    start = css.index(".secondary-button {")
+    block = css[start:css.index("}", start)]
+    assert "display: inline-flex" in block
+    assert "justify-content: center" in block
+
+
+def test_short_landscape_block_compacts_chat_shell():
+    css = settings_css()
+    marker = "@media (orientation: landscape) and (max-height: 520px) {"
+    assert marker in css
+    # Must sit before the final portrait-mobile block (source order).
+    assert css.index(marker) < css.rindex("@media (max-width: 620px) {")
+
+    block = css[css.index(marker) :]
+    block = block[: block.index("\n}\n\n")]
+    for needle in (
+        ".companion-panel",
+        "grid-template-columns: 48px 1fr",
+        ".conversation-header",
+        ".composer-area",
+    ):
+        assert needle in block

@@ -784,6 +784,11 @@ button.settings-link:disabled {
 }
 
 .control-strip {
+  /* Hold-to-talk must not offer text selection / iOS callout on
+     long-press; the button IS the interaction. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   min-height: 46px;
   padding-top: 14px;
   display: flex;
@@ -1161,6 +1166,12 @@ select {
 
 .primary-button,
 .secondary-button {
+  /* Links styled as buttons must center their label like <button>
+     does natively (e.g. the CA certificate download link). */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   min-height: 42px;
   padding: 0 16px;
   border-radius: var(--radius-sm);
@@ -3919,6 +3930,74 @@ body.lightbox-open {
 .settings-tab-active:hover {
   background: var(--accent);
   color: #fff;
+}
+
+/* Short landscape (phones rotated sideways): the browser URL bar
+   already steals height, so every fixed strip must compact and the
+   sidebar collapses to a slim identity row. Width-based breakpoints
+   miss these devices (landscape phones are 800-950px wide). */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .companion-panel {
+    height: auto;
+    min-height: auto;
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand,
+  .privacy-note,
+  .profile-subtitle {
+    display: none;
+  }
+
+  .portrait-frame {
+    width: 48px;
+    height: 48px;
+    aspect-ratio: 1;
+    border-radius: 12px;
+  }
+
+  .profile-block {
+    padding: 0;
+  }
+
+  .profile-block h1 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .conversation-header {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+
+  .history-nav {
+    padding: 4px 12px;
+    gap: 6px;
+  }
+
+  .composer-area {
+    padding: 8px clamp(12px, 3vw, 32px) 10px;
+  }
+
+  .composer textarea {
+    min-height: 40px;
+  }
+
+  .control-strip {
+    min-height: 34px;
+    padding-top: 6px;
+  }
 }
 
 @media (max-width: 620px) {
