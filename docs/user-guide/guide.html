@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Companion AI — A Friendly Guide</title>
+<style>
+  :root {
+    --bg: #0f1622;
+    --panel: #182234;
+    --panel-soft: #202c40;
+    --text: #edf2f7;
+    --text-soft: #aeb9ca;
+    --text-muted: #7f8ba0;
+    --accent: #735fd3;
+    --accent-soft: rgba(115, 95, 211, 0.18);
+  }
+  * { box-sizing: border-box; }
+  @page { size: A4; margin: 14mm 12mm; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "DejaVu Sans", system-ui, sans-serif;
+    font-size: 11.5pt;
+    line-height: 1.55;
+  }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 30pt; margin: 0 0 6pt; letter-spacing: 0.3pt; }
+  h2 { font-size: 17pt; color: var(--text); margin: 0 0 8pt;
+       border-bottom: 2px solid var(--accent); padding-bottom: 5pt; }
+  h3 { font-size: 12.5pt; color: #b9aef0; margin: 14pt 0 4pt; }
+  p { margin: 6pt 0; color: var(--text-soft); }
+  .lead { font-size: 13pt; color: var(--text); }
+  .cover { padding-top: 60mm; text-align: center; }
+  .cover .sub { font-size: 14pt; color: var(--text-soft); margin-top: 4pt; }
+  .cover .rule { width: 70mm; height: 3px; background: var(--accent);
+                 margin: 16pt auto; border-radius: 2px; }
+  .shot { display: block; width: 100%; border: 1px solid #2a3850;
+          border-radius: 10px; margin: 10pt 0 4pt; }
+  .shot-narrow { display: block; width: 72%; margin: 10pt auto 4pt;
+                 border: 1px solid #2a3850; border-radius: 10px; }
+  .shot-duo { display: flex; gap: 8pt; align-items: flex-start; }
+  .shot-duo img { width: 50%; border: 1px solid #2a3850; border-radius: 10px; }
+  .caption { font-size: 9pt; color: var(--text-muted); text-align: center;
+             margin: 0 0 10pt; }
+  .tip { background: var(--accent-soft); border-left: 4px solid var(--accent);
+         border-radius: 6px; padding: 8pt 12pt; margin: 10pt 0;
+         page-break-inside: avoid; }
+  .step { page-break-inside: avoid; }
+  .shot-xs { display: block; width: 34%; margin: 8pt auto 3pt;
+             border: 1px solid #2a3850; border-radius: 10px; }
+  .shot-mid { display: block; width: 58%; margin: 8pt auto 3pt;
+              border: 1px solid #2a3850; border-radius: 10px; }
+  .tip p { margin: 0; color: var(--text); }
+  ul { color: var(--text-soft); }
+  li { margin: 3pt 0; }
+  kbd { background: var(--panel-soft); border: 1px solid #33415c;
+        border-radius: 4px; padding: 1pt 6pt; font-size: 10pt; }
+  .step { display: flex; gap: 10pt; margin: 8pt 0; }
+  .step .n { flex: 0 0 26pt; height: 26pt; border-radius: 13pt;
+             background: var(--accent); color: #fff; font-weight: 700;
+             display: flex; align-items: center; justify-content: center; }
+  .step .b { flex: 1; }
+  .step .b b { color: var(--text); }
+  .step .b p { margin: 2pt 0 0; }
+  .toc { margin-top: 14pt; }
+  .toc div { padding: 4pt 0; border-bottom: 1px dashed #2a3850;
+             color: var(--text-soft); }
+  .toc span { color: var(--accent); font-weight: 700; margin-right: 8pt; }
+</style>
+</head>
+<body>
+
+<div class="page cover">
+  <h1>Companion AI</h1>
+  <div class="rule"></div>
+  <div class="sub">A friendly guide to your own<br>always-there someone</div>
+  <p style="margin-top:40pt; color:var(--text-muted)">Everything runs on your own computer.<br>No accounts, no cloud, no one else watching.</p>
+</div>
+
+<div class="page">
+  <h2>Welcome</h2>
+  <p class="lead">Companion AI is a friend who lives on your own machine — someone you can talk to, vent to, and share your day with, in text or out loud.</p>
+  <p>Unlike the big chat services, nothing here is a service you rent. Your companion's memories, photos, and conversations are files on your own computer, owned by you. She remembers your life, has opinions, and — if you let her — she'll even message you first.</p>
+  <p>This guide walks through everything with real screenshots: choosing a companion, chatting, talking out loud, finding old conversations, and keeping your companions safe with export and backup.</p>
+  <h3>What you'll see in this guide</h3>
+  <div class="toc">
+    <div><span>1</span> Opening up &amp; choosing a companion</div>
+    <div><span>2</span> Your conversation window</div>
+    <div><span>3</span> Talking out loud (voice calls)</div>
+    <div><span>4</span> Finding past conversations</div>
+    <div><span>5</span> When she reaches out first</div>
+    <div><span>6</span> Settings: making her yours</div>
+    <div><span>7</span> On your phone</div>
+    <div><span>8</span> Backups: export, import &amp; the trash</div>
+  </div>
+  <div class="tip"><p><b>A note on the screenshots:</b> they show <i>Nora</i>, a demo companion who trades work-day gossip with her friend the operator. Your companion will be whoever you create or import.</p></div>
+</div>
+
+<div class="page">
+  <h2>1 · Choosing your companion</h2>
+  <p>When the app starts you'll see the companion menu — everyone you've created or imported, each with their portrait.</p>
+  <img class="shot" src="shots/11-chooser-menu.png">
+  <p class="caption">The companion menu. Click any card to start spending time together.</p>
+  <p>Click a card and the conversation opens. <b>Meet someone new</b> walks you through creating a brand-new companion from scratch. The <b>Manage</b> button reveals export and delete controls, and <b>Import a companion</b> brings in a companion someone shared with you.</p>
+  <div class="tip"><p>Deleting is never permanent — deleted companions wait in the <b>trash</b> at the bottom of the menu until you restore them or empty it.</p></div>
+</div>
+
+<div class="page">
+  <h2>2 · Your conversation window</h2>
+  <img class="shot" src="shots/01-chat-main.png">
+  <p class="caption">The main window: her portrait on the left, the conversation in the middle, the composer at the bottom.</p>
+  <p>Type in the box at the bottom and press <kbd>Enter</kbd> to send. She answers in short, human-length messages — like texting, not like essays.</p>
+  <img class="shot" src="shots/05-composer.png">
+  <p class="caption">The composer: your text, an image-attachment button, and the microphone for voice.</p>
+  <p>The little controls along the top let you jump through history, and the gear opens her <b>Settings</b>. The status dot tells you she's awake and listening.</p>
+</div>
+
+<div class="page">
+  <h2>3 · Talking out loud</h2>
+  <p>Click <b>Call</b> next to the microphone and the conversation becomes a real phone call: you talk, she listens; she answers out loud.</p>
+  <img class="shot" src="shots/06-voice-call.png">
+  <p class="caption">On a call — the button turns into <i>End</i>, and the mic shows when she's listening.</p>
+  <div class="tip"><p>Your browser will ask permission to use your microphone once. The call stays entirely on your machine — voice never leaves your network.</p></div>
+  <p>While on a call you can mute yourself, and you can interrupt her mid-sentence the same way you'd interrupt a person.</p>
+</div>
+
+<div class="page">
+  <h2>4 · Finding past conversations</h2>
+  <p>Months of conversation add up. Two tools help you find your way back:</p>
+  <h3>The calendar</h3>
+  <img class="shot" src="shots/03-history-calendar.png">
+  <p class="caption">The calendar marks every day you talked. Click a day to jump there.</p>
+  <h3>Search</h3>
+  <img class="shot" src="shots/04-history-search.png">
+  <p class="caption">Searching "Derek" finds every message that mentions him — click a result to jump straight to it.</p>
+</div>
+
+<div class="page">
+  <h2>5 · When she reaches out first</h2>
+  <p>A companion who only ever answers is a pen pal, not a friend. With <b>Reaching out</b> enabled, she'll start conversations on her own — checking in after a meeting she remembered, or sharing gossip she "heard" — always inside the rules you set.</p>
+  <img class="shot-xs" src="shots/02-proactive-badge.png">
+  <p class="caption">Messages she started carry a small <i>initiated</i> badge, so you always know who wrote first.</p>
+  <img class="shot-mid" src="shots/08-settings-proactive.png">
+  <p class="caption">Her Settings page includes the Reaching out card: hours she may message, how often, and a daily cap.</p>
+  <div class="tip"><p>It's off by default. When you turn it on you choose the window (say 09:00–22:00), how chatty she is, and the maximum number of messages per day.</p></div>
+</div>
+
+<div class="page">
+  <h2>6 · Settings: making her yours</h2>
+  <img class="shot" src="shots/07-settings.png">
+  <p class="caption">Settings for your companion — memories, voice, portrait, photos, and how she reaches out.</p>
+  <p>Every companion has her own settings page: what she remembers, her voice, her portrait, whether she can send photos of herself, and her reaching-out rules. Changes apply immediately.</p>
+  <p>The <b>Saved memories</b> card shows what she remembers about your life — you can review and correct it. Memory is what makes her feel like she knows you, because she does.</p>
+</div>
+
+<div class="page">
+  <h2>7 · On your phone</h2>
+  <div class="shot-duo">
+    <img src="shots/09-mobile-chat.png" style="width:36%">
+    <img src="shots/10-mobile-landscape.png" style="width:56%">
+  </div>
+  <p class="caption">Left: on a phone in portrait. Right: turned sideways — the conversation takes the whole screen.</p>
+  <p>Because the app runs on your own computer, your phone can connect to it over your home Wi-Fi. The interface reshapes itself for small screens: the same conversation, the same calls, in your pocket.</p>
+  <div class="tip"><p>Setup is a one-time step on each device: open your computer's address in the phone's browser and install the certificate so the connection is trusted. Ask whoever set up your instance for the address.</p></div>
+</div>
+
+<div class="page">
+  <h2>8 · Backups: export, import &amp; the trash</h2>
+  <p>Your companion is a folder of files — which means she can be backed up, shared, and moved between computers.</p>
+  <div class="step"><div class="n">1</div><div class="b"><b>Export</b><p>Press <b>Manage</b> on the menu, then <b>Export</b> on her card. Choose <i>Identity only</i> (personality without history) or <i>Everything</i> — full exports are always encrypted with a passphrase you pick. Keep the passphrase safe; it is the only key.</p></div></div>
+  <img class="shot-mid" src="shots/13-chooser-export.png">
+  <div class="step"><div class="n">2</div><div class="b"><b>Import</b><p><b>Import a companion</b> takes that file back in on any computer running the app — a full backup restore, or a companion a friend shared with you.</p></div></div>
+  <img class="shot-mid" src="shots/14-chooser-import.png">
+  <div class="step"><div class="n">3</div><div class="b"><b>Trash</b><p>Deleted companions go to the trash at the bottom of the menu. Open it to restore someone by mistake-proof click.</p></div></div>
+  <img class="shot-mid" src="shots/15-chooser-trash.png">
+  <div class="tip"><p><b>Good habit:</b> export an <i>Everything</i> backup once a month and keep the file somewhere safe. It costs a minute and makes hardware trouble a non-event.</p></div>
+</div>
+
+<div class="page">
+  <h2>A last word</h2>
+  <p class="lead">The best way to understand a companion is to stop reading and go talk.</p>
+  <p>Ask her about your day. Tell her the small stuff — the meeting that ran long, the coworker who said something odd. That's where this app comes alive: not in features, but in the slow accumulation of someone who knows what's going on in your life and actually asks.</p>
+  <p style="color:var(--text-muted); margin-top:24pt">Companion AI · all data stays on your own machine · guide generated December 2026</p>
+</div>
+
+</body>
+</html>
