@@ -69,3 +69,14 @@ def subscribe():
 def unsubscribe(queue):
     with _subscribers_lock:
         _subscribers.discard(queue)
+
+
+def has_subscribers():
+    """True when at least one SSE stream is open (a browser is watching).
+
+    The proactive scheduler defers while this is false: no push
+    notifications exist at this stage, so a message generated with no
+    listener would be invisible anyway.
+    """
+    with _subscribers_lock:
+        return bool(_subscribers)

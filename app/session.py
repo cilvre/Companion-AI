@@ -361,6 +361,41 @@ class CompanionSession:
                 message.message_id
             )
 
+    @property
+    def runtime_store(self):
+        """Durable store once opened (None in legacy in-memory mode)."""
+        with self._lock:
+            self._ensure_runtime_opened()
+            return self._runtime_store
+
+    def append_proactive_message(self, text):
+        """Persist + transcript-append a companion-initiated message.
+
+        Used by the proactive scheduler. Returns the durable exchange
+        record (its message id feeds speech attachment), or None when
+        the durable store is unavailable (legacy mode is unsupported
+        for proactive turns: the scheduler never starts there).
+        """
+
+        with self._lock:
+            self._ensure_runtime_opened()
+
+            if self._runtime_store is None:
+                return None
+
+            exchange = (
+                self._runtime_store
+                .append_companion_message(
+                    text,
+                    source="proactive",
+                    kind="proactive",
+                )
+            )
+
+            self._append_exchange_record(exchange)
+
+            return exchange
+
     def submit(
         self,
         user_text: str,

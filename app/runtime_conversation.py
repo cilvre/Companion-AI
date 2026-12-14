@@ -1426,6 +1426,223 @@ class RuntimeConversationStore:
             ),
         )
 
+    def append_companion_message(
+        self,
+        text,
+        *,
+        source,
+        kind,
+        completed_at=None,
+    ):
+        """Persist a companion-initiated exchange (no user message).
+
+        Proactive messages render in the transcript but stay out of
+        model-context history: the context adapter only adapts
+        user/companion pairs, and this exchange is companion-only.
+        Unlike the greeting seed, this IS guarded against an
+        in-progress exchange because it happens mid-session.
+        """
+
+        text = _validate_message_text(
+            text,
+            label="text",
+        )
+
+        source = _clean_nonempty_text(
+            source,
+            label="source",
+        )
+
+        kind = _clean_nonempty_text(
+            kind,
+            label="kind",
+        )
+
+        if completed_at is None:
+            completed_at = datetime.now(
+                timezone.utc
+            )
+        else:
+            completed_at = _clean_datetime(
+                completed_at,
+                label="completed_at",
+            )
+
+        timestamp = _datetime_to_text(
+            completed_at
+        )
+
+        exchange_id = _new_id()
+        message_id = _new_id()
+
+        conn = self._connect()
+
+        try:
+            conn.execute(
+                "BEGIN IMMEDIATE"
+            )
+
+            active = conn.execute(
+                """
+                SELECT exchange_id
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                ORDER BY sequence ASC
+                LIMIT 1
+                """
+            ).fetchone()
+
+            if active is not None:
+                raise RuntimeConversationError(
+                    "Cannot append a companion message "
+                    "while an exchange is in progress."
+                )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_exchanges
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    state,
+                    created_at,
+                    completed_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    exchange_id,
+                    source,
+                    kind,
+                    "complete",
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO conversation_messages
+                (
+                    message_id,
+                    exchange_id,
+                    role,
+                    text,
+                    ordinal,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    message_id,
+                    exchange_id,
+                    "companion",
+                    text,
+                    0,
+                    timestamp,
+                ),
+            )
+
+            self._prune_terminal_exchanges(
+                conn
+            )
+
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+        return ConversationExchangeRecord(
+            exchange_id=exchange_id,
+            source=source,
+            kind=kind,
+            state="complete",
+            created_at=completed_at,
+            completed_at=completed_at,
+            updated_at=completed_at,
+            messages=(
+                ConversationMessageRecord(
+                    message_id=message_id,
+                    exchange_id=exchange_id,
+                    role="companion",
+                    text=text,
+                    ordinal=0,
+                    created_at=completed_at,
+                ),
+            ),
+        )
+
+    def proactive_stats(
+        self,
+        *,
+        day_key,
+    ):
+        """Return (last_proactive_at_or_None, count_on_day_key).
+
+        ``day_key`` is a local date string (YYYY-MM-DD); proactive
+        timestamps are compared after converting to local dates, so
+        the daily cap follows the user's calendar day, not UTC.
+        """
+
+        conn = self._connect()
+
+        try:
+            rows = conn.execute(
+                """
+                SELECT completed_at
+                FROM conversation_exchanges
+                WHERE kind = 'proactive'
+                  AND state = 'complete'
+                  AND completed_at IS NOT NULL
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        last = None
+        count = 0
+
+        for (completed_at,) in rows:
+            moment = _datetime_from_text(
+                completed_at,
+                label="proactive completed time",
+            )
+            if last is None or moment > last:
+                last = moment
+            if (
+                moment.astimezone().strftime(
+                    "%Y-%m-%d"
+                )
+                == day_key
+            ):
+                count += 1
+
+        return last, count
+
+    def has_exchange_in_progress(self):
+        conn = self._connect()
+
+        try:
+            row = conn.execute(
+                """
+                SELECT 1
+                FROM conversation_exchanges
+                WHERE state = 'in_progress'
+                LIMIT 1
+                """
+            ).fetchone()
+        finally:
+            conn.close()
+
+        return row is not None
+
     def _assemble_exchanges(
         self,
         conn,
