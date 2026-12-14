@@ -374,7 +374,10 @@ class VoiceCallController {
       this.sourceNode.connect(this.processorNode);
       this.processorNode.connect(this.audioContext.destination);
     } catch (err) {
-      this.lastError = "Microphone unavailable — continue in text above.";
+      this.lastError =
+        (typeof microphoneAccessBlockReason === "function"
+          && microphoneAccessBlockReason())
+        || "Microphone unavailable — continue in text above.";
       this.cleanupAudio();
       this.transition("error");
       return;

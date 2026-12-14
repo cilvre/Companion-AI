@@ -69,6 +69,14 @@ def test_all_memories_dialog_is_bounded_and_internally_scrolled():
     start = css.index(".all-memories-dialog {")
     dialog_block = css[start:css.index("}", start)]
     assert "max-height" in dialog_block
+    # A `display` on the bare class would override the UA rule
+    # `dialog:not([open]) { display: none }` and make the dialog
+    # impossible to close, so it must never appear here.
+    assert "display" not in dialog_block
+
+    start = css.index(".all-memories-dialog[open] {")
+    open_block = css[start:css.index("}", start)]
+    assert "display: flex" in open_block
 
     start = css.index(".all-memories-list {")
     list_block = css[start:css.index("}", start)]

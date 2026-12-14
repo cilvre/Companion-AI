@@ -2521,6 +2521,22 @@ async function updateAudio(update) {
 }
 
 
+// Browsers only expose getUserMedia in secure contexts (HTTPS or
+// localhost). Over plain HTTP on a LAN IP the API is silently missing,
+// which otherwise reads as a broken microphone. Returns a user-facing
+// explanation, or null when the block is something else.
+function microphoneAccessBlockReason() {
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    return null;
+  }
+  if (!window.isSecureContext) {
+    return "Microphone needs HTTPS (or localhost). Over a plain-HTTP "
+      + "LAN address browsers block microphone access, so voice "
+      + "features are unavailable. Text chat and voice replies work.";
+  }
+  return null;
+}
+
 async function startMicrophoneRecording() {
   if (
     submitting
@@ -2535,9 +2551,8 @@ async function startMicrophoneRecording() {
     !navigator.mediaDevices
     || !navigator.mediaDevices.getUserMedia
   ) {
-    showError(
-      "Browser microphone access is not available."
-    );
+    showError(microphoneAccessBlockReason()
+      || "Browser microphone access is not available.");
     return;
   }
 

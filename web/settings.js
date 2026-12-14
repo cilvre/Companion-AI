@@ -397,7 +397,9 @@ async function enumerateMicrophones({
   if (requestPermission) {
     if (!navigator.mediaDevices.getUserMedia) {
       throw new Error(
-        "Browser microphone access "
+        (typeof microphoneAccessBlockReason === "function"
+          && microphoneAccessBlockReason())
+        || "Browser microphone access "
         + "is not available."
       );
     }
