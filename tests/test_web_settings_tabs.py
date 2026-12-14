@@ -20,6 +20,9 @@ def test_tabs_script_exists_and_parses_shape():
 
     assert "main.settings-page" in js
     assert "section.settings-card" in js
+    # Cards wrapped in <form> must tab the whole form, not just the
+    # card (hiding only the card leaves the form container visible).
+    assert 'matches("form")' in js
     # The bar must be built from the cards themselves.
     assert "settings-tab" in js
     assert 'role", "tablist' in js or '"tablist"' in js

@@ -22,12 +22,28 @@
     return;
   }
 
-  const cards = Array.prototype.slice.call(
-    page.querySelectorAll(":scope > section.settings-card")
-  );
+  // A tab unit is either a top-level card or the <form> wrapping it
+  // (most settings forms wrap a single card so submit handlers stay
+  // scoped; hiding the card but not its form would leave empty
+  // containers behind, so the whole form is the unit).
+  const units = [];
+  Array.prototype.forEach.call(page.children, function (child) {
+    if (child.matches("section.settings-card")) {
+      units.push({ container: child, card: child });
+    } else if (child.matches("form")) {
+      const card = child.querySelector("section.settings-card");
+      if (card) {
+        units.push({ container: child, card: card });
+      }
+    }
+  });
+
+  const cards = units.map(function (unit) {
+    return unit.container;
+  });
 
   // A page with nothing to group stays exactly as it was.
-  if (cards.length < 2) {
+  if (units.length < 2) {
     return;
   }
 
@@ -58,7 +74,8 @@
   nav.setAttribute("role", "tablist");
   nav.setAttribute("aria-label", "Settings sections");
 
-  const tabs = cards.map(function (card, index) {
+  const tabs = units.map(function (unit, index) {
+    const card = unit.card;
     const title = cardTitle(card, index);
     const id =
       (card.id ? card.id : slugify(title)) + "-tab";
@@ -66,7 +83,7 @@
     card.classList.add("settings-tab-panel");
     card.setAttribute("role", "tabpanel");
     card.setAttribute("aria-labelledby", id);
-    card.hidden = true;
+    unit.container.hidden = true;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -95,8 +112,8 @@
       index = 0;
     }
 
-    cards.forEach(function (card, position) {
-      card.hidden = position !== index;
+    cards.forEach(function (container, position) {
+      container.hidden = position !== index;
     });
 
     tabs.forEach(function (tab, position) {
