@@ -368,7 +368,7 @@ class CompanionSession:
             self._ensure_runtime_opened()
             return self._runtime_store
 
-    def append_proactive_message(self, text):
+    def append_proactive_message(self, text, completed_at=None):
         """Persist + transcript-append a companion-initiated message.
 
         Used by the proactive scheduler. Returns the durable exchange
@@ -389,6 +389,7 @@ class CompanionSession:
                     text,
                     source="proactive",
                     kind="proactive",
+                    completed_at=completed_at,
                 )
             )
 

@@ -1015,6 +1015,18 @@ function createMessageEntry(entry) {
     name.textContent = "You";
   }
 
+  // Proactive messages were initiated by the companion, not in
+  // response to the user. A small badge keeps that visible without
+  // changing how the message itself renders.
+  if (entry.turn_source === "proactive") {
+    const badge = document.createElement("span");
+    badge.className = "proactive-badge";
+    badge.textContent = "\u{1F4AC} initiated";
+    badge.title =
+      "Your companion chose to reach out on their own.";
+    name.appendChild(badge);
+  }
+
   // Every transcript entry carries its durable created_at (live tail,
   // scrollback, and jump windows all serialize it). Show a muted time
   // beside the name - with the date once the message is older than

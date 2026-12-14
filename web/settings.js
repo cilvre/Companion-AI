@@ -1748,3 +1748,158 @@ loadSavedUserMemories();
 loadPortrait();
 loadImageIdentity();
 loadEmotionVariants();
+
+
+// ---- Proactive messaging ("Reaching out") -------------------------
+
+const proactiveForm = document.getElementById(
+  "proactive-settings-form"
+);
+const proactiveFixedList = document.getElementById(
+  "proactive-fixed-list"
+);
+
+function setProactiveError(message) {
+  const box = document.getElementById("proactive-error");
+  box.textContent = message || "";
+  box.hidden = !message;
+}
+
+function setProactiveStatus(message) {
+  document.getElementById(
+    "proactive-status"
+  ).textContent = message || "";
+}
+
+function renderProactiveFixedRow(entry) {
+  const row = document.createElement("div");
+  row.className = "settings-device-row";
+
+  const time = document.createElement("input");
+  time.type = "time";
+  time.className = "proactive-fixed-time";
+  time.value = entry.time || "";
+
+  const prompt = document.createElement("input");
+  prompt.type = "text";
+  prompt.className = "proactive-fixed-prompt";
+  prompt.placeholder = "optional prompt";
+  prompt.value = entry.prompt || "";
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "secondary-button";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", () => row.remove());
+
+  row.append(time, prompt, remove);
+  proactiveFixedList.appendChild(row);
+}
+
+async function loadProactive() {
+  try {
+    const settings = await fetchJSON("/api/proactive");
+
+    document.getElementById(
+      "proactive-enabled"
+    ).checked = settings.enabled === true;
+
+    document.getElementById(
+      "proactive-initiative"
+    ).value = settings.initiative || "medium";
+
+    document.getElementById(
+      "proactive-window-start"
+    ).value = settings.window_start || "09:00";
+
+    document.getElementById(
+      "proactive-window-end"
+    ).value = settings.window_end || "22:00";
+
+    document.getElementById(
+      "proactive-min-idle"
+    ).value = settings.min_idle_minutes ?? 30;
+
+    document.getElementById(
+      "proactive-max-day"
+    ).value = settings.max_per_day ?? 3;
+
+    proactiveFixedList.replaceChildren();
+    for (const entry of settings.fixed_times || []) {
+      renderProactiveFixedRow(entry);
+    }
+  } catch (error) {
+    setProactiveError(error.message);
+  }
+}
+
+document.getElementById(
+  "proactive-add-fixed"
+).addEventListener("click", () => {
+  renderProactiveFixedRow({ time: "", prompt: "" });
+});
+
+proactiveForm.addEventListener(
+  "submit",
+  async (event) => {
+    event.preventDefault();
+    setProactiveError("");
+    setProactiveStatus("Saving...");
+
+    const fixedTimes = [];
+    for (const row of proactiveFixedList.children) {
+      const time = row.querySelector(
+        ".proactive-fixed-time"
+      ).value;
+      if (!time) {
+        continue;
+      }
+      fixedTimes.push({
+        time,
+        prompt: row.querySelector(
+          ".proactive-fixed-prompt"
+        ).value.trim() || null,
+      });
+    }
+
+    try {
+      await fetchJSON("/api/proactive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById(
+            "proactive-enabled"
+          ).checked,
+          initiative: document.getElementById(
+            "proactive-initiative"
+          ).value,
+          window_start: document.getElementById(
+            "proactive-window-start"
+          ).value,
+          window_end: document.getElementById(
+            "proactive-window-end"
+          ).value,
+          min_idle_minutes: Number(
+            document.getElementById(
+              "proactive-min-idle"
+            ).value || 30
+          ),
+          max_per_day: Number(
+            document.getElementById(
+              "proactive-max-day"
+            ).value || 3
+          ),
+          fixed_times: fixedTimes,
+        }),
+      });
+
+      setProactiveStatus("Saved.");
+      loadProactive();
+    } catch (error) {
+      setProactiveError(error.message);
+      setProactiveStatus("");
+    }
+  }
+);
+
+loadProactive();

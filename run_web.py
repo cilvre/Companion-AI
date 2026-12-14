@@ -1281,6 +1281,20 @@ def _run_fastapi_chat_server(companion, *, host, port):
     server = uvicorn.Server(config)
     chat_server_holder["server"] = server
 
+    # Proactive messaging scheduler (daemon; per-companion settings are
+    # re-read from disk every tick, so enabling it in Settings needs no
+    # restart). Generation reuses the durable conversation path.
+    from app.conversation import _generate_durable_response
+    from app.proactive_scheduler import ProactiveScheduler
+    from app.session import ACTIVE_SESSION
+
+    proactive_scheduler = ProactiveScheduler(
+        session=ACTIVE_SESSION,
+        companion=companion,
+        generate=_generate_durable_response,
+    )
+    proactive_scheduler.start()
+
     print()
     print("Companion AI web interface (FastAPI port)")
     print(f"Active companion: {companion.display_name}")

@@ -114,7 +114,9 @@ class ProactiveScheduler:
         ):
             return "not_yet"
 
-        return self._fire(settings, store, reason, slot=slot)
+        return self._fire(
+            settings, store, reason, slot=slot, now=now
+        )
 
     # ---- cadence ------------------------------------------------------
 
@@ -227,7 +229,7 @@ class ProactiveScheduler:
 
     # ---- generation -----------------------------------------------------
 
-    def _fire(self, settings, store, reason, slot=None):
+    def _fire(self, settings, store, reason, slot=None, now=None):
         if self._generate is None:
             return "no_generator"
 
@@ -266,7 +268,11 @@ class ProactiveScheduler:
         if not message:
             return "empty_message"
 
-        exchange = self._session.append_proactive_message(message)
+        fired_at = now or datetime.now().astimezone()
+
+        exchange = self._session.append_proactive_message(
+            message, completed_at=fired_at
+        )
         if exchange is None:
             return "no_store"
 
@@ -274,7 +280,6 @@ class ProactiveScheduler:
             self._fired_fixed_slots.add(slot["key"])
 
         clamped = proactive.clamp_delay_minutes(minutes, settings)
-        fired_at = datetime.now().astimezone()
         if clamped is not None:
             self._proposal = {
                 "minutes": clamped,

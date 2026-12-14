@@ -549,6 +549,19 @@ button.settings-link:disabled {
   font-weight: 600;
 }
 
+.proactive-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(124, 108, 236, 0.14);
+  color: var(--text-soft);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
 .message-time {
   margin-left: 8px;
   font-weight: 400;

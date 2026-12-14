@@ -332,6 +332,128 @@
     </dialog>
 
     <form
+      id="proactive-settings-form"
+      class="settings-form"
+    >
+      <section class="settings-card">
+        <div class="settings-card-heading">
+          <div>
+            <h2>Reaching out</h2>
+            <p>
+              Let your companion start conversations on
+              its own, inside the rules you set.
+            </p>
+          </div>
+
+          <span class="settings-section-icon"
+                aria-hidden="true">
+            💬
+          </span>
+        </div>
+
+        <label class="settings-toggle-row">
+          <input
+            type="checkbox"
+            id="proactive-enabled"
+          >
+          <span>Allow proactive messages</span>
+        </label>
+
+        <p class="settings-help">
+          Messages appear in the chat like any other
+          reply (marked &ldquo;initiated&rdquo;). Nothing
+          is sent while no browser window is open &mdash;
+          your companion waits for you instead.
+        </p>
+
+        <div class="settings-field">
+          <label for="proactive-initiative">
+            Initiative
+          </label>
+          <select id="proactive-initiative">
+            <option value="low">
+              Low &mdash; waits for you
+            </option>
+            <option value="medium">
+              Medium &mdash; balanced
+            </option>
+            <option value="high">
+              High &mdash; checks in often
+            </option>
+          </select>
+          <p class="settings-help">
+            Your companion's own sense of timing shapes
+            each message; this sets its baseline.
+          </p>
+        </div>
+
+        <div class="settings-field">
+          <label>Daily window</label>
+          <div class="settings-device-row">
+            <input type="time" id="proactive-window-start">
+            <span>&rarr;</span>
+            <input type="time" id="proactive-window-end">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <label for="proactive-min-idle">
+            Only after quiet for (minutes)
+          </label>
+          <input
+            type="number"
+            id="proactive-min-idle"
+            min="30"
+            max="1440"
+          >
+        </div>
+
+        <div class="settings-field">
+          <label for="proactive-max-day">
+            Maximum messages per day
+          </label>
+          <input
+            type="number"
+            id="proactive-max-day"
+            min="1"
+            max="24"
+          >
+        </div>
+
+        <div class="settings-field">
+          <label>Fixed times (optional)</label>
+          <div id="proactive-fixed-list"></div>
+          <button
+            id="proactive-add-fixed"
+            class="secondary-button"
+            type="button"
+          >
+            Add time
+          </button>
+          <p class="settings-help">
+            e.g. 21:00 &ldquo;ask about my day&rdquo;.
+            Fixed times fire even outside the window,
+            once per day each.
+          </p>
+        </div>
+
+        <div class="settings-actions">
+          <button class="primary-button" type="submit">
+            Save
+          </button>
+          <span id="proactive-status" class="settings-status"></span>
+        </div>
+
+        <div
+          id="proactive-error"
+          class="ui-error"
+          role="alert"
+          hidden
+        ></div>
+      </section>
+    </form>
+
+    <form
       id="microphone-settings-form"
       class="settings-form"
     >

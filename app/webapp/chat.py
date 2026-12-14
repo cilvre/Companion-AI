@@ -1442,6 +1442,39 @@ def create_chat_app(lan_enabled_provider=None):
         server.should_exit = True
         return _json_response({"exiting": True})
 
+    @app.get("/api/proactive")
+    async def _proactive_get():
+        from app import proactive as proactive_module
+
+        settings = proactive_module.load_settings(
+            web_server.ACTIVE_COMPANION.data_dir
+        )
+        return _json_response(
+            proactive_module.settings_to_mapping(settings)
+        )
+
+    @app.post("/api/proactive")
+    async def _proactive_update(request: Request):
+        # The scheduler re-reads the JSON file every tick, so saving
+        # here takes effect within a minute without any restart.
+        from app import proactive as proactive_module
+
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        settings = proactive_module.settings_from_mapping(payload)
+        proactive_module.save_settings(
+            web_server.ACTIVE_COMPANION.data_dir, settings
+        )
+        return _json_response(
+            proactive_module.settings_to_mapping(settings)
+        )
+
     @app.post("/api/settings")
     async def _settings_update(request: Request):
         ws = web_server
