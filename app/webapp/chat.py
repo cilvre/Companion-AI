@@ -293,6 +293,13 @@ def create_chat_app(lan_enabled_provider=None):
             content_type="application/javascript",
         )
 
+    @app.get("/settings-tabs.js")
+    async def _settings_tabs_js():
+        return _serve_file(
+            web_server.WEB_ROOT / "settings-tabs.js",
+            content_type="application/javascript",
+        )
+
     @app.get("/settings.js")
     async def _settings_js():
         return _serve_file(

@@ -1232,6 +1232,13 @@ def create_chooser_app(container, lan_enabled_provider=None):
     async def _settings_page():
         return _serve_file(chooser.WEB_ROOT / "system_settings.html")
 
+    @app.get("/settings-tabs.js")
+    async def _settings_tabs_js():
+        return _serve_file(
+            chooser.WEB_ROOT / "settings-tabs.js",
+            content_type="application/javascript",
+        )
+
     @app.get("/settings.js")
     async def _settings_js():
         return _serve_file(

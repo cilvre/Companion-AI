@@ -3886,6 +3886,41 @@ body.lightbox-open {
   font-size: 1.02rem;
 }
 
+/* Settings tab bar (settings-tabs.js builds it from the cards). */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel-deep);
+}
+
+.settings-tab {
+  padding: 9px 14px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-tab:hover {
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.settings-tab-active,
+.settings-tab-active:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
 @media (max-width: 620px) {
   /* iOS Safari force-zooms the page when a focused control is
      smaller than 16px; pin form controls so the viewport stays put. */
