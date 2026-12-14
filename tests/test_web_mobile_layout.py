@@ -123,10 +123,14 @@ def test_short_landscape_block_compacts_chat_shell():
 
     block = css[css.index(marker) :]
     block = block[: block.index("\n}\n\n")]
+    # The sidebar must be GONE (the header already shows the name;
+    # a shrunk copy duplicated it and wasted a row).
+    panel = block[block.index(".companion-panel") :]
+    assert "display: none" in panel[: panel.index("}") + 1]
     for needle in (
-        ".companion-panel",
-        "grid-template-columns: 48px 1fr",
         ".conversation-header",
+        ".history-nav",
         ".composer-area",
+        ".control-strip",
     ):
         assert needle in block

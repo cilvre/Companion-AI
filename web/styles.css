@@ -3933,70 +3933,60 @@ body.lightbox-open {
 }
 
 /* Short landscape (phones rotated sideways): the browser URL bar
-   already steals height, so every fixed strip must compact and the
-   sidebar collapses to a slim identity row. Width-based breakpoints
-   miss these devices (landscape phones are 800-950px wide). */
+   already steals height, so the sidebar disappears entirely (the
+   conversation header already carries the name and presence dot --
+   a second avatar+name row is pure duplication) and every remaining
+   strip compacts to give the transcript the usable height. Width
+   breakpoints miss these devices (landscape phones are 800-950px
+   wide), so this keys on height. */
 @media (orientation: landscape) and (max-height: 520px) {
   .app-shell {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .companion-panel {
-    height: auto;
-    min-height: auto;
-    display: grid;
-    grid-template-columns: 48px 1fr;
-    gap: 12px;
-    align-items: center;
-    padding: 8px 16px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .brand,
-  .privacy-note,
-  .profile-subtitle {
     display: none;
   }
 
-  .portrait-frame {
-    width: 48px;
-    height: 48px;
-    aspect-ratio: 1;
-    border-radius: 12px;
-  }
-
-  .profile-block {
-    padding: 0;
-  }
-
-  .profile-block h1 {
-    margin: 0;
-    font-size: 1rem;
-  }
-
   .conversation-header {
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: 40px;
+    padding: 0 14px;
+  }
+
+  .header-name {
+    font-size: 0.95rem;
   }
 
   .history-nav {
-    padding: 4px 12px;
+    padding: 3px 10px;
     gap: 6px;
   }
 
+  .history-cal-button,
+  .history-search-input {
+    padding: 4px 9px;
+    font-size: 0.82rem;
+  }
+
   .composer-area {
-    padding: 8px clamp(12px, 3vw, 32px) 10px;
+    padding: 6px clamp(10px, 3vw, 28px) 8px;
+  }
+
+  .composer {
+    gap: 8px;
   }
 
   .composer textarea {
-    min-height: 40px;
+    min-height: 38px;
+    padding: 9px 12px;
   }
 
   .control-strip {
-    min-height: 34px;
-    padding-top: 6px;
+    min-height: 30px;
+    padding-top: 4px;
+    gap: 12px;
+    font-size: 0.8rem;
   }
 }
 
