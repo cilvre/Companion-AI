@@ -846,7 +846,7 @@ function buildVoiceCallControls(controller) {
   callButton.type = "button";
   callButton.title = "Start voice call";
   callButton.innerHTML =
-    '<span aria-hidden="true">📞</span>' +
+    '<svg class="icon" aria-hidden="true"><use href="#icon-phone"></use></svg>' +
     '<span id="voice-call-label">Call</span>';
   callButton.addEventListener("click", function () {
     if (controller.state === "off") {
@@ -950,13 +950,16 @@ function updateVoiceCallBar(controller) {
     if (active && state !== "error") {
       micButton.classList.add("voice-call-control-active");
       if (state === "speaking") {
-        micLabel.textContent = "✋ Interrupt";
+        micLabel.innerHTML =
+          '<svg class="icon" aria-hidden="true"><use href="#icon-stop"></use></svg> Interrupt';
         micButton.title = "Interrupt";
       } else if (state === "muted") {
-        micLabel.textContent = "🎤 Unmute";
+        micLabel.innerHTML =
+          '<svg class="icon" aria-hidden="true"><use href="#icon-mic"></use></svg> Unmute';
         micButton.title = "Unmute";
       } else {
-        micLabel.textContent = "🔇 Mute";
+        micLabel.innerHTML =
+          '<svg class="icon" aria-hidden="true"><use href="#icon-mic-off"></use></svg> Mute';
         micButton.title = "Mute";
       }
     } else {

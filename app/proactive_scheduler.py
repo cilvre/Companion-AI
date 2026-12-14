@@ -268,6 +268,22 @@ class ProactiveScheduler:
         if not message:
             return "empty_message"
 
+        # The persona prompt teaches the model to open replies with an
+        # [emotion:...] tag; proactive turns bypass the normal turn
+        # pipeline, so strip the machine tags here exactly like
+        # interaction.process_companion_turn does -- otherwise the tag
+        # leaks into display text, persistence, and spoken audio.
+        from app.emotion import TAG_LENIENT, parse_emotion_tag
+        from app.photo_markers import extract_photo_markers
+
+        emotion, message = parse_emotion_tag(
+            message, mode=TAG_LENIENT
+        )
+        message, _photo_requests = extract_photo_markers(message)
+
+        if not message.strip():
+            return "empty_message"
+
         fired_at = now or datetime.now().astimezone()
 
         exchange = self._session.append_proactive_message(
@@ -291,16 +307,16 @@ class ProactiveScheduler:
         # Wake open browsers (they re-read the transcript on this
         # event); speech synthesis runs like any other reply.
         events.publish("turn_complete")
-        self._speak(message, exchange)
+        self._speak(message, exchange, emotion)
         return "fired"
 
-    def _speak(self, message, exchange):
+    def _speak(self, message, exchange, emotion=None):
         try:
             from app import web_server
 
             message_id = exchange.messages[0].message_id
             web_server._start_speech_background(
-                message, message_id=message_id
+                message, emotion=emotion, message_id=message_id
             )
         except Exception as exc:
             # Speech is best-effort; the text message already landed.

@@ -152,3 +152,28 @@ def test_image_button_uses_svg_not_emoji():
     button = button[: button.index("</button>")]
     assert "\U0001F5BC" not in button  # framed-picture emoji
     assert "<svg" in button
+
+
+def test_ui_uses_svg_sprite_not_emoji():
+    """Chrome icons must come from the inline SVG sprite, not emoji.
+
+    Emoji render differently per OS/font (the framed-picture emoji
+    was an unreadable Mona Lisa on Android); the sprite guarantees
+    identical glyphs everywhere.
+    """
+
+    root = Path(__file__).resolve().parent.parent
+    for page in ("web/index.html", "web/settings.html"):
+        html = (root / page).read_text(encoding="utf-8")
+        assert 'id="icon-gear"' in html or "icon-chat" in html, page
+        assert 'class="icon"' in html, page
+        # No emoji-range characters anywhere in the page.
+        assert not any(
+            0x1F300 <= ord(ch) <= 0x1FAFF for ch in html
+        ), page
+
+    for script in ("web/app.js", "web/voice-mode.js"):
+        js = (root / script).read_text(encoding="utf-8")
+        assert not any(
+            0x1F300 <= ord(ch) <= 0x1FAFF for ch in js
+        ), script

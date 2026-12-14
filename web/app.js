@@ -764,7 +764,8 @@ function buildRegenerateButton(messageId, label) {
       });
       if (!response.ok) {
         again.disabled = false;
-        again.textContent = "\u26A0 could not regenerate";
+        again.innerHTML =
+          '<svg class="icon" aria-hidden="true"><use href="#icon-warn"></use></svg> could not regenerate';
         return;
       }
 
@@ -794,7 +795,8 @@ function buildRegenerateButton(messageId, label) {
       again.remove();
     } catch (error) {
       again.disabled = false;
-      again.textContent = "\u26A0 could not regenerate";
+      again.innerHTML =
+          '<svg class="icon" aria-hidden="true"><use href="#icon-warn"></use></svg> could not regenerate';
     }
   });
   return again;
@@ -820,7 +822,8 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
   const play = document.createElement("button");
   play.className = "speech-play";
   play.type = "button";
-  play.textContent = "\u25B6";
+  play.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>';
   play.title = "Play this message";
   play.addEventListener("click", () => {
     if (audio.paused) {
@@ -846,13 +849,16 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
     }
   });
   audio.addEventListener("play", () => {
-    play.textContent = "\u23F8";
+    play.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-pause"></use></svg>';
   });
   audio.addEventListener("pause", () => {
-    play.textContent = "\u25B6";
+    play.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>';
   });
   audio.addEventListener("ended", () => {
-    play.textContent = "\u25B6";
+    play.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>';
   });
   wrap.appendChild(play);
 
@@ -1021,7 +1027,8 @@ function createMessageEntry(entry) {
   if (entry.turn_source === "proactive") {
     const badge = document.createElement("span");
     badge.className = "proactive-badge";
-    badge.textContent = "\u{1F4AC} initiated";
+    badge.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg> initiated';
     badge.title =
       "Your companion chose to reach out on their own.";
     name.appendChild(badge);

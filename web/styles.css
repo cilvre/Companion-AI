@@ -1091,6 +1091,22 @@ select {
   opacity: 0.8;
 }
 
+/* Shared inline-SVG glyph sizing: 1em keeps icons proportional to
+   the text they sit beside, on every platform (replaces emoji that
+   rendered differently per OS). */
+.icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: 0 0 auto;
+  vertical-align: -0.18em;
+}
+
+.settings-section-icon .icon {
+  width: 26px;
+  height: 26px;
+  vertical-align: 0;
+}
+
 .settings-field {
   margin: 26px 0 0;
   padding: 0;
