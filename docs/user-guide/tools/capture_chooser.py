@@ -7,6 +7,7 @@ BASE = "https://127.0.0.1:8765"
 
 c = Chrome()
 try:
+    c.set_viewport(1440, 1100)
     c.navigate(BASE + "/", settle=5)
     print("cards:", c.js("document.querySelectorAll('.chooser-card').length"))
 

@@ -96,6 +96,12 @@ class Chrome:
     def clear_mobile(self):
         self.send("Emulation.clearDeviceMetricsOverride")
 
+    def set_viewport(self, w, h):
+        """Force the viewport size (window-size flags are unreliable headless)."""
+        self.send("Emulation.setDeviceMetricsOverride",
+                  {"width": w, "height": h, "deviceScaleFactor": 1,
+                   "mobile": False})
+
 def shot_clip(chrome, name, selector, pad=40, scale=2):
     """Screenshot a tight region around an element, zoomed."""
     import time as _t
@@ -114,6 +120,7 @@ def shot_clip(chrome, name, selector, pad=40, scale=2):
         " return {x:r.x, y:r.y, w:r.width, h:r.height}; })()" % selector)
     r = chrome.send("Page.captureScreenshot", {
         "format": "png",
+        "captureBeyondViewport": True,
         "clip": {"x": max(0, box["x"] - pad), "y": max(0, box["y"] - pad),
                  "width": box["w"] + 2 * pad, "height": box["h"] + 2 * pad,
                  "scale": scale},
