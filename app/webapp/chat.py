@@ -1392,6 +1392,55 @@ def create_chat_app(lan_enabled_provider=None):
             {"ok": True, "count": len(remaining)}
         )
 
+    @app.get("/api/memory/all")
+    async def _memory_all_list():
+        memories = web_server.list_all_memories()
+        return _json_response(
+            {"memories": memories, "count": len(memories)}
+        )
+
+    @app.post("/api/memory/delete")
+    async def _memory_delete(request: Request):
+        try:
+            payload = await _read_json(request)
+        except ValueError as exc:
+            return _json_error(str(exc))
+
+        if not isinstance(payload, dict):
+            return _json_error("JSON body must be an object")
+
+        allowed = {"source", "memory_id"}
+        unknown = set(payload) - allowed
+        if unknown:
+            return _json_error(
+                "Unknown memory field: " + sorted(unknown)[0]
+            )
+
+        source = payload.get("source")
+        memory_id = payload.get("memory_id")
+
+        if source not in ("user", "companion", "shared"):
+            return _json_error(
+                "source must be user, companion, or shared"
+            )
+
+        if (
+            isinstance(memory_id, bool)
+            or not isinstance(memory_id, int)
+            or memory_id <= 0
+        ):
+            return _json_error("memory_id must be a positive integer")
+
+        deleted = web_server.delete_memory_by_id(source, memory_id)
+
+        if not deleted:
+            return _json_error("Memory not found", status=404)
+
+        remaining = web_server.list_all_memories()
+        return _json_response(
+            {"ok": True, "count": len(remaining)}
+        )
+
     @app.post("/api/gallery/generate")
     async def _gallery_generate(request: Request):
         try:

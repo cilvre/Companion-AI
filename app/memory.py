@@ -41,6 +41,10 @@ from app.memory_shared import (
     get_shared_context as _get_shared_context_db,
     save_shared_memory as _save_shared_memory_db,
 )
+from app.memory_browse import (
+    list_all_memories as _list_all_memories_db,
+    delete_memory_by_id as _delete_memory_by_id_db,
+)
 from app.memory_pending import (
     get_pending_memory_records as _get_pending_memory_records_db,
     get_pending_memory_review_records
@@ -112,6 +116,18 @@ def list_user_memories():
 def delete_user_memory_by_id(memory_id):
     return _delete_user_memory_by_id_user(
         MEMORY_DB,
+        memory_id,
+    )
+
+
+def list_all_memories():
+    return _list_all_memories_db(MEMORY_DB)
+
+
+def delete_memory_by_id(source, memory_id):
+    return _delete_memory_by_id_db(
+        MEMORY_DB,
+        source,
         memory_id,
     )
 

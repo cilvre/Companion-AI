@@ -247,6 +247,9 @@ const memoryReviewError = document.querySelector(
 let pendingMemories = [];
 
 let savedUserMemories = [];
+
+
+let allMemories = [];
 let memoryReviewBusy = false;
 
 
@@ -627,6 +630,13 @@ function buildSavedMemoryRow(memory) {
   const actions = document.createElement("span");
   actions.className = "saved-memory-actions";
 
+  if (memory.source) {
+    const sourceBadge = document.createElement("span");
+    sourceBadge.className = "settings-count-badge";
+    sourceBadge.textContent = memory.source;
+    actions.appendChild(sourceBadge);
+  }
+
   if (memory.status === "PENDING") {
     const badge = document.createElement("span");
     badge.className = "settings-count-badge";
@@ -639,6 +649,11 @@ function buildSavedMemoryRow(memory) {
   del.className = "secondary-button";
   del.textContent = "Delete";
   del.dataset.memoryId = String(memory.memory_id);
+
+  if (memory.source) {
+    del.dataset.memorySource = memory.source;
+  }
+
   actions.appendChild(del);
 
   row.append(meta, value, actions);
@@ -670,7 +685,7 @@ function populateAllMemoriesCategories() {
   // current selection when it still exists.
   const previous = allMemoriesCategory.value;
   const categories = [...new Set(
-    savedUserMemories.map((memory) => memory.category)
+    allMemories.map((memory) => memory.category)
   )].sort((left, right) =>
     String(left).localeCompare(String(right))
   );
@@ -698,7 +713,7 @@ function filteredSortedMemories() {
   const term = allMemoriesSearch.value.trim().toLowerCase();
   const category = allMemoriesCategory.value;
 
-  let memories = savedUserMemories.filter((memory) => {
+  let memories = allMemories.filter((memory) => {
     if (category && memory.category !== category) {
       return false;
     }
@@ -726,6 +741,18 @@ function filteredSortedMemories() {
       const rightTime = String(right.created_at || "");
       const order = leftTime.localeCompare(rightTime);
       return sort === "newest" ? -order : order;
+    });
+  } else if (sort === "source") {
+    memories = [...memories].sort((left, right) => {
+      const bySource = String(left.source).localeCompare(
+        String(right.source)
+      );
+      if (bySource !== 0) {
+        return bySource;
+      }
+      return String(right.created_at || "").localeCompare(
+        String(left.created_at || "")
+      );
     });
   } else if (sort === "category") {
     memories = [...memories].sort((left, right) => {
@@ -756,19 +783,19 @@ function renderAllMemories() {
   allMemoriesEmpty.hidden = memories.length > 0;
 
   allMemoriesEmpty.textContent =
-    savedUserMemories.length === 0
+    allMemories.length === 0
       ? "No saved memories yet."
       : "No memories match the current search or filter.";
 
-  if (savedUserMemories.length === 0) {
+  if (allMemories.length === 0) {
     allMemoriesCount.textContent = "";
-  } else if (memories.length === savedUserMemories.length) {
+  } else if (memories.length === allMemories.length) {
     allMemoriesCount.textContent =
-      `${savedUserMemories.length} memories`;
+      `${allMemories.length} memories`;
   } else {
     allMemoriesCount.textContent =
       `Showing ${memories.length} of ` +
-      `${savedUserMemories.length} memories`;
+      `${allMemories.length} memories`;
   }
 
   for (const memory of memories) {
@@ -818,6 +845,29 @@ async function loadSavedUserMemories() {
 }
 
 
+async function loadAllMemories() {
+  try {
+    const payload = await fetchJSON(
+      "/api/memory/all"
+    );
+
+    if (!Array.isArray(payload.memories)) {
+      throw new Error(
+        "Invalid saved memories response."
+      );
+    }
+
+    allMemories = payload.memories;
+  } catch (error) {
+    allMemories = [];
+    allMemoriesError.textContent =
+      error.message
+      || "Saved memories could not be loaded.";
+    allMemoriesError.hidden = false;
+  }
+}
+
+
 async function deleteSavedMemory(button) {
   const memoryId = Number(button.dataset.memoryId);
 
@@ -826,22 +876,46 @@ async function deleteSavedMemory(button) {
   setSavedMemoriesStatus("");
   button.disabled = true;
 
+  const source = button.dataset.memorySource || null;
+
   try {
-    await fetchJSON(
-      "/api/memory/user/delete",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          memory_id: memoryId,
-        }),
-      }
-    );
+    if (source) {
+      await fetchJSON(
+        "/api/memory/delete",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            source: source,
+            memory_id: memoryId,
+          }),
+        }
+      );
+    } else {
+      await fetchJSON(
+        "/api/memory/user/delete",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            memory_id: memoryId,
+          }),
+        }
+      );
+    }
 
     savedUserMemories = savedUserMemories.filter(
       (candidate) => candidate.memory_id !== memoryId
+    );
+
+    allMemories = allMemories.filter(
+      (candidate) =>
+        !(source && candidate.source === source
+          && candidate.memory_id === memoryId)
     );
 
     renderSavedUserMemories();
@@ -888,8 +962,9 @@ document.querySelector(
   "#open-all-memories"
 ).addEventListener(
   "click",
-  () => {
+  async () => {
     allMemoriesError.hidden = true;
+    await loadAllMemories();
     renderAllMemories();
     allMemoriesDialog.showModal();
   }
@@ -1028,6 +1103,7 @@ async function resolveCurrentMemory(action) {
     }
 
     await loadSavedUserMemories();
+    await loadAllMemories();
 
   } catch (error) {
     showMemoryReviewError(
