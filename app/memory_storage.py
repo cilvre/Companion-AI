@@ -212,30 +212,10 @@ def init_memory(memory_db):
         # Companion memory
         # ----------------------------------------------------
 
-        legacy_companion = _table_exists(
-            cur,
-            "ava_memories",
-        )
         generic_companion = _table_exists(
             cur,
             "companion_memories",
         )
-
-        if legacy_companion and generic_companion:
-            raise RuntimeError(
-                "Memory migration conflict: both "
-                "'ava_memories' and "
-                "'companion_memories' exist."
-            )
-
-        if legacy_companion:
-            cur.execute(
-                """
-                ALTER TABLE ava_memories
-                RENAME TO companion_memories
-                """
-            )
-            generic_companion = True
 
         if not generic_companion:
             _create_companion_memories(cur)

@@ -8,8 +8,8 @@
     "json": {
       "companions": [
         {
-          "display_name": "Ava",
-          "id": "ava"
+          "display_name": "Demo",
+          "id": "demo"
         }
       ]
     },

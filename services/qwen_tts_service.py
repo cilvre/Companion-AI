@@ -180,7 +180,7 @@ EMOTION_INSTRUCT_MAP = {
     ),
 }
 
-# Delivery used when a turn carries no mapped emotion. Ava's
+# Delivery used when a turn carries no mapped emotion. The
 # unguided tempo measured ~146 wpm, which listeners read as slow;
 # the brisk instruct lands ~170 wpm while staying natural.
 DEFAULT_DELIVERY_EMOTION = "brisk"

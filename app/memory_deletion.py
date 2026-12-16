@@ -43,7 +43,7 @@ def delete_companion_memory(
 
     if deleted:
         print(
-            f"AVA MEMORY DELETED: {category}/{key}"
+            f"COMPANION MEMORY DELETED: {category}/{key}"
         )
 
     return deleted

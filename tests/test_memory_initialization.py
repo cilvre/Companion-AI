@@ -97,16 +97,6 @@ def test_legacy_database_is_migrated_to_generic_schema(tmp_path):
             UNIQUE(category, key)
         );
 
-        CREATE TABLE ava_memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT NOT NULL,
-            key TEXT NOT NULL,
-            value TEXT NOT NULL,
-            status TEXT DEFAULT 'APPROVED',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-
         CREATE TABLE shared_memories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             category TEXT NOT NULL,
@@ -121,11 +111,6 @@ def test_legacy_database_is_migrated_to_generic_schema(tmp_path):
         (category, key, value)
         VALUES
         ('preference', 'coffee', 'black');
-
-        INSERT INTO ava_memories
-        (category, key, value, status)
-        VALUES
-        ('trait', 'curiosity', 'Very curious', 'APPROVED');
 
         INSERT INTO shared_memories
         (category, key, value, status)
@@ -158,7 +143,6 @@ def test_legacy_database_is_migrated_to_generic_schema(tmp_path):
     }
 
     assert "memories" not in tables
-    assert "ava_memories" not in tables
 
     assert {
         "user_memories",
@@ -175,19 +159,15 @@ def test_legacy_database_is_migrated_to_generic_schema(tmp_path):
         ("preference", "coffee", "black")
     ]
 
-    assert conn.execute(
-        """
-        SELECT category, key, value, status
-        FROM companion_memories
-        """
-    ).fetchall() == [
-        (
-            "trait",
-            "curiosity",
-            "Very curious",
-            "APPROVED",
-        )
-    ]
+    assert (
+        conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM companion_memories
+            """
+        ).fetchone()[0]
+        == 0
+    )
 
     assert conn.execute(
         """
