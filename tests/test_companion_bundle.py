@@ -48,10 +48,13 @@ def _make_companion(definitions_dir, data_home, cid="testy", name="Testy",
 
     data = data_home / "companions" / cid
     (data / "speech").mkdir(parents=True)
-    with sqlite3.connect(data / "runtime.db") as db:
+    db = sqlite3.connect(data / "runtime.db")
+    try:
         db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, text TEXT)")
         db.execute("INSERT INTO messages (text) VALUES ('hello')")
         db.commit()
+    finally:
+        db.close()  # 'with' does not close; Windows keeps the file locked
     (data / "speech" / "clip.wav").write_bytes(b"wav-bytes")
     (data / "runtime.db.bak-old").write_text("stale", encoding="utf-8")
     return definition, data
@@ -154,8 +157,11 @@ def test_exported_db_is_a_valid_sqlite_copy(tmp_path):
         with zf.open("data/runtime.db") as handle:
             staged = tmp_path / "copy.db"
             staged.write_bytes(handle.read())
-    with sqlite3.connect(staged) as db:
+    db = sqlite3.connect(staged)
+    try:
         rows = db.execute("SELECT text FROM messages").fetchall()
+    finally:
+        db.close()
     assert rows == [("hello",)]
 
 
