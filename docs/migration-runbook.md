@@ -56,8 +56,8 @@ That directory holds everything user-generated:
 **Companion definitions:** the canonical definitions home is
 `~/.local/share/companion-ai/definitions/<id>/` (i.e. inside the data
 home above, so the rsync already carries them). No companion definitions
-are git-tracked as of 2026-12-09 (`ava` exited git; her definition
-lives in the data home like everyone else). Resolution order for code
+are git-tracked as of 2026-12-09 (the last definition left git that
+day; definitions live in the data home like everyone else's). Resolution order for code
 that looks up definitions: `COMPANION_DEFINITIONS_DIR` env override →
 `<data_home>/definitions` (if it exists) → legacy `<repo>/companions`.
 Older site checkouts may still hold definitions under the repo
