@@ -88,12 +88,24 @@ def _safe_member(name):
 
 
 def _sqlite_backup_copy(source, destination):
-    """Copy a live SQLite db safely (backup API, not raw file copy)."""
+    """Copy a live SQLite db safely (backup API, not raw file copy).
+
+    Note: ``with sqlite3.connect(...)`` only manages the transaction,
+    it does NOT close the connection. The handles must be closed
+    explicitly or Windows keeps the staged file locked and the caller
+    cannot delete its staging tempdir (POSIX silently allows unlinking
+    open files, which hid this for a long time).
+    """
     source = Path(source)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source) as src, sqlite3.connect(destination) as dst:
+    src = sqlite3.connect(source)
+    dst = sqlite3.connect(destination)
+    try:
         src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
 
 
 # ---------------------------------------------------------------- encryption
