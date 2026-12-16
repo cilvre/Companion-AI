@@ -142,7 +142,11 @@ def create_bundle_routes(app, container):
             try:
                 import os as _os
 
-                _os.fchmod(fd.fileno(), 0o600)
+                # fchmod is POSIX-only; NTFS has no 0600 semantics,
+                # and the file was already created with the process
+                # umask, so skipping is the correct Windows behavior.
+                if hasattr(_os, "fchmod"):
+                    _os.fchmod(fd.fileno(), 0o600)
                 fd.write(body)
             finally:
                 fd.close()
