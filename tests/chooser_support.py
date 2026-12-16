@@ -393,7 +393,10 @@ def post_json(
 
     with urlopen(
         request,
-        timeout=2,
+        # 2s was too tight for the creator create flow on slower
+        # hardware (Windows validation box); the flow does real work
+        # (voice staging, definition writes) before responding.
+        timeout=15,
     ) as response:
         return json.loads(
             response.read()
