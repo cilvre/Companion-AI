@@ -394,6 +394,9 @@ def test_selected_gpu_snapshots_report_only_selected_resource():
     )
 
 
+import sys
+import pytest
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only: patches Linux telemetry monitors / sysfs fixtures")
 def test_linux_pci_accelerator_discovery_finds_mixed_vendor_gpus(
     tmp_path,
 ):

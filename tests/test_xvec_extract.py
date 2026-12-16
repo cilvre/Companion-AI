@@ -1,3 +1,5 @@
+import os
+import pytest
 """Unit tests for Creator-time x-vector extraction.
 
 No torch, qwen_tts, or CUDA required: the model is stubbed and heavy paths
@@ -75,6 +77,7 @@ class TestWriteEmbeddingAtomic:
         ]
         assert leftovers == []
 
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
     def test_restrictive_permissions(self, tmp_path):
         destination = tmp_path / "xvec.npy"
         xvec_extract.write_embedding_atomic(

@@ -164,6 +164,9 @@ def test_creator_draft_store_saves_and_loads_round_trip(
     )
 
 
+import os
+import pytest
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_creator_draft_store_uses_private_permissions(
     tmp_path,
 ):

@@ -1726,6 +1726,9 @@ def test_saved_model_provider_requires_endpoint(
         )
 
 
+import sys
+import pytest
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only: patches Linux telemetry monitors / sysfs fixtures")
 def test_local_hardware_snapshot_is_best_effort(
     monkeypatch,
 ):
@@ -1881,6 +1884,7 @@ def test_local_hardware_snapshot_preserves_multiple_accelerators(
     ]
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only: patches Linux telemetry monitors / sysfs fixtures")
 def test_local_hardware_snapshot_tolerates_missing_telemetry(
     monkeypatch,
 ):

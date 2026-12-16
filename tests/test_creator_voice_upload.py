@@ -628,6 +628,9 @@ def test_draft_deletion_removes_owned_uploads(
     assert not draft_dir.exists()
 
 
+import os
+import pytest
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_upload_storage_uses_private_permissions(
     tmp_path,
 ):

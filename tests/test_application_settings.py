@@ -203,6 +203,9 @@ def test_invalid_file_fails_closed(
         )
 
 
+import os
+import pytest
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_written_settings_are_private(
     tmp_path,
 ):

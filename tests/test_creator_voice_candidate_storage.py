@@ -531,6 +531,9 @@ def test_candidate_store_rejects_invalid_wav(
     )
 
 
+import os
+import pytest
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_candidate_storage_uses_private_permissions(
     tmp_path,
 ):

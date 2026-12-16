@@ -37,6 +37,9 @@ def test_normalize_hosts_validates_and_dedupes():
         raise AssertionError(f"expected rejection of {bad!r}")
 
 
+import shutil
+import pytest
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="requires openssl on PATH")
 def test_generate_chain_verifies_with_openssl(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
 
@@ -71,6 +74,8 @@ def test_generate_chain_verifies_with_openssl(monkeypatch, tmp_path):
     assert lifetime.days <= 830
 
 
+import os
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_private_keys_are_owner_only(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     https_access.generate_server_cert(["192.168.1.92"])
