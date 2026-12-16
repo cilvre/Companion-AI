@@ -887,9 +887,10 @@ def test_runtime_builds_full_icl_prompt_once_and_caches_it(
         model.prompt_calls[0]
     )
 
+    # os.sep-agnostic: Path renders backslashes on Windows.
     assert prompt_call[
         "ref_audio"
-    ].endswith(
+    ].replace("\\", "/").endswith(
         "rowan-canonical/reference.wav"
     )
 
