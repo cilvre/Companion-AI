@@ -535,6 +535,22 @@ def test_speech_playback_single_active_and_gated():
     assert "audio.volume = Math.min" in control
     assert "wrap.dataset.artifactId = String(artifactId);" in control
 
+    # Backlog item 8: every retained-speech control carries a download
+    # anchor to the stored WAV with a companion+message filename.
+    assert 'download.className = "speech-download"' in control
+    assert 'download.download = speechDownloadFilename(messageId);' in control
+    assert "/api/speech?artifact_id=" in control
+
+    filename = source[
+        source.index("function speechDownloadFilename("):
+        source.index("function buildSpeechControl(")
+    ]
+    assert '.wav"' in filename
+    assert "companionName" in filename
+
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="icon-download"' in html
+
     apply = source[
         source.index("function applyEntrySpeech("):
         source.index("function applyEntryImages(")

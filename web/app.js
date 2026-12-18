@@ -803,6 +803,18 @@ function buildRegenerateButton(messageId, label) {
 }
 
 
+function speechDownloadFilename(messageId) {
+  // <companion>-<message-id>.wav, filesystem-safe. Falls back to the
+  // artifact-less "speech" token if the message id is missing.
+  const name = String(companionName || "companion")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const id = String(messageId || "speech").replace(/[^a-zA-Z0-9]+/g, "-");
+  return (name || "companion") + "-" + id + ".wav";
+}
+
+
 function buildSpeechControl(artifactId, messageId, isLatest) {
   // Play-from-history control for one retained speech artifact.
   // Playback fetches the stored WAV: instant, identical to what was
@@ -861,6 +873,21 @@ function buildSpeechControl(artifactId, messageId, isLatest) {
       '<svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>';
   });
   wrap.appendChild(play);
+
+  // Backlog item 8: keep a spoken message offline. The anchor points
+  // at the same stored WAV the play button streams; the download
+  // attribute names the file <companion>-<message-id>.wav so a saved
+  // take is recognizable without the server (retention cap evicts the
+  // artifact eventually, the downloaded copy does not).
+  const download = document.createElement("a");
+  download.className = "speech-download";
+  download.href =
+    "/api/speech?artifact_id=" + encodeURIComponent(artifactId);
+  download.download = speechDownloadFilename(messageId);
+  download.title = "Download this message";
+  download.innerHTML =
+    '<svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg>';
+  wrap.appendChild(download);
 
   if (isLatest) {
     wrap.appendChild(

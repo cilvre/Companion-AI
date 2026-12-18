@@ -3315,6 +3315,21 @@ textarea.creator-text-answer {
   line-height: 1;
 }
 
+.speech-download {
+  border: 1px solid var(--border, #444);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 /* Milestone-13 punch: shown while a turn's synthesis is still in
    flight on a slow/cold model, in place of an instant retry button. */
 .speech-pending-hint {
