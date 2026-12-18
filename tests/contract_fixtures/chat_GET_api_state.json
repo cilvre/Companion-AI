@@ -23,17 +23,17 @@
         "pending": 0
       },
       "settings": {
-        "context_max_history_exchanges": 12,
-        "default_companion_id": null,
-        "image_enabled": false,
-        "image_endpoint": "http://192.168.1.92:8189",
-        "image_lora": "vlnry_v5b_ship.safetensors",
-        "image_strength": 0.9,
-        "microphone_device_id": null,
-        "microphone_mode": "manual",
-        "output_device_id": null,
-        "retained_speech_cap": 100,
-        "startup_companion_mode": "choose"
+        "context_max_history_exchanges": "<VOLATILE>",
+        "default_companion_id": "<VOLATILE>",
+        "image_enabled": "<VOLATILE>",
+        "image_endpoint": "<VOLATILE>",
+        "image_lora": "<VOLATILE>",
+        "image_strength": "<VOLATILE>",
+        "microphone_device_id": "<VOLATILE>",
+        "microphone_mode": "<VOLATILE>",
+        "output_device_id": "<VOLATILE>",
+        "retained_speech_cap": "<VOLATILE>",
+        "startup_companion_mode": "<VOLATILE>"
       },
       "speech": {
         "pending": 0

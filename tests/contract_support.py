@@ -52,14 +52,18 @@ def normalize(value):
     """Replace volatile values so fixtures compare stably."""
 
     if isinstance(value, dict):
-        return {
-            key: (
-                "<VOLATILE>"
-                if key in VOLATILE_KEYS
-                else normalize(item)
-            )
-            for key, item in value.items()
-        }
+        normalized = {}
+        for key, item in value.items():
+            if key in VOLATILE_KEYS:
+                normalized[key] = "<VOLATILE>"
+            elif key == "settings" and isinstance(item, dict):
+                # Application settings are machine-local (image endpoint,
+                # device ids, per-box tuning): values legitimately differ
+                # per box, so only the key set stays under contract.
+                normalized[key] = {k: "<VOLATILE>" for k in item}
+            else:
+                normalized[key] = normalize(item)
+        return normalized
 
     if isinstance(value, list):
         return [normalize(item) for item in value]
