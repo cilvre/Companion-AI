@@ -1,5 +1,7 @@
 import sqlite3
 
+from app.memory_retrieval import delete_vectors_for_rows
+
 
 def approve_memory(
     memory_db,
@@ -276,6 +278,9 @@ def reject_memory(
 
     conn.commit()
     conn.close()
+
+    if deleted and resolved_source == "shared":
+        delete_vectors_for_rows(memory_db, [resolved_id])
 
     if deleted:
         print(

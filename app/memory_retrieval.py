@@ -201,6 +201,8 @@ def _rebuild_index(memory_db, rows):
             ("shared_history", max_id, len(rows)),
         )
 
+        _prune_orphan_vectors(cur)
+
         conn.commit()
         available = True
 
@@ -311,6 +313,47 @@ def _load_vectors(memory_db):
         conn.close()
 
     return vectors
+
+
+def delete_vectors_for_rows(memory_db, row_ids):
+    """Drop cached embeddings for deleted shared_memories row ids.
+
+    Vectors are keyed by the shared_memories rowid; delete paths must
+    call this so a deleted memory's embedding stops influencing
+    similarity search (backlog item 7). Missing table or rows are
+    no-ops, matching _load_vectors/_store_vectors tolerance.
+    """
+    if not row_ids:
+        return
+
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+
+    try:
+        cur.executemany(
+            "DELETE FROM shared_history_vectors WHERE rowid = ?",
+            [(row_id,) for row_id in row_ids],
+        )
+        conn.commit()
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        conn.close()
+
+
+def _prune_orphan_vectors(cur):
+    """Delete vectors whose shared_memories row no longer exists.
+
+    Runs inside the index rebuild so pre-existing orphans (from
+    deletes before this fix) self-heal at next rebuild.
+    """
+    try:
+        cur.execute(
+            "DELETE FROM shared_history_vectors "
+            "WHERE rowid NOT IN (SELECT id FROM shared_memories)"
+        )
+    except sqlite3.OperationalError:
+        pass
 
 
 def _store_vectors(memory_db, pairs):

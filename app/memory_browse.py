@@ -1,5 +1,7 @@
 import sqlite3
 
+from app.memory_retrieval import delete_vectors_for_rows
+
 
 def list_all_memories(memory_db):
     """Every active saved memory across the three stores.
@@ -106,6 +108,9 @@ def delete_memory_by_id(memory_db, source, memory_id):
     conn.commit()
 
     conn.close()
+
+    if table == "shared_memories" and deleted:
+        delete_vectors_for_rows(memory_db, [memory_id])
 
     if deleted:
         print(f"MEMORY DELETED: {source}/{memory_id}")

@@ -237,3 +237,138 @@ def test_format_shared_history_appends_retrieved_section():
 
     # Core-only text is a prefix of the retrieval-augmented text.
     assert retrieved.startswith(plain)
+
+
+# --- backlog item 7: shared-memory deletes must drop cached vectors ---
+
+
+def _vector_rowids(memory_db):
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT rowid FROM shared_history_vectors")
+        row_ids = {row[0] for row in cur.fetchall()}
+    except sqlite3.OperationalError:
+        row_ids = set()
+    finally:
+        conn.close()
+    return row_ids
+
+
+def _shared_rowid(memory_db, category, key, value):
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id FROM shared_memories"
+        " WHERE category = ? AND key = ? AND value = ?",
+        (category, key, value),
+    )
+    row = cur.fetchone()
+    conn.close()
+    return row[0]
+
+
+def _fake_embed(texts, endpoint_url, *, timeout_seconds=30.0):
+    return [[0.0, 1.0, 0.0] for _ in texts]
+
+
+def _populate_vectors(memory_db):
+    retrieve_shared_history(
+        memory_db,
+        "trip",
+        excluded_categories=CONTEXT_CATEGORIES,
+        char_budget=2000,
+        embed_endpoint="http://embed.test",
+        embed_fn=_fake_embed,
+    )
+
+
+def test_delete_shared_memory_removes_vector(memory_db):
+    from app.memory_deletion import delete_shared_memory
+
+    seed(memory_db, "shared_history", "trip", "hiked the trail")
+    row_id = _shared_rowid(
+        memory_db, "shared_history", "trip", "hiked the trail"
+    )
+    _populate_vectors(memory_db)
+    assert row_id in _vector_rowids(memory_db)
+
+    assert delete_shared_memory(memory_db, "event", "walk") is False
+    assert delete_shared_memory(memory_db, "shared_history", "trip") is True
+
+    assert row_id not in _vector_rowids(memory_db)
+
+
+def test_delete_memory_by_id_removes_shared_vector(memory_db):
+    from app.memory_browse import delete_memory_by_id
+
+    seed(memory_db, "shared_history", "trip", "hiked the trail")
+    row_id = _shared_rowid(
+        memory_db, "shared_history", "trip", "hiked the trail"
+    )
+    _populate_vectors(memory_db)
+    assert row_id in _vector_rowids(memory_db)
+
+    assert delete_memory_by_id(memory_db, "shared", row_id) is True
+
+    assert row_id not in _vector_rowids(memory_db)
+
+
+def test_reject_pending_shared_memory_removes_vector(memory_db):
+    from app.memory_review import reject_memory
+
+    save_shared_memory(
+        memory_db,
+        "shared_history",
+        "trip",
+        "hiked the trail",
+        status="PENDING",
+    )
+    row_id = _shared_rowid(
+        memory_db, "shared_history", "trip", "hiked the trail"
+    )
+    _populate_vectors(memory_db)
+    assert row_id in _vector_rowids(memory_db)
+
+    assert (
+        reject_memory(
+            memory_db,
+            "shared_history",
+            "trip",
+            "hiked the trail",
+            source="shared",
+        )
+        is True
+    )
+
+    assert row_id not in _vector_rowids(memory_db)
+
+
+def test_index_rebuild_prunes_orphan_vectors(memory_db):
+    seed(memory_db, "shared_history", "trip", "hiked the trail")
+    _populate_vectors(memory_db)
+
+    # Forge an orphan the way pre-fix deletes left them: a vector row
+    # whose shared_memories row is already gone.
+    conn = sqlite3.connect(memory_db)
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT OR REPLACE INTO shared_history_vectors"
+        " (rowid, dim, vector) VALUES (999999, 3, x'000000000000000000000000')"
+    )
+    conn.commit()
+    conn.close()
+    assert 999999 in _vector_rowids(memory_db)
+
+    # Any source change flips the index signature and rebuilds.
+    seed(memory_db, "shared_history", "dinner", "ramen downtown")
+    retrieve_shared_history(
+        memory_db,
+        "ramen",
+        excluded_categories=CONTEXT_CATEGORIES,
+        char_budget=2000,
+        embed_endpoint="http://embed.test",
+        embed_fn=_fake_embed,
+    )
+
+    assert 999999 not in _vector_rowids(memory_db)

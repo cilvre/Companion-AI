@@ -1,5 +1,7 @@
 import sqlite3
 
+from app.memory_retrieval import delete_vectors_for_rows
+
 
 def delete_companion_memory(
     memory_db,
@@ -67,6 +69,29 @@ def delete_shared_memory(
     if value:
         cur.execute(
             """
+            SELECT id
+            FROM shared_memories
+            WHERE category = ?
+              AND key = ?
+              AND value = ?
+            """,
+            (category, key, value),
+        )
+    else:
+        cur.execute(
+            """
+            SELECT id
+            FROM shared_memories
+            WHERE category = ?
+              AND key = ?
+            """,
+            (category, key),
+        )
+    doomed_ids = [row[0] for row in cur.fetchall()]
+
+    if value:
+        cur.execute(
+            """
             DELETE FROM shared_memories
             WHERE category = ?
               AND key = ?
@@ -88,6 +113,8 @@ def delete_shared_memory(
 
     conn.commit()
     conn.close()
+
+    delete_vectors_for_rows(memory_db, doomed_ids)
 
     if deleted:
         print(
