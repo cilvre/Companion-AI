@@ -560,10 +560,12 @@ def test_llamacpp_provider_uses_llamacpp_catalog_and_reasoning_effort(
         payload["reasoning_effort"]
         == "none"
     )
-    assert (
-        "chat_template_kwargs"
-        not in payload
-    )
+    # llama.cpp templates gated on enable_thinking (e.g. gemma4)
+    # need the kwarg spelling too; reasoning_effort alone leaks
+    # reasoning-channel replies on some architectures.
+    assert payload["chat_template_kwargs"] == {
+        "enable_thinking": False
+    }
 
 
 def test_lmstudio_provider_sends_both_thinking_disable_fields(
@@ -867,3 +869,45 @@ def test_generate_response_replaces_em_dashes_without_space_comma(
         "I'd pick a soft couch, the kind that holds you, "
         "with no pressure."
     )
+
+
+def test_generate_response_rescues_reply_from_reasoning_content(
+    monkeypatch,
+):
+    monkeypatch.setattr(llm, "LM_MODEL", "chat-model")
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [model(loaded_instance_count=1)]
+        ),
+    )
+
+    class ReasoningOnlyResponse(FakeResponse):
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": "",
+                            "reasoning_content": (
+                                "I would love that, honestly."
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    def fake_post(url, *, json, timeout):
+        return ReasoningOnlyResponse()
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+
+    answer, error = llm.generate_response([])
+
+    # An empty content channel must not drop the turn when the
+    # template put the reply in reasoning_content.
+    assert error is None
+    assert answer == "I would love that, honestly."

@@ -125,8 +125,18 @@ def _thinking_disable_payload_fields(
     """
 
     if provider_id == "llamacpp":
+        # llama.cpp maps reasoning_effort="none" to thinking-off for
+        # Qwen chat templates, but the mapping is unreliable for other
+        # architectures (observed live 2026-12-18: gemma4 occasionally
+        # emitted the whole reply into reasoning_content with empty
+        # content despite reasoning_effort). Send the template-kwarg
+        # spelling too so templates gated on enable_thinking are
+        # covered directly.
         return {
             "reasoning_effort": "none",
+            "chat_template_kwargs": {
+                "enable_thinking": False
+            },
         }
 
     if provider_id == "vllm":
@@ -312,7 +322,15 @@ def generate_response(messages):
             message.get("reasoning_content") or ""
         ).strip()
 
-        return None, reasoning
+        if reasoning:
+            # Some thinking-capable templates (observed live on
+            # gemma4) occasionally place the entire reply in
+            # reasoning_content and leave content empty. Prefer
+            # rescuing that text as the reply over dropping the
+            # turn: the user would otherwise see no response at all.
+            answer = reasoning
+        else:
+            return None, reasoning
 
     if choice.get("finish_reason") == "length":
         # The reply hit the token cap; drop the mid-sentence tail so
