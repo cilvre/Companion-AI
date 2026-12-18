@@ -267,9 +267,11 @@ def test_state_restore_readds_to_list(tmp_path):
     assert state.companion("kaori") is None
 
     # Restore must reload from the same dirs the trash used.
-    import app.companion_chooser as chooser
+    # restore_companion lives in the registry mixin split out of
+    # companion_chooser (increment 3b); patch the name where it is called.
+    from app import chooser_state_registry
 
-    original_load = chooser.load_companion
+    original_load = chooser_state_registry.load_companion
 
     def load_from_fixture(cid, **kwargs):
         return original_load(
@@ -278,12 +280,12 @@ def test_state_restore_readds_to_list(tmp_path):
             data_home=data_home,
         )
 
-    state_module_load = chooser.load_companion
-    chooser.load_companion = load_from_fixture
+    state_module_load = chooser_state_registry.load_companion
+    chooser_state_registry.load_companion = load_from_fixture
     try:
         meta = state.restore_companion("kaori")
     finally:
-        chooser.load_companion = state_module_load
+        chooser_state_registry.load_companion = state_module_load
 
     assert meta["id"] == "kaori"
     assert state.companion("kaori") is not None

@@ -14,6 +14,8 @@ from tests.chooser_support import (
     wait_for_creator_review
 )
 
+from app import chooser_state_creation
+
 
 
 
@@ -1175,7 +1177,7 @@ def test_browser_creator_persistence_failure_preserves_review_and_draft(
         )
 
     monkeypatch.setattr(
-        chooser,
+        chooser_state_creation,
         "create_companion",
         fail_creation,
     )
@@ -1264,7 +1266,7 @@ def test_browser_creator_cleanup_failure_retries_without_recreating(
         )
 
     monkeypatch.setattr(
-        chooser,
+        chooser_state_creation,
         "create_companion",
         counting_create,
     )
@@ -1455,7 +1457,7 @@ def test_browser_creator_concurrent_create_requests_persist_once(
         )
 
     monkeypatch.setattr(
-        chooser,
+        chooser_state_creation,
         "create_companion",
         slow_create,
     )
@@ -2852,7 +2854,7 @@ def test_creation_attaches_greeting_audio_for_in_chat_replay(
             )
 
     monkeypatch.setattr(
-        chooser,
+        chooser_state_creation,
         "resolve_runtime_speech_provider",
         lambda provider_id, selection: FakeProvider(),
     )

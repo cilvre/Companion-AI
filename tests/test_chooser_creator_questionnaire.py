@@ -16,6 +16,8 @@ from tests.chooser_support import (
     wait_for_synthesis_status
 )
 
+from app import chooser_state_creation
+
 
 
 
@@ -3094,7 +3096,7 @@ def test_browser_creator_ready_audio_uses_finalized_runtime_voice_and_caches(
         return FakeProvider()
 
     monkeypatch.setattr(
-        chooser,
+        chooser_state_creation,
         "resolve_runtime_speech_provider",
         fake_resolve,
     )

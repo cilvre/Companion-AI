@@ -13,16 +13,9 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         .parents[1]
     )
 
-    chooser = (
-        project_root
-        / "app"
-        / "companion_chooser.py"
-    ).read_text(
-        encoding="utf-8"
-    )
-
-    # The route moved to the FastAPI chooser port when the stdlib
-    # server was deleted; the state logic stays in companion_chooser.
+    # The defer state logic lives in the setup mixin split out of
+    # companion_chooser (increment 3b); the route moved to the FastAPI
+    # chooser port when the stdlib server was deleted.
     chooser_routes = (
         project_root
         / "app"
@@ -39,9 +32,17 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
         in chooser_routes
     )
 
+    setup = (
+        project_root
+        / "app"
+        / "chooser_state_setup.py"
+    ).read_text(
+        encoding="utf-8"
+    )
+
     assert (
         "def defer_creator_voice("
-        in chooser
+        in setup
     )
 
     # The live defer path resolves the canonical resolution; the
@@ -49,7 +50,7 @@ def test_deferred_voice_creator_api_and_ui_are_explicit():
     # serialized_creator_voice_selection (voice-compat cleanup A).
     assert (
         ".deferred()"
-        in chooser
+        in setup
     )
 
     assert (

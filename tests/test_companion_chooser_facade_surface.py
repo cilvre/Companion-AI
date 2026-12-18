@@ -125,3 +125,16 @@ def test_creator_state_is_mixin_composition():
     bases = chooser.CompanionCreatorWebState.__mro__[1:-1]
     assert len(bases) == 5
     assert all(b.__name__.endswith("Mixin") for b in bases)
+
+
+def test_chooser_state_is_mixin_composition():
+    bases = chooser.CompanionChooserState.__mro__[1:-1]
+    assert len(bases) == 9
+    assert all(b.__name__.endswith("Mixin") for b in bases)
+
+
+def test_defer_and_gpu_swap_live_in_setup_mixin():
+    from app import chooser_state_setup
+
+    assert callable(chooser_state_setup.ChooserStateSetupMixin.defer_creator_voice)
+    assert callable(chooser_state_setup.ChooserStateSetupMixin._spawn_gpu_swap)
