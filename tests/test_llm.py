@@ -822,3 +822,48 @@ def test_unknown_chat_provider_rejected(
                 },
             ]
         )
+
+def test_generate_response_replaces_em_dashes_without_space_comma(
+    monkeypatch,
+):
+    monkeypatch.setattr(llm, "LM_MODEL", "chat-model")
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [model(loaded_instance_count=1)]
+        ),
+    )
+
+    class EmDashResponse(FakeResponse):
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": (
+                                "I'd pick a soft couch\u2014the kind "
+                                "that holds you\u2014 with no pressure."
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    def fake_post(url, *, json, timeout):
+        return EmDashResponse()
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+
+    answer, error = llm.generate_response([])
+
+    assert error is None
+    assert "\u2014" not in answer
+    # The old safeguard left "word , word"; spaces must hug the comma.
+    assert " ," not in answer
+    assert answer == (
+        "I'd pick a soft couch, the kind that holds you, "
+        "with no pressure."
+    )

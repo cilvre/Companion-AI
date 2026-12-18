@@ -320,10 +320,9 @@ def generate_response(messages):
         # not synthesize a truncated clause).
         answer = _trim_to_last_complete_sentence(answer)
 
-    # Final safeguard against em dashes.
-    answer = answer.replace(
-        "—",
-        ", "
-    )
+    # Final safeguard against em dashes. Replace the dash together
+    # with any surrounding whitespace so "word — word" becomes
+    # "word, word" and never leaves a dangling "word , word".
+    answer = re.sub(r"\s*—\s*", ", ", answer)
 
     return answer, None
