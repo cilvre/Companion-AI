@@ -718,7 +718,7 @@ def test_active_settings_page_excludes_preflight_infrastructure(
     assert "Save model settings" not in html
 
     assert "Microphone device" in html
-    assert "Memory review" in html
+    assert "Saved memories" in html
 
     # Punch #38: the PipeWire output-device card described the dead
     # server-side playback path; browser playback makes it meaningless
