@@ -320,13 +320,14 @@ def test_unmapped_emotion_falls_back_to_brisk_delivery():
     assert module.EMOTION_INSTRUCT_MAP["laughing"] != (
         module.EMOTION_INSTRUCT_MAP["brisk"]
     )
-    # The synthesis path must actually default the lookup.
-    service_src = (
+    # The synthesis path must actually default the lookup. Since the
+    # TTS service split, the synthesis code lives in tts_runtime.py.
+    runtime_src = (
         Path(__file__).resolve().parent.parent
         / "services"
-        / "qwen_tts_service.py"
+        / "tts_runtime.py"
     ).read_text(encoding="utf-8")
-    assert "or EMOTION_INSTRUCT_MAP[DEFAULT_DELIVERY_EMOTION]" in service_src
+    assert "or EMOTION_INSTRUCT_MAP[DEFAULT_DELIVERY_EMOTION]" in runtime_src
 
 
 def test_barge_in_preroll_preserves_first_syllable():
