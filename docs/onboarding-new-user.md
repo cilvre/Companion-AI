@@ -117,6 +117,14 @@ The health endpoint reports `"engine": "faster-qwen3-tts"` and
 shared: provisioning and the Creator flow are identical across
 engines.
 
+To make Companion AI actually stream through it, add
+`"token_streaming": true` to the qwen speech provider config (alongside
+`runtime`). The provider then sends each reply as one request to the
+sidecar's stream endpoint and plays audio fragments as they arrive -
+no word chunking, no chunk seams. The flag is safe to leave on: if the
+resident sidecar has no stream endpoint the provider falls back to the
+word-chunk path automatically.
+
 ## 6. Chat model in LM Studio
 
 1. Install the tier GGUF.
