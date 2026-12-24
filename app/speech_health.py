@@ -145,10 +145,12 @@ class SpeechHealthWatchdog:
                 "message": (
                     "Speech has failed "
                     f"{failures} times in a row even though the "
-                    "voice service reports itself ready. This "
-                    "usually means its memory is fragmented after "
-                    "a heavy load. Restarting the voice service "
-                    "clears it."
+                    "voice service reports itself ready. The "
+                    "service may be wedged after heavy load "
+                    "(restarting the voice service usually "
+                    "clears that), but a request error can look "
+                    "identical - check the voice service logs for "
+                    "the actual failure before restarting."
                 ),
             }
 
