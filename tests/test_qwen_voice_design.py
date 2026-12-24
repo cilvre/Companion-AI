@@ -734,6 +734,41 @@ def test_qwen_design_characterized_cold_start_requirement():
     )
 
 
+def test_qwen_design_rocm_cold_start_requirement():
+    value = config()
+
+    value[
+        "voice_design"
+    ][
+        "deployment"
+    ] = "local"
+
+    value[
+        "voice_design"
+    ][
+        "execution_target"
+    ] = "accelerator"
+
+    value[
+        "voice_design"
+    ][
+        "resource_id"
+    ] = "rocm:GPU-example"
+
+    requirement = (
+        qwen_voice_design_cold_start_requirement(
+            value
+        )
+    )
+
+    assert requirement is not None
+
+    assert (
+        requirement.resource_id
+        == "rocm:GPU-example"
+    )
+
+
 def test_qwen_design_cpu_has_no_gpu_cold_start_requirement():
     value = config()
 

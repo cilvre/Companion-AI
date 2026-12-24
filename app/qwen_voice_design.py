@@ -429,7 +429,10 @@ def qwen_voice_design_cold_start_requirement(
         }
         or resource_id is None
         or not resource_id.startswith(
-            "nvidia:"
+            (
+                "nvidia:",
+                "rocm:",
+            )
         )
         or voice_design[
             "model"

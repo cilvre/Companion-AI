@@ -155,6 +155,15 @@ def main():
         torch.cuda.is_available()
     )
 
+    hip_available = (
+        getattr(
+            torch.version,
+            "hip",
+            None,
+        )
+        is not None
+    )
+
     resolved_device = (
         resolve_model_device(
             args.device,
@@ -176,6 +185,9 @@ def main():
             resolved_device,
             cuda_available=(
                 cuda_available
+            ),
+            hip_available=(
+                hip_available
             ),
             current_device=(
                 torch.cuda.current_device

@@ -634,8 +634,9 @@ def _parser():
         "--resource-id",
         default=None,
         help=(
-            "Stable NVIDIA accelerator identity "
-            "in nvidia:GPU-... form. The service "
+            "Stable accelerator identity in "
+            "nvidia:GPU-... form (rocm:GPU-... "
+            "on HIP runtimes). The service "
             "resolves it to the current CUDA "
             "device index without falling back "
             "to another accelerator."
@@ -722,12 +723,24 @@ def main():
         torch.cuda.is_available()
     )
 
+    hip_available = (
+        getattr(
+            torch.version,
+            "hip",
+            None,
+        )
+        is not None
+    )
+
     if args.resource_id is not None:
         resolved_device = (
             resolve_cuda_device_for_resource_id(
                 args.resource_id,
                 cuda_available=(
                     cuda_available
+                ),
+                hip_available=(
+                    hip_available
                 ),
                 device_count=(
                     torch.cuda.device_count
@@ -760,6 +773,9 @@ def main():
             resolved_device,
             cuda_available=(
                 cuda_available
+            ),
+            hip_available=(
+                hip_available
             ),
             current_device=(
                 torch.cuda.current_device

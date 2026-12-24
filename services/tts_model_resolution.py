@@ -125,6 +125,7 @@ def resolve_model_resource_id(
     device,
     *,
     cuda_available,
+    hip_available=False,
     current_device=None,
     get_device_properties=None,
 ):
@@ -133,7 +134,9 @@ def resolve_model_resource_id(
 
     CUDA identity is read from PyTorch's own CUDA runtime after deployment
     device resolution. The UUID is normalized to the same provider-neutral
-    resource_id convention used by Companion AI hardware telemetry.
+    resource_id convention used by Companion AI hardware telemetry. HIP
+    (ROCm) runtimes receive the rocm: prefix so a persisted identity never
+    mislabels AMD hardware as NVIDIA.
 
     Non-CUDA backends return None until they have an equally stable,
     explicitly characterized resource identity.
@@ -237,6 +240,12 @@ def resolve_model_resource_id(
             + uuid
         )
 
+    if hip_available:
+        return (
+            "rocm:"
+            + uuid
+        )
+
     return (
         "nvidia:"
         + uuid
@@ -247,14 +256,17 @@ def resolve_cuda_device_for_resource_id(
     resource_id,
     *,
     cuda_available,
+    hip_available=False,
     device_count,
     get_device_properties,
 ):
     """
-    Resolve one stable NVIDIA resource identity to the current CUDA index.
+    Resolve one stable accelerator resource identity to the current CUDA
+    index.
 
     Companion AI persists physical accelerator identity as
-    ``nvidia:GPU-...`` rather than as a positional CUDA index. CUDA indexes
+    ``nvidia:GPU-...`` (``rocm:GPU-...`` on HIP runtimes) rather than as a
+    positional CUDA index. CUDA indexes
     are process/runtime enumeration details and may change independently of
     the durable configuration.
 
@@ -286,19 +298,26 @@ def resolve_cuda_device_for_resource_id(
 
     if (
         not resource_id.startswith(
-            "nvidia:GPU-"
+            (
+                "nvidia:GPU-",
+                "rocm:GPU-",
+            )
         )
         or resource_id
-        == "nvidia:GPU-"
+        in {
+            "nvidia:GPU-",
+            "rocm:GPU-",
+        }
     ):
         raise ValueError(
             "resource_id must be a stable "
-            "NVIDIA GPU resource identity"
+            "NVIDIA or ROCm GPU resource "
+            "identity"
         )
 
     if not cuda_available:
         raise RuntimeError(
-            "Configured NVIDIA resource was "
+            "Configured accelerator resource was "
             "requested but the installed PyTorch "
             "runtime does not expose CUDA"
         )
@@ -353,6 +372,7 @@ def resolve_cuda_device_for_resource_id(
             resolve_model_resource_id(
                 f"cuda:{index}",
                 cuda_available=True,
+                hip_available=hip_available,
                 get_device_properties=(
                     get_device_properties
                 ),
@@ -366,13 +386,13 @@ def resolve_cuda_device_for_resource_id(
 
     if not matches:
         raise RuntimeError(
-            "Configured NVIDIA resource is "
+            "Configured accelerator resource is "
             "not available to this service"
         )
 
     if len(matches) != 1:
         raise RuntimeError(
-            "Configured NVIDIA resource identity "
+            "Configured accelerator resource identity "
             "is ambiguous"
         )
 

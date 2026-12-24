@@ -1452,6 +1452,110 @@ def test_cpu_resource_identity_remains_unresolved():
     assert value is None
 
 
+def test_hip_resource_identity_uses_rocm_prefix():
+    from types import SimpleNamespace
+
+    from services.qwen_tts_service import (
+        resolve_model_resource_id,
+    )
+
+    value = resolve_model_resource_id(
+        "cuda:0",
+        cuda_available=True,
+        hip_available=True,
+        get_device_properties=(
+            lambda index: (
+                SimpleNamespace(
+                    uuid="GPU-amd-example"
+                )
+            )
+        ),
+    )
+
+    assert value == (
+        "rocm:GPU-amd-example"
+    )
+
+
+def test_stable_rocm_resource_resolves_to_cuda_index():
+    from types import SimpleNamespace
+
+    resources = {
+        0: SimpleNamespace(
+            uuid="GPU-first"
+        ),
+        1: SimpleNamespace(
+            uuid="GPU-selected"
+        ),
+    }
+
+    value = (
+        resolve_cuda_device_for_resource_id(
+            "rocm:GPU-selected",
+            cuda_available=True,
+            hip_available=True,
+            device_count=lambda: 2,
+            get_device_properties=(
+                lambda index: resources[
+                    index
+                ]
+            ),
+        )
+    )
+
+    assert value == "cuda:1"
+
+
+def test_stable_rocm_resource_rejected_on_nvidia_runtime():
+    from types import SimpleNamespace
+
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            "Configured accelerator resource "
+            "is not available"
+        ),
+    ):
+        resolve_cuda_device_for_resource_id(
+            "rocm:GPU-example",
+            cuda_available=True,
+            hip_available=False,
+            device_count=lambda: 1,
+            get_device_properties=(
+                lambda index: (
+                    SimpleNamespace(
+                        uuid="GPU-example"
+                    )
+                )
+            ),
+        )
+
+
+def test_stable_nvidia_resource_rejected_on_hip_runtime():
+    from types import SimpleNamespace
+
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            "Configured accelerator resource "
+            "is not available"
+        ),
+    ):
+        resolve_cuda_device_for_resource_id(
+            "nvidia:GPU-example",
+            cuda_available=True,
+            hip_available=True,
+            device_count=lambda: 1,
+            get_device_properties=(
+                lambda index: (
+                    SimpleNamespace(
+                        uuid="GPU-example"
+                    )
+                )
+            ),
+        )
+
+
 def test_runtime_health_exposes_exact_compute_resource_when_known(
     tmp_path,
 ):
@@ -1521,7 +1625,7 @@ def test_stable_nvidia_resource_does_not_fall_back():
     with pytest.raises(
         RuntimeError,
         match=(
-            "Configured NVIDIA resource "
+            "Configured accelerator resource "
             "is not available"
         ),
     ):
@@ -1562,6 +1666,8 @@ def test_stable_nvidia_resource_requires_cuda():
         "",
         "GPU-example",
         "nvidia:",
+        "rocm:",
+        "rocm:GPU-",
         "amd:GPU-example",
     ),
 )
@@ -1571,7 +1677,7 @@ def test_stable_nvidia_resource_rejects_invalid_identity(
     with pytest.raises(
         ValueError,
         match=(
-            "stable NVIDIA GPU "
+            "stable NVIDIA or ROCm GPU "
             "resource identity"
         ),
     ):
