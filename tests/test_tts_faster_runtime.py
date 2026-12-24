@@ -301,12 +301,16 @@ def test_stream_error_event_on_generation_failure(tmp_path):
         service.synthesize_stream(request_payload())
     )
 
-    assert events == [
-        {
-            "type": "error",
-            "detail": "faster-qwen3-tts streaming failed",
-        }
-    ]
+    assert len(events) == 1
+    assert events[0]["type"] == "error"
+    # The detail must carry the exception class and message: the
+    # generic-only form made the 3090box seed TypeError and the
+    # Bazzite stream failure invisible from the client side.
+    assert events[0]["detail"].startswith(
+        "faster-qwen3-tts streaming failed: "
+    )
+    assert "RuntimeError" in events[0]["detail"]
+    assert "boom" in events[0]["detail"]
 
 
 def test_provision_voice_contract(tmp_path):

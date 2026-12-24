@@ -13,8 +13,11 @@ qwen-tts==0.1.1 lock in the same venv. Operators run this engine from a
 separate venv and select it with --runtime faster-qwen3-tts.
 """
 
+import logging
 import os
 from threading import RLock
+
+logger = logging.getLogger(__name__)
 
 from tts_constants import (
     DEFAULT_DELIVERY_EMOTION,
@@ -509,11 +512,15 @@ class FasterQwenRuntimeService:
                     "detail": str(exc),
                 }
             except Exception as exc:
+                logger.exception(
+                    "faster-qwen3-tts streaming failed"
+                )
                 yield {
                     "type": "error",
                     "detail": (
                         "faster-qwen3-tts"
-                        " streaming failed"
+                        " streaming failed: "
+                        f"{type(exc).__name__}: {exc}"
                     ),
                 }
             finally:
