@@ -120,6 +120,61 @@ def test_qwen_provider_resolves_from_saved_selection():
     }
 
 
+def test_qwen_factory_defaults_token_streaming_on():
+    # Streaming is the preferred path and the provider negotiates it
+    # automatically (fallback to word chunks on 404/405/501), so a
+    # stored config without the key must NOT mean "off".
+    provider = (
+        resolve_runtime_speech_provider(
+            "qwen",
+            qwen_selection(),
+        )
+    )
+
+    assert provider.token_streaming is True
+
+
+def test_qwen_factory_token_streaming_false_is_respected():
+    selection = qwen_selection()
+    selection.config["token_streaming"] = False
+
+    provider = (
+        resolve_runtime_speech_provider(
+            "qwen",
+            selection,
+        )
+    )
+
+    # Explicit False stays an operator override, e.g. pinning an
+    # old sidecar to the chunking contract.
+    assert provider.token_streaming is False
+
+
+def test_qwen_factory_token_streaming_true_is_respected():
+    selection = qwen_selection()
+    selection.config["token_streaming"] = True
+
+    provider = (
+        resolve_runtime_speech_provider(
+            "qwen",
+            selection,
+        )
+    )
+
+    assert provider.token_streaming is True
+
+
+def test_qwen_factory_does_not_mutate_stored_config():
+    selection = qwen_selection()
+
+    resolve_runtime_speech_provider(
+        "qwen",
+        selection,
+    )
+
+    assert "token_streaming" not in selection.config
+
+
 def test_qwen_requires_saved_endpoint():
     selection = SpeechProviderSelection(
         provider_id="qwen",

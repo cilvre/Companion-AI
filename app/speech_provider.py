@@ -189,12 +189,23 @@ def resolve_runtime_speech_provider(
             QwenSpeechProvider,
         )
 
+        # Token streaming is the preferred path whenever the sidecar
+        # supports it, and the provider negotiates automatically: an
+        # absent stream endpoint (404/405/501 or connection error)
+        # falls back to the word-chunk contract before any audio is
+        # delivered. So the default is ON unless the config explicitly
+        # says otherwise - a stored True/False stays an operator
+        # override (e.g. pinning an old sidecar to chunking).
+        config = selection.config
+        if isinstance(config, dict) and "token_streaming" not in config:
+            config = {**config, "token_streaming": True}
+
         try:
             return QwenSpeechProvider(
                 endpoint_url=(
                     selection.endpoint_url
                 ),
-                config=selection.config,
+                config=config,
                 fast_speech=fast_speech,
             )
         except (

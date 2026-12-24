@@ -81,12 +81,13 @@ sidecar venv from your distro's system Python, install
 first, then `services/requirements-qwen-tts-rocm.txt`. Validated on
 an RX 9070 XT (gfx1201): synthesis is healthy but roughly 5x slower
 than an equivalent NVIDIA card, which is fine for background speech
-and noticeable for call-style back-and-forth. On RDNA3 cards (e.g. RX
-7900 XTX, gfx1100) prefer fp16 - those GPUs emulate bfloat16, so:
+and noticeable for call-style back-and-forth.
 
-```bash
-./scripts/run-tts.sh --dtype fp16
-```
+**dtype is automatic on RDNA3/RDNA4.** Consumer RDNA cards (gfx11xx /
+gfx12xx, e.g. RX 7900 XTX or RX 9070 XT) emulate bfloat16 in hardware,
+so the sidecar's `auto` dtype picks float16 for them and bfloat16
+elsewhere on CUDA. No flag needed; `--dtype fp16` remains available as
+an explicit override.
 
 On ROCm runtimes the sidecar also sets `MIOPEN_FIND_MODE=FAST`
 automatically before loading the model. Consumer RDNA cards ship
@@ -117,13 +118,15 @@ The health endpoint reports `"engine": "faster-qwen3-tts"` and
 shared: provisioning and the Creator flow are identical across
 engines.
 
-To make Companion AI actually stream through it, add
-`"token_streaming": true` to the qwen speech provider config (alongside
-`runtime`). The provider then sends each reply as one request to the
-sidecar's stream endpoint and plays audio fragments as they arrive -
-no word chunking, no chunk seams. The flag is safe to leave on: if the
-resident sidecar has no stream endpoint the provider falls back to the
-word-chunk path automatically.
+Token streaming is **on by default**: the provider sends each reply as
+one request to the sidecar's stream endpoint and plays audio fragments
+as they arrive - no word chunking, no chunk seams. If the resident
+sidecar has no stream endpoint (an older engine), the provider falls
+back to the word-chunk path automatically, so nothing breaks when the
+flag is left on against any sidecar. `"token_streaming": false` in the
+qwen speech provider config pins the old chunking contract explicitly
+(only useful to work around a broken stream endpoint); `true` is the
+same as the default.
 
 ## 6. Chat model in LM Studio
 
