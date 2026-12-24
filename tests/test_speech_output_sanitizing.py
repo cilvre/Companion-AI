@@ -56,6 +56,7 @@ def configure_test_voice(
             state=lambda: SimpleNamespace(
                 output_device_id=None,
                 speech_provider=selection,
+                fast_speech=False,
             )
         ),
     )
@@ -63,7 +64,7 @@ def configure_test_voice(
     monkeypatch.setattr(
         speech_output,
         "resolve_runtime_speech_provider",
-        lambda provider_id, configured: (
+        lambda provider_id, configured, **kwargs: (
             FakeSpeechProvider(
                 generated
             )

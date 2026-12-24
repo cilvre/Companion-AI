@@ -519,6 +519,7 @@ class ChooserStateCreationMixin:
             resolve_runtime_speech_provider(
                 companion.voice_provider,
                 settings.speech_provider,
+                fast_speech=settings.fast_speech,
             )
         )
 

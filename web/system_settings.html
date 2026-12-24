@@ -566,6 +566,22 @@
         </div>
 
         <div class="settings-field">
+          <label class="bundle-scope-row">
+            <input
+              id="fast-speech-enabled"
+              type="checkbox"
+            />
+            Fast speech (start playback sooner, slight seam risk)
+          </label>
+          <p class="settings-help">
+            Splits long replies into sentence-sized pieces so
+            playback can begin while the rest is still being
+            synthesized. Chunk boundaries may be audible as small
+            pauses. Takes effect on the next spoken reply.
+          </p>
+        </div>
+
+        <div class="settings-field">
           <strong>Provider status</strong>
           <p
             id="speech-provider-observation"

@@ -275,6 +275,7 @@ def test_preflight_payload_exposes_only_infrastructure_settings():
         "last_companion_id",
         "lan_access_enabled",
         "https_enabled",
+        "fast_speech",
     }
 
     assert (

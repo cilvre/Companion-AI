@@ -3085,6 +3085,8 @@ def test_browser_creator_ready_audio_uses_finalized_runtime_voice_and_caches(
     def fake_resolve(
         provider_id,
         selection,
+        *,
+        fast_speech=False,
     ):
         resolved.append(
             (
@@ -3107,6 +3109,7 @@ def test_browser_creator_ready_audio_uses_finalized_runtime_voice_and_caches(
                 speech_provider=(
                     configured_selection
                 ),
+                fast_speech=False,
             )
         )
     )

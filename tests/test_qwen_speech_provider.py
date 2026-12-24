@@ -60,6 +60,74 @@ def qwen_config():
     }
 
 
+def test_fast_speech_defaults_off_and_uses_large_bound(tmp_path):
+    provider = QwenSpeechProvider(
+        "http://127.0.0.1:9000/api/synthesize",
+        config=qwen_config(),
+        output_dir=tmp_path,
+    )
+
+    assert provider.fast_speech is False
+    assert provider._chunk_word_bound() == 450
+
+
+def test_fast_speech_on_uses_sentence_bound(tmp_path):
+    provider = QwenSpeechProvider(
+        "http://127.0.0.1:9000/api/synthesize",
+        config=qwen_config(),
+        output_dir=tmp_path,
+        fast_speech=True,
+    )
+
+    assert provider._chunk_word_bound() == 60
+
+
+def test_fast_speech_rejects_non_boolean(tmp_path):
+    with pytest.raises(TypeError):
+        QwenSpeechProvider(
+            "http://127.0.0.1:9000/api/synthesize",
+            config=qwen_config(),
+            output_dir=tmp_path,
+            fast_speech="yes",
+        )
+
+
+def test_fast_speech_streaming_posts_one_request_per_cluster(tmp_path):
+    posts = []
+
+    def fake_post(url, *, json, timeout):
+        posts.append(json["text"])
+        return FakeResponse()
+
+    provider = QwenSpeechProvider(
+        "http://127.0.0.1:9000/api/synthesize",
+        config=qwen_config(),
+        output_dir=tmp_path,
+        post=fake_post,
+        fast_speech=True,
+    )
+
+    text = " ".join(
+        f"Sentence number {i} carries a handful of words on purpose."
+        for i in range(12)
+    )
+
+    request = SpeechSynthesisRequest(
+        text=text,
+        companion_id="ava",
+        voice_id="voice-1",
+    )
+
+    seen = []
+    provider.synthesize_streaming(request, lambda path: seen.append(path) or True)
+
+    # 12 sentences x ~9 words = ~108 words: several 60-word clusters,
+    # one POST each, one delivered file per cluster.
+    assert len(posts) >= 2
+    assert len(seen) == len(posts)
+    assert "".join(posts).replace(" ", "").startswith(text.replace(" ", "")[:40])
+
+
 def test_qwen_runtime_provider_posts_only_runtime_synthesis_state(
     tmp_path,
 ):

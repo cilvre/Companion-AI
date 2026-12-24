@@ -65,6 +65,7 @@ SETTING_FIELDS = frozenset(
         "context_max_history_exchanges",
         "lan_access_enabled",
         "https_enabled",
+        "fast_speech",
     }
 )
 
@@ -97,6 +98,7 @@ class ApplicationSettings:
     context_max_history_exchanges: int = 12
     lan_access_enabled: bool = False
     https_enabled: bool = False
+    fast_speech: bool = False
 
 
 def _validate_optional_string(
@@ -376,6 +378,13 @@ def _settings_from_mapping(
     if not isinstance(https_enabled, bool):
         raise TypeError("https_enabled must be a boolean")
 
+    fast_speech = values.get(
+        "fast_speech",
+        False,
+    )
+    if not isinstance(fast_speech, bool):
+        raise TypeError("fast_speech must be a boolean")
+
     return ApplicationSettings(
         deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
@@ -406,6 +415,7 @@ def _settings_from_mapping(
         ),
         lan_access_enabled=lan_access_enabled,
         https_enabled=https_enabled,
+        fast_speech=fast_speech,
     )
 
 

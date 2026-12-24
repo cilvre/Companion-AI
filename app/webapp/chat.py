@@ -187,6 +187,7 @@ def _handle_speech_regenerate(payload):
         provider = resolve_runtime_speech_provider(
             web_server.ACTIVE_COMPANION.voice_provider,
             settings.speech_provider,
+            fast_speech=settings.fast_speech,
         )
         request = SpeechSynthesisRequest(
             text=spoken_text,

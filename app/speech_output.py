@@ -133,6 +133,7 @@ def speak_companion(
         resolve_runtime_speech_provider(
             ACTIVE_COMPANION.voice_provider,
             settings.speech_provider,
+            fast_speech=settings.fast_speech,
         )
     )
 

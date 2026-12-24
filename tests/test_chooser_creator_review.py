@@ -2856,13 +2856,14 @@ def test_creation_attaches_greeting_audio_for_in_chat_replay(
     monkeypatch.setattr(
         chooser_state_creation,
         "resolve_runtime_speech_provider",
-        lambda provider_id, selection: FakeProvider(),
+        lambda provider_id, selection, **kwargs: FakeProvider(),
     )
 
     chooser_server.application_settings = (
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
+                fast_speech=False,
             )
         )
     )
@@ -2994,6 +2995,7 @@ def test_ready_greeting_play_repairs_missing_audio_link(
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
+                fast_speech=False,
             )
         )
     )
@@ -3013,6 +3015,7 @@ def test_ready_greeting_play_repairs_missing_audio_link(
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
+                fast_speech=False,
             )
         )
     )

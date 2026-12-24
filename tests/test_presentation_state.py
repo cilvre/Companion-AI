@@ -126,6 +126,7 @@ def test_speech_seed_reaches_qwen_payload_generation():
     captured = []
 
     provider = QwenSpeechProvider.__new__(QwenSpeechProvider)
+    provider.fast_speech = False
     provider.runtime_config = {
         "model": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
         "attention": "sdpa",
@@ -171,6 +172,7 @@ def test_no_seed_leaves_generation_untouched():
     captured = []
 
     provider = QwenSpeechProvider.__new__(QwenSpeechProvider)
+    provider.fast_speech = False
     provider.runtime_config = {
         "model": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
     }

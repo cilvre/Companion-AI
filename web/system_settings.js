@@ -1970,6 +1970,10 @@ async function loadSystemSetup() {
     || null
   );
 
+  fastSpeechToggle.checked = Boolean(
+    settings.fast_speech
+  );
+
   if (deploymentProfile) {
     deploymentProfile.value = (
       settings.deployment_profile
@@ -2985,6 +2989,40 @@ loadSystemSetup().catch(
       error.message
       || "System Setup could not be loaded."
     );
+  }
+);
+
+
+// ---- Fast speech (sentence-level chunking) ----
+
+const fastSpeechToggle = document.querySelector(
+  "#fast-speech-enabled"
+);
+
+fastSpeechToggle.addEventListener(
+  "change",
+  async () => {
+    try {
+      await fetchJSON(
+        "/api/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            fast_speech: fastSpeechToggle.checked,
+          }),
+        }
+      );
+    } catch (error) {
+      fastSpeechToggle.checked = !fastSpeechToggle.checked;
+      showError(
+        speechProviderStatus,
+        error.message
+        || "Fast speech setting could not be saved."
+      );
+    }
   }
 );
 
