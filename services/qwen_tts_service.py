@@ -76,6 +76,11 @@ from tts_model_resolution import (
     resolve_model_resource_id,
     resolve_cuda_device_for_resource_id,
 )
+from tts_faster_runtime import (
+    DEFAULT_STREAM_CHUNK_SIZE,
+    FasterQwenRuntimeService,
+    load_faster_runtime_model,
+)
 from tts_runtime import (
     _release_cuda_cache,
     load_qwen_runtime_model,

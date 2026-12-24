@@ -15,7 +15,10 @@ from services import qwen_tts_service as facade
 
 IMPORTED_NAMES = {
     "DEFAULT_ATTENTION",
+    "DEFAULT_STREAM_CHUNK_SIZE",
+    "FasterQwenRuntimeService",
     "apply_roc_miopen_defaults",
+    "load_faster_runtime_model",
     "DEFAULT_DEVICE",
     "DEFAULT_DTYPE",
     "QwenRuntimeModelMismatch",

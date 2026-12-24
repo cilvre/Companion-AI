@@ -23,8 +23,23 @@ from tts_runtime import (
     QwenRuntimeService,
     load_qwen_runtime_model,
 )
+from tts_faster_runtime import (
+    DEFAULT_STREAM_CHUNK_SIZE,
+    FasterQwenRuntimeService,
+    load_faster_runtime_model,
+)
 from tts_http_app import (
     create_app,
+)
+
+
+RUNTIME_QWEN_TTS = "qwen-tts"
+
+RUNTIME_FASTER_QWEN = "faster-qwen3-tts"
+
+SUPPORTED_RUNTIMES = (
+    RUNTIME_QWEN_TTS,
+    RUNTIME_FASTER_QWEN,
 )
 
 
@@ -94,6 +109,35 @@ def _parser():
         help=(
             "Attention implementation used "
             "while loading Qwen."
+        ),
+    )
+
+    parser.add_argument(
+        "--runtime",
+        default=RUNTIME_QWEN_TTS,
+        choices=sorted(
+            SUPPORTED_RUNTIMES
+        ),
+        help=(
+            "Sidecar engine. 'qwen-tts' is the"
+            " packaged upstream engine; "
+            "'faster-qwen3-tts' runs the"
+            " CUDA-graph engine with token-level"
+            " audio streaming and requires its"
+            " own venv (qwen-tts-hf dependency"
+            " conflicts with the qwen-tts lock)."
+        ),
+    )
+
+    parser.add_argument(
+        "--stream-chunk-size",
+        type=int,
+        default=DEFAULT_STREAM_CHUNK_SIZE,
+        help=(
+            "faster-qwen3-tts only: codec steps"
+            " per streamed audio chunk"
+            " (12 Hz codec, so 8 is about"
+            " 0.67s of audio)."
         ),
     )
 
@@ -227,28 +271,59 @@ def main():
         flush=True,
     )
 
-    model = load_qwen_runtime_model(
-        model_path,
-        attention=(
-            args.attention
-        ),
-        device=resolved_device,
-        dtype=resolved_dtype,
+    print(
+        "Runtime:",
+        args.runtime,
+        flush=True,
     )
 
-    service = QwenRuntimeService(
-        model=model,
-        model_id=args.model_id,
-        attention=args.attention,
-        device=resolved_device,
-        dtype=resolved_dtype,
-        resource_id=resource_id,
-        voice_store=(
-            QwenVoiceAssetStore(
-                args.voice_root
-            )
-        ),
-    )
+    if args.runtime == RUNTIME_FASTER_QWEN:
+        model = load_faster_runtime_model(
+            model_path,
+            device=resolved_device,
+            dtype=resolved_dtype,
+            attention=args.attention,
+        )
+
+        service = FasterQwenRuntimeService(
+            model=model,
+            model_id=args.model_id,
+            attention=args.attention,
+            device=resolved_device,
+            dtype=resolved_dtype,
+            resource_id=resource_id,
+            voice_store=(
+                QwenVoiceAssetStore(
+                    args.voice_root
+                )
+            ),
+            stream_chunk_size=(
+                args.stream_chunk_size
+            ),
+        )
+    else:
+        model = load_qwen_runtime_model(
+            model_path,
+            attention=(
+                args.attention
+            ),
+            device=resolved_device,
+            dtype=resolved_dtype,
+        )
+
+        service = QwenRuntimeService(
+            model=model,
+            model_id=args.model_id,
+            attention=args.attention,
+            device=resolved_device,
+            dtype=resolved_dtype,
+            resource_id=resource_id,
+            voice_store=(
+                QwenVoiceAssetStore(
+                    args.voice_root
+                )
+            ),
+        )
 
     app = create_app(
         service
