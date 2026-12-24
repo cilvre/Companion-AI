@@ -1,6 +1,8 @@
 """Model device/dtype/resource resolution for the TTS service."""
 
 
+import os
+
 from tts_constants import (
     SUPPORTED_DTYPES,
 )
@@ -399,3 +401,45 @@ def resolve_cuda_device_for_resource_id(
     return (
         f"cuda:{matches[0]}"
     )
+
+
+def apply_roc_miopen_defaults(
+    environ,
+    *,
+    hip_available,
+):
+    """
+    Default MIOpen to its fast kernel find mode on ROCm runtimes.
+
+    MIOpen's default find mode exhaustively searches (and caches) every
+    candidate convolution kernel the first time it sees a new input
+    shape. Consumer RDNA targets ship without tuned MIOpen kernels, so
+    every fresh shape - and token-level streaming produces a new shape
+    per decode window - pays a full solver search. Measured on an RX
+    9070 XT (gfx1201) this dominated synthesis by roughly 25x (RTF
+    0.04-0.10 versus 1.13 with the fast find mode).
+
+    setdefault semantics are deliberate: an operator who exports
+    MIOPEN_FIND_MODE explicitly (any value) keeps their choice.
+
+    Returns the effective value of MIOPEN_FIND_MODE after the
+    defaulting, or None when the runtime is not ROCm.
+    """
+
+    if not isinstance(
+        hip_available,
+        bool,
+    ):
+        raise TypeError(
+            "hip_available must be a boolean"
+        )
+
+    if not hip_available:
+        return None
+
+    environ.setdefault(
+        "MIOPEN_FIND_MODE",
+        "FAST",
+    )
+
+    return environ["MIOPEN_FIND_MODE"]

@@ -1,5 +1,6 @@
 """Resident Qwen runtime model, synthesis, and WAV encoding."""
 
+import os
 from io import BytesIO
 from pathlib import Path
 from threading import RLock
@@ -30,6 +31,7 @@ from tts_request import (
     parse_runtime_request,
 )
 from tts_model_resolution import (
+    apply_roc_miopen_defaults,
     resolve_model_device,
     resolve_model_dtype,
 )
@@ -78,6 +80,17 @@ def load_qwen_runtime_model(
     import torch
     from qwen_tts import (
         Qwen3TTSModel,
+    )
+
+    apply_roc_miopen_defaults(
+        os.environ,
+        hip_available=bool(
+            getattr(
+                getattr(torch, "version", None),
+                "hip",
+                None,
+            )
+        ),
     )
 
     resolved_device = (

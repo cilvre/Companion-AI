@@ -70,6 +70,7 @@ from tts_request import (
     parse_runtime_request,
 )
 from tts_model_resolution import (
+    apply_roc_miopen_defaults,
     resolve_model_device,
     resolve_model_dtype,
     resolve_model_resource_id,
