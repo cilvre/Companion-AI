@@ -71,6 +71,7 @@ from tts_request import (
 )
 from tts_model_resolution import (
     apply_roc_miopen_defaults,
+    resolve_gcn_arch_name,
     resolve_model_device,
     resolve_model_dtype,
     resolve_model_resource_id,

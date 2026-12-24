@@ -21,6 +21,7 @@ from services.qwen_tts_service import (
     SUPPORTED_DTYPES,
     encode_wav_bytes,
     resolve_cuda_device_for_resource_id,
+    resolve_gcn_arch_name,
     resolve_model_device,
     resolve_model_dtype,
     resolve_model_resource_id,
@@ -297,6 +298,19 @@ def load_qwen_voice_design_model(
         resolve_model_dtype(
             dtype,
             device=resolved_device,
+            gcn_arch_name=(
+                resolve_gcn_arch_name(
+                    current_device=(
+                        torch.cuda.current_device
+                    ),
+                    get_device_properties=(
+                        torch.cuda
+                        .get_device_properties
+                    ),
+                )
+                if torch.cuda.is_available()
+                else None
+            ),
         )
     )
 
@@ -765,6 +779,19 @@ def main():
         resolve_model_dtype(
             args.dtype,
             device=resolved_device,
+            gcn_arch_name=(
+                resolve_gcn_arch_name(
+                    current_device=(
+                        torch.cuda.current_device
+                    ),
+                    get_device_properties=(
+                        torch.cuda
+                        .get_device_properties
+                    ),
+                )
+                if cuda_available
+                else None
+            ),
         )
     )
 

@@ -16,6 +16,7 @@ from tts_voice_assets import (
 )
 from tts_model_resolution import (
     resolve_model_device,
+    resolve_gcn_arch_name,
     resolve_model_dtype,
     resolve_model_resource_id,
 )
@@ -98,8 +99,9 @@ def _parser():
         ),
         help=(
             "Model dtype. 'auto' uses "
-            "bfloat16 on CUDA and float32 "
-            "otherwise."
+            "float16 on RDNA3/RDNA4, "
+            "bfloat16 on other CUDA devices, "
+            "and float32 on CPU."
         ),
     )
 
@@ -217,10 +219,25 @@ def main():
         )
     )
 
+    gcn_arch_name = (
+        resolve_gcn_arch_name(
+            current_device=(
+                torch.cuda.current_device
+            ),
+            get_device_properties=(
+                torch.cuda
+                .get_device_properties
+            ),
+        )
+        if cuda_available
+        else None
+    )
+
     resolved_dtype = (
         resolve_model_dtype(
             args.dtype,
             device=resolved_device,
+            gcn_arch_name=gcn_arch_name,
         )
     )
 

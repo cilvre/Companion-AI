@@ -18,6 +18,7 @@ from services.qwen_tts_service import (
     parse_runtime_request,
     resolve_cuda_device_for_resource_id,
     resolve_model_device,
+    resolve_gcn_arch_name,
     resolve_model_dtype,
 )
 
@@ -1303,6 +1304,96 @@ def test_auto_dtype_uses_bfloat16_for_cuda():
             device="cuda:0",
         )
         == "bfloat16"
+    )
+
+
+def test_auto_dtype_uses_float16_on_rdna3():
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cuda:0",
+            gcn_arch_name="gfx1100",
+        )
+        == "float16"
+    )
+
+
+def test_auto_dtype_uses_float16_on_rdna4():
+    # The 9070 XT (gfx1201) and 7900 XTX-class RDNA targets: bf16 is
+    # shader-emulated there, fp16 is the fast half-precision path.
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cuda:0",
+            gcn_arch_name="gfx1201:00000000,a",
+        )
+        == "float16"
+    )
+
+
+def test_auto_dtype_keeps_bfloat16_on_older_amd_and_nvidia():
+    # RDNA2 and older are untested territory; NVIDIA devices expose no
+    # gcnArchName at all (None).
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cuda:0",
+            gcn_arch_name="gfx1030",
+        )
+        == "bfloat16"
+    )
+    assert (
+        resolve_model_dtype(
+            "auto",
+            device="cuda:0",
+            gcn_arch_name=None,
+        )
+        == "bfloat16"
+    )
+
+
+def test_explicit_dtype_ignores_gcn_arch():
+    assert (
+        resolve_model_dtype(
+            "bf16",
+            device="cuda:0",
+            gcn_arch_name="gfx1201",
+        )
+        == "bfloat16"
+    )
+
+
+def test_resolve_gcn_arch_name_reads_and_swallows():
+    class Props:
+        gcnArchName = "gfx1201:00000000,a"
+
+    class NoProps:
+        pass
+
+    assert (
+        resolve_gcn_arch_name(
+            current_device=lambda: 0,
+            get_device_properties=lambda i: Props(),
+        )
+        == "gfx1201:00000000,a"
+    )
+    assert (
+        resolve_gcn_arch_name(
+            current_device=lambda: 0,
+            get_device_properties=lambda i: NoProps(),
+        )
+        is None
+    )
+
+    def boom(i):
+        raise RuntimeError("no device")
+
+    assert (
+        resolve_gcn_arch_name(
+            current_device=lambda: 0,
+            get_device_properties=boom,
+        )
+        is None
     )
 
 

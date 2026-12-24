@@ -67,17 +67,67 @@ def resolve_model_device(
     return device
 
 
+RDNA_AUTO_FP16_PREFIXES = ("gfx11", "gfx12")
+
+
+def resolve_gcn_arch_name(
+    *,
+    current_device,
+    get_device_properties,
+):
+    """
+    Read the GCN/ gfx architecture name of the active CUDA device.
+
+    ROCm builds of PyTorch expose ``gcnArchName`` (e.g. "gfx1201:...")
+    on device properties; NVIDIA builds do not expose the attribute at
+    all. Returns None whenever the name cannot be read, so callers can
+    treat it as "not known to be AMD".
+    """
+
+    try:
+        properties = get_device_properties(current_device())
+    except Exception:
+        return None
+
+    arch = getattr(properties, "gcnArchName", None)
+
+    if isinstance(arch, str) and arch:
+        return arch
+
+    return None
+
+
+def is_rdna_gcn_arch(
+    gcn_arch_name,
+):
+    """True for RDNA3/RDNA4 gfx targets (gfx11xx/gfx12xx).
+
+    These consumer targets emulate bfloat16 in the shader path, so
+    float16 is the fast half-precision dtype there. RDNA2 and older are
+    deliberately not included: untested territory.
+    """
+
+    if not isinstance(gcn_arch_name, str):
+        return False
+
+    return gcn_arch_name.startswith(RDNA_AUTO_FP16_PREFIXES)
+
+
 def resolve_model_dtype(
     dtype,
     *,
     device,
+    gcn_arch_name=None,
 ):
     """
     Resolve model precision for the selected deployment device.
 
-    CUDA defaults to bfloat16. CPU defaults to float32 for broad compatibility.
-    Explicit dtype choices remain available for deployments that have been
-    qualified separately.
+    CUDA defaults to bfloat16, except on RDNA3/RDNA4 (gfx11xx/gfx12xx)
+    where bfloat16 is shader-emulated and float16 is the fast path;
+    pass ``gcn_arch_name`` (see resolve_gcn_arch_name) to enable that
+    detection. CPU defaults to float32 for broad compatibility.
+    Explicit dtype choices remain available for deployments that have
+    been qualified separately.
     """
 
     if not isinstance(
@@ -107,6 +157,8 @@ def resolve_model_dtype(
                 "cuda:"
             )
         ):
+            if is_rdna_gcn_arch(gcn_arch_name):
+                return "float16"
             return "bfloat16"
 
         return "float32"

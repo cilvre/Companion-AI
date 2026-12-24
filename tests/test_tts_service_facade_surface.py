@@ -36,6 +36,7 @@ IMPORTED_NAMES = {
     "parse_provisioning_request",
     "parse_runtime_request",
     "resolve_cuda_device_for_resource_id",
+    "resolve_gcn_arch_name",
     "resolve_model_device",
     "resolve_model_dtype",
     "resolve_model_resource_id",
