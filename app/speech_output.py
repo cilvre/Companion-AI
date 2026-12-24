@@ -20,12 +20,16 @@ from app.speech_artifacts import (
 from app.qwen_speech_provider import _concat_wav_chunks
 
 
-def _retain_speech(chunk_paths, stitched_path, *, emotion, speech_seed, generation_seconds):
+def _retain_speech(chunk_paths, stitched_path, *, emotion, speech_seed, generation_seconds, gap_seconds=None):
     """Stitch played chunks into one WAV and store it as a retained artifact.
 
     Returns the stored artifact id, or None when nothing could be
     retained. Retention failure never breaks speech: the audio has
     already played, and the text turn stands on its own.
+
+    gap_seconds overrides the inter-chunk breath; token-level
+    streaming passes 0.0 because its fragments are one continuous
+    generation and any inserted silence cuts the utterance apart.
     """
 
     try:
@@ -42,11 +46,15 @@ def _retain_speech(chunk_paths, stitched_path, *, emotion, speech_seed, generati
                     continue
             if not chunks:
                 return None
-            data = (
-                chunks[0]
-                if len(chunks) == 1
-                else _concat_wav_chunks(chunks)
-            )
+            if len(chunks) == 1:
+                data = chunks[0]
+            elif gap_seconds is None:
+                data = _concat_wav_chunks(chunks)
+            else:
+                data = _concat_wav_chunks(
+                    chunks,
+                    gap_seconds=gap_seconds,
+                )
 
         store = SpeechArtifactStore(ACTIVE_COMPANION.id)
         record = store.store(
@@ -260,6 +268,15 @@ def speak_companion(
                 emotion=emotion,
                 speech_seed=speech_seed,
                 generation_seconds=synth_seconds,
+                gap_seconds=(
+                    0.0
+                    if getattr(
+                        provider,
+                        "last_stream_continuous",
+                        False,
+                    )
+                    else None
+                ),
             )
             if artifact_id:
                 on_artifact(artifact_id)

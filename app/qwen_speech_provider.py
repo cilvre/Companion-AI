@@ -1,5 +1,7 @@
+import base64
 from copy import deepcopy
 import io
+import json
 from pathlib import Path
 import re
 import tempfile
@@ -14,6 +16,20 @@ from app.speech_provider import (
 
 
 _DEFAULT_TIMEOUT_SECONDS = 300.0
+
+# Token-level streaming (faster-qwen3-tts sidecar engine): the whole
+# reply is one generation and audio fragments arrive during decode.
+# Fragments are accumulated and flushed as playable WAVs on a cadence
+# rather than per fragment: the browser queues whole files, so ~1s
+# files keep SSE traffic modest while still starting playback about a
+# second after synthesis begins.
+_TOKEN_STREAM_FIRST_FLUSH_SECONDS = 0.5
+_TOKEN_STREAM_FLUSH_SECONDS = 1.5
+
+# Sidecar answers these when the resident engine has no streaming
+# endpoint (plain qwen-tts engine, or an older sidecar build); the
+# provider then falls back to the word-chunk contract unchanged.
+_TOKEN_STREAM_FALLBACK_STATUSES = frozenset({404, 405, 501})
 
 
 def _required_text(
@@ -359,6 +375,24 @@ class QwenSpeechProvider:
 
         self.fast_speech = fast_speech
 
+        # Opt-in token-level streaming against a faster-qwen3-tts
+        # sidecar engine (config.token_streaming). When the sidecar
+        # has no stream endpoint the provider falls back to the
+        # word-chunk contract automatically.
+        self.token_streaming = bool(
+            isinstance(config, dict)
+            and config.get("token_streaming", False)
+        )
+
+        self.stream_endpoint_url = (
+            self.endpoint_url.rstrip("/") + "/stream"
+        )
+
+        # Set when a token stream delivered accepted fragments; the
+        # fragments are one continuous generation, so retention must
+        # not insert the inter-chunk breath.
+        self.last_stream_continuous = False
+
         self.runtime_config = (
             _runtime_config(
                 config
@@ -432,6 +466,223 @@ class QwenSpeechProvider:
         if self.fast_speech:
             return _FAST_SPEECH_CHUNK_WORDS
         return _MAX_CHUNK_WORDS
+
+    def _token_stream_payload(
+        self,
+        request: SpeechSynthesisRequest,
+    ) -> dict:
+        """One synthesis payload for the whole reply (no word chunking)."""
+        payload = {
+            "text": request.text,
+            "companion_id": request.companion_id,
+            "voice_id": request.voice_id,
+            "runtime": deepcopy(self.runtime_config),
+        }
+
+        if request.emotion is not None:
+            payload["emotion"] = request.emotion
+
+        if request.speech_seed is not None:
+            payload["runtime"].setdefault(
+                "generation",
+                {},
+            )["seed"] = request.speech_seed
+
+        return payload
+
+    def _flush_token_fragment(
+        self,
+        pcm: bytes,
+        sample_rate: int,
+        on_chunk,
+        state: dict,
+    ) -> None:
+        """
+        Wrap accumulated PCM as a WAV and offer it to on_chunk.
+
+        Mirrors the word-chunk ownership contract: a callback that
+        declines the first fragment never sees another call, and the
+        declined WAVs are collected for a stitched fallback.
+        """
+        buffer = io.BytesIO()
+        writer = wave.open(buffer, "wb")
+        try:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(int(sample_rate))
+            writer.writeframesraw(pcm)
+        finally:
+            writer.close()
+
+        wav = buffer.getvalue()
+        state["parts"].append(wav)
+
+        if state["declined"]:
+            return
+
+        path = self._write_output(
+            wav,
+            state["companion_id"],
+        )
+
+        if on_chunk(path):
+            state["accepted_any"] = True
+        else:
+            # First fragment declined: collect everything for the
+            # stitched fallback, stop calling the callback.
+            state["declined"] = True
+
+    def _synthesize_token_stream(
+        self,
+        request: SpeechSynthesisRequest,
+        on_chunk,
+    ):
+        """
+        Token-level streaming via the sidecar stream endpoint.
+
+        Returns (handled, result). handled=False means the stream
+        endpoint was unavailable or produced nothing before any
+        delivery, so the caller must fall back to the word-chunk
+        contract. handled=True with result=None means the callback
+        owned playback (or partial delivery ended the turn); a
+        declined first fragment returns a stitched full-reply path.
+
+        Fragments come from ONE generation with a sliding-window codec
+        decode, so stitching them is gapless - unlike independently
+        generated word chunks, no breath is inserted between files.
+        """
+        try:
+            response = self._post(
+                self.stream_endpoint_url,
+                json=self._token_stream_payload(request),
+                timeout=_DEFAULT_TIMEOUT_SECONDS,
+                stream=True,
+            )
+        except requests.RequestException:
+            return (False, None)
+
+        if response.status_code in _TOKEN_STREAM_FALLBACK_STATUSES:
+            return (False, None)
+
+        try:
+            _raise_for_qwen_error(response)
+        except RuntimeError:
+            return (False, None)
+
+        sample_rate = None
+        pcm = bytearray()
+        stream_error = None
+        state = {
+            "parts": [],
+            "accepted_any": False,
+            "declined": False,
+            "companion_id": request.companion_id,
+        }
+
+        def flush(force: bool) -> None:
+            if not pcm:
+                return
+            threshold_seconds = (
+                _TOKEN_STREAM_FLUSH_SECONDS
+                if state["parts"]
+                else _TOKEN_STREAM_FIRST_FLUSH_SECONDS
+            )
+            if (
+                not force
+                and len(pcm)
+                < int(sample_rate) * 2 * threshold_seconds
+            ):
+                return
+            self._flush_token_fragment(
+                bytes(pcm),
+                sample_rate,
+                on_chunk,
+                state,
+            )
+            pcm.clear()
+
+        for raw in response.iter_lines():
+            if not raw:
+                continue
+
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8", "replace")
+
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+
+            event_type = event.get("type")
+
+            if event_type == "meta":
+                rate = event.get("sample_rate")
+                if (
+                    isinstance(rate, int)
+                    and not isinstance(rate, bool)
+                    and rate > 0
+                ):
+                    sample_rate = rate
+                continue
+
+            if event_type == "audio":
+                if sample_rate is None:
+                    # No rate means we cannot build a playable WAV;
+                    # treat as a pre-delivery failure and fall back.
+                    return (False, None)
+                pcm.extend(
+                    base64.b64decode(
+                        event.get("data_b64", "")
+                    )
+                )
+                flush(force=False)
+                continue
+
+            if event_type == "done":
+                break
+
+            if event_type == "error":
+                stream_error = str(
+                    event.get("detail")
+                    or "token stream failed"
+                )
+                break
+
+        flush(force=True)
+
+        if not state["parts"]:
+            # Nothing playable arrived; let the caller fall back.
+            return (False, None)
+
+        if stream_error is not None and not state["accepted_any"]:
+            raise RuntimeError(
+                f"Qwen token stream failed: {stream_error}"
+            )
+
+        if state["accepted_any"]:
+            # Partial delivery on error behaves like the word-chunk
+            # contract: what played, played.
+            self.last_stream_continuous = True
+            return (True, None)
+
+        if len(state["parts"]) == 1:
+            audio = state["parts"][0]
+        else:
+            # Gapless stitch: one continuous generation, so the
+            # inter-chunk breath used for independent generations
+            # would cut the utterance apart.
+            audio = _concat_wav_chunks(
+                state["parts"],
+                gap_seconds=0.0,
+            )
+
+        return (
+            True,
+            self._write_output(
+                audio,
+                request.companion_id,
+            ),
+        )
 
     def _synthesize_parts(
         self,
@@ -558,6 +809,16 @@ class QwenSpeechProvider:
             raise TypeError(
                 "on_chunk must be callable"
             )
+
+        self.last_stream_continuous = False
+
+        if self.token_streaming:
+            handled, result = self._synthesize_token_stream(
+                request,
+                on_chunk,
+            )
+            if handled:
+                return result
 
         chunks = _split_speech_chunks(
             request.text,
