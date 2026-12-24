@@ -1,0 +1,34 @@
+# Qwen-TTS speech sidecar - Linux with AMD ROCm (validated on RX 9070 XT).
+#
+# Same core stack as the CUDA lock, minus the nvidia-*-cu13 / triton
+# pins: PyTorch's ROCm builds satisfy the sidecar's device path
+# (torch.cuda.is_available() maps to HIP), so no application code
+# changes are needed. Mirrors the macOS lock's no-CUDA-pin pattern.
+#
+# Install (from the repo root):
+#   python3 -m venv ~/companion-workspace/qwen-tts/venv   # system python!
+#   ~/companion-workspace/qwen-tts/venv/bin/pip install \
+#       torch torchaudio --index-url https://download.pytorch.org/whl/rocm7.2
+#   ~/companion-workspace/qwen-tts/venv/bin/pip install \
+#       -r services/requirements-qwen-tts-rocm.txt
+#
+# Notes:
+# - Install torch/torchaudio from the ROCm index FIRST (command above)
+#   so qwen-tts's torch requirement is already satisfied and pip never
+#   pulls the CUDA build.
+# - Use the distro/system python for the venv. Bundled relocatable
+#   pythons (e.g. Stability Matrix's) bake a /install prefix and produce
+#   venvs that die at startup with "No module named 'encodings'".
+# - Validated 2026-12-24 on Bazzite (Fedora) distrobox, RX 9070 XT
+#   (gfx1201), torch 2.14.1+rocm7.2, sdpa attention, bfloat16:
+#   provisioned-voice synthesis healthy end to end. Expect ~5x the
+#   CUDA reference's synthesis time (kernel maturity on gfx1201);
+#   fine for background speech, noticeable for call-style latency.
+# - sox is not required (synthesis uses soundfile/soxr); the upstream
+#   import warning is harmless.
+qwen-tts==0.1.1
+transformers==4.57.3
+accelerate==1.12.0
+soundfile==0.14.0
+fastapi==0.142.1
+uvicorn==0.54.0

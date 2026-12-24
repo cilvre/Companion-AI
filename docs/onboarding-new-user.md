@@ -74,6 +74,15 @@ The launcher scripts `run-tts.sh`, `run-xvec-extract.sh`, and
 `run-voice-design.sh` are git-tracked in `scripts/` and resolve the
 workspace via `$QWEN_TTS_DIR` (default above).
 
+**AMD GPUs (ROCm, Linux):** the sidecar also runs on AMD cards via
+PyTorch's ROCm build - no application changes are needed. Build the
+sidecar venv from your distro's system Python, install
+`torch torchaudio --index-url https://download.pytorch.org/whl/rocm7.2`
+first, then `services/requirements-qwen-tts-rocm.txt`. Validated on
+an RX 9070 XT (gfx1201): synthesis is healthy but roughly 5x slower
+than an equivalent NVIDIA card, which is fine for background speech
+and noticeable for call-style back-and-forth.
+
 ## 6. Chat model in LM Studio
 
 1. Install the tier GGUF.
