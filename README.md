@@ -95,10 +95,11 @@ Linux/Windows, MPS on Apple Silicon).
 
 ## Docker
 
-Not used, on purpose. The GPU-ownership contract and the two
-desktop-first target platforms make containers a net negative here; the
-reasoning is recorded in
-[docs/docker-decision.md](docs/docker-decision.md).
+Not used, on purpose. The app's GPU-first services (chat, speech,
+image generation) are user-owned external processes the app only
+observes, and the two desktop-first target platforms make a container
+layer a net negative: it would add a device-ownership suspect to every
+GPU failure without replacing the bootstrap/doctor install path.
 
 ## Development
 
@@ -106,4 +107,7 @@ reasoning is recorded in
 .venv/bin/python -m pytest tests/ -q
 ```
 
-See `docs/` for architecture notes, the roadmap, and the milestone plans.
+Docs in this repo: [setup guides](docs/user-guide/),
+[onboarding & hardware tiers](docs/onboarding-new-user.md), and the
+[migration runbook](docs/migration-runbook.md) for moving a live
+install to a new machine.

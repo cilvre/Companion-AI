@@ -76,5 +76,7 @@ Only devices on your own network can reach the app; it is not exposed
 to the internet. Keep the token private anyway — it protects your
 conversations and memories.
 
-Docker is deliberately not used — the reasoning is in
-[docs/docker-decision.md](../docker-decision.md).
+Docker is deliberately not used: the app's GPU-first services are
+user-owned external processes it only observes, and a container layer
+would only complicate device ownership on the desktop-first target
+platforms.
