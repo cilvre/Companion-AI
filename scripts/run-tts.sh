@@ -5,6 +5,13 @@
 # Hugging Face hub cache. The sidecar venv lives in the workspace
 # ($QWEN_TTS_DIR, default ~/companion-workspace/qwen-tts); create it with
 # scripts/bootstrap.sh (or see docs/onboarding-new-user.md).
+#
+# Extra arguments pass straight through to the service, e.g.:
+#   ./scripts/run-tts.sh --dtype fp16      # recommended on AMD RDNA3
+#                                          # (gfx1100 emulates bfloat16)
+#   ./scripts/run-tts.sh --port 9001       # run alongside another instance
+# See services/tts_entrypoint.py for the full flag list (--device,
+# --attention, --dtype, --host, --port).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${COMPANION_REPO:-$(cd "$HERE/.." && pwd)}"

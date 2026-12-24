@@ -81,7 +81,12 @@ sidecar venv from your distro's system Python, install
 first, then `services/requirements-qwen-tts-rocm.txt`. Validated on
 an RX 9070 XT (gfx1201): synthesis is healthy but roughly 5x slower
 than an equivalent NVIDIA card, which is fine for background speech
-and noticeable for call-style back-and-forth.
+and noticeable for call-style back-and-forth. On RDNA3 cards (e.g. RX
+7900 XTX, gfx1100) prefer fp16 - those GPUs emulate bfloat16, so:
+
+```bash
+./scripts/run-tts.sh --dtype fp16
+```
 
 ## 6. Chat model in LM Studio
 
