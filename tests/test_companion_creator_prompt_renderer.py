@@ -311,7 +311,7 @@ def test_renderer_includes_emotion_declaration_contract():
     declaration = prompt.split(
         "EMOTION DECLARATION"
     )[-1].split("-" * 60)[1]
-    assert "the operator" not in declaration
+    assert "Alex" not in declaration
     assert "user" not in declaration.lower()
 
     assert (

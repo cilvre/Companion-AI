@@ -27,7 +27,7 @@ from app.image_generation.templates import (
     compose_prompt,
 )
 
-ENDPOINT = "http://192.168.1.92:8189"
+ENDPOINT = "http://192.168.1.50:8189"
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 

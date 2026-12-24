@@ -80,7 +80,7 @@ class TestAvaMemoryFull(unittest.TestCase):
             # Test case: Question (Should be rejected by LLM)
             extract_memories("Do you like pizza?", "I don't eat, but I know many people do.")
             # Test case: Temporary mood (Should be rejected by LLM)
-            extract_memories("I'm feeling kind of tired today.", "Rest is important, the operator.")
+            extract_memories("I'm feeling kind of tired today.", "Rest is important, Alex.")
 
         mems = get_user_memories()
         self.assertEqual(len(mems), 0, "User memory should be empty after rejected extractions")
@@ -181,7 +181,7 @@ class TestAvaMemoryFull(unittest.TestCase):
         """15. A genuinely grounded event can become APPROVED."""
         category = "event"
         key = "hike"
-        val = "Ava and the operator went hiking in the Alps."
+        val = "Ava and Alex went hiking in the Alps."
 
         save_shared_memory(category, key, val, status='PENDING')
         approve_memory(category, key, val)

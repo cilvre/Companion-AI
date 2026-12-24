@@ -17,7 +17,7 @@ from app.image_generation import (
 )
 
 
-ENDPOINT = "http://192.168.1.114:8188"
+ENDPOINT = "http://192.168.1.64:8188"
 
 
 class FakeTransport:
@@ -81,7 +81,7 @@ def http_error(code, body):
 def test_config_requires_declared_http_endpoint():
     ComfyUIConfig(ENDPOINT)
 
-    for bad in ("", "  ", "ftp://x", "192.168.1.114:8188"):
+    for bad in ("", "  ", "ftp://x", "192.168.1.64:8188"):
         with pytest.raises(ImageContractError):
             ComfyUIConfig(bad)
 

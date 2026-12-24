@@ -125,7 +125,7 @@ def test_analyze_reply_clean_prose_scores_zero():
 
 def test_analyze_reply_detects_asterisk_emote():
     metrics = analyze_reply(
-        "[emotion:affectionate] *smiles* I missed you too, the operator."
+        "[emotion:affectionate] *smiles* I missed you too, Alex."
     )
 
     assert metrics["emote_count"] == 1
@@ -379,12 +379,12 @@ def test_bakeoff_aliases_work_in_lenient_mode():
 
 def test_lenient_accepts_sadness_alias_bare_label():
     # Qwen3.6-35B probe v2/v3 t5 shape drift: bare [sadness]/[sad].
-    emotion, text = parse_emotion_tag("[sadness] Oh, the operator.", mode=TAG_LENIENT)
+    emotion, text = parse_emotion_tag("[sadness] Oh, Alex.", mode=TAG_LENIENT)
     assert emotion == "sad"
-    assert text == "Oh, the operator."
-    emotion, text = parse_emotion_tag("[sad] Oh, the operator.", mode=TAG_LENIENT)
+    assert text == "Oh, Alex."
+    emotion, text = parse_emotion_tag("[sad] Oh, Alex.", mode=TAG_LENIENT)
     assert emotion == "sad"
-    assert text == "Oh, the operator."
+    assert text == "Oh, Alex."
 
 
 # ---- mid-message tag hardening (increment 4) ----

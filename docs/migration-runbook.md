@@ -117,16 +117,16 @@ where hardware is intentionally degraded.
 
 ## Transfer share (LAN fileshare for migrations)
 
-fileserver (192.168.1.218) exports `/srv/share/xfer` via NFS to
+the file server (192.168.1.10) exports `/srv/share/xfer` via NFS to
 `192.168.1.0/24` (rw, no_root_squash). Mount it on any LAN host instead
 of ad-hoc scp (many hosts have no ssh keys between them):
 
 ```
-mkdir -p /mnt/xfer && mount -t nfs 192.168.1.218:/srv/share/xfer /mnt/xfer
+mkdir -p /mnt/xfer && mount -t nfs 192.168.1.10:/srv/share/xfer /mnt/xfer
 ```
 
 Requires `nfs-common` on the client (`nfs-kernel-server` is installed and
-enabled on fileserver). Verify every copied file with `sha256sum` on both ends.
+enabled on the file server). Verify every copied file with `sha256sum` on both ends.
 
 ## Gotchas
 

@@ -1,0 +1,5 @@
+id = "ava"
+display_name = "Ava"
+
+[prompt]
+file = "prompt.md"

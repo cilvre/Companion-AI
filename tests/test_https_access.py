@@ -23,8 +23,8 @@ def _isolate(monkeypatch, tmp_path):
 
 
 def test_normalize_hosts_validates_and_dedupes():
-    hosts = https_access.normalize_hosts("192.168.1.92, Box.local, 192.168.1.92")
-    assert hosts == ["192.168.1.92", "box.local", "localhost", "127.0.0.1"]
+    hosts = https_access.normalize_hosts("192.168.1.50, Box.local, 192.168.1.50")
+    assert hosts == ["192.168.1.50", "box.local", "localhost", "127.0.0.1"]
 
     hosts = https_access.normalize_hosts(["box.lan"])
     assert hosts[0] == "box.lan"
@@ -43,8 +43,8 @@ import pytest
 def test_generate_chain_verifies_with_openssl(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
 
-    meta = https_access.generate_server_cert(["192.168.1.92", "box.lan"])
-    assert meta["hosts"] == ["192.168.1.92", "box.lan", "localhost", "127.0.0.1"]
+    meta = https_access.generate_server_cert(["192.168.1.50", "box.lan"])
+    assert meta["hosts"] == ["192.168.1.50", "box.lan", "localhost", "127.0.0.1"]
 
     ca = https_access.ca_cert_path()
     cert = https_access.cert_path()
@@ -63,7 +63,7 @@ def test_generate_chain_verifies_with_openssl(monkeypatch, tmp_path):
     ).value
     import ipaddress
 
-    assert x509.IPAddress(ipaddress.ip_address("192.168.1.92")) in san
+    assert x509.IPAddress(ipaddress.ip_address("192.168.1.50")) in san
     assert x509.DNSName("box.lan") in san
     assert x509.DNSName("localhost") in san
 
@@ -78,7 +78,7 @@ import os
 @pytest.mark.skipif(os.name == "nt", reason="POSIX chmod semantics are not enforced on NTFS")
 def test_private_keys_are_owner_only(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
-    https_access.generate_server_cert(["192.168.1.92"])
+    https_access.generate_server_cert(["192.168.1.50"])
 
     for path in (https_access.ca_key_path(), https_access.key_path()):
         assert oct(path.stat().st_mode & 0o777) == "0o600"
@@ -94,10 +94,10 @@ def test_status_and_ssl_paths(monkeypatch, tmp_path):
     }
     assert https_access.ssl_file_paths() is None
 
-    https_access.generate_server_cert(["192.168.1.92"])
+    https_access.generate_server_cert(["192.168.1.50"])
     status = https_access.status()
     assert status["has_ca"] and status["has_cert"]
-    assert "192.168.1.92" in status["hosts"]
+    assert "192.168.1.50" in status["hosts"]
     assert "expires_at" in status
 
     cert, key = https_access.ssl_file_paths()
@@ -110,13 +110,13 @@ def test_status_and_ssl_paths(monkeypatch, tmp_path):
 
 def test_regenerating_cert_reuses_ca(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
-    https_access.generate_server_cert(["192.168.1.92"])
+    https_access.generate_server_cert(["192.168.1.50"])
     first_ca = https_access.ca_cert_path().read_bytes()
 
-    https_access.generate_server_cert(["192.168.1.50"])
+    https_access.generate_server_cert(["192.168.1.60"])
     assert https_access.ca_cert_path().read_bytes() == first_ca
     assert https_access.cert_hosts() == [
-        "192.168.1.50",
+        "192.168.1.60",
         "localhost",
         "127.0.0.1",
     ]
@@ -147,8 +147,8 @@ def test_ca_download_is_exempt_from_lan_gate(monkeypatch, tmp_path):
     monkeypatch.setattr(network_access, "_lan_enabled_provider", lambda: True)
     network_access.generate_token()
 
-    https_access.generate_server_cert(["192.168.1.92"])
-    client = TestClient(_mini_app(), client=("192.168.1.50", 50000))
+    https_access.generate_server_cert(["192.168.1.50"])
+    client = TestClient(_mini_app(), client=("192.168.1.60", 50000))
 
     # Non-loopback without a session: gate blocks the app...
     assert client.get("/secret").status_code == 401

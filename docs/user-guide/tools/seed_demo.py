@@ -1,8 +1,8 @@
 """Seed Nora's runtime.db with a curated demo conversation.
 
 Deterministic content (no model calls). Continuity rule: Nora can
-only know what the operator tells her (or what she plausibly heard FROM
-him) - she has no eyes on his office. the operator brings the gossip;
+only know what Alex tells her (or what she plausibly heard FROM
+him) - she has no eyes on his office. Alex brings the gossip;
 she reacts, teases, and remembers.
 """
 from datetime import datetime, timedelta, timezone
@@ -37,7 +37,7 @@ for user_text, companion_text, mins in turns:
     store.complete_exchange(ex.exchange_id, companion_text, completed_at=at(mins - 1))
 
 # Proactive message: Nora reaching out on her own - only references
-# things the operator told her earlier.
+# things Alex told her earlier.
 store.append_companion_message(
     "Hey - did that rescheduled 10am ever actually happen? You've been on my mind all afternoon. If it went badly I'm available for grievances.",
     source="proactive", kind="conversation", completed_at=at(14),

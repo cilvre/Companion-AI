@@ -19,7 +19,7 @@ file = "prompt.md"
 
 [voice]
 provider = "qwen"
-name = "op-REPLACE-WITH-YOUR-VOICE-ID"
+name = "op-REPLACE-WITH-YOUR-VOICE-ID"  # any provisioned voice on your TTS service
 
 [voice.canonical]
 id = "nora-qwen-friendly-001"

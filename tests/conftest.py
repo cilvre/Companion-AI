@@ -5,6 +5,19 @@ from pathlib import Path
 
 import pytest
 
+# Point the suite at the synthetic fixture companion BEFORE any app
+# module is imported, so a fresh clone runs the whole suite without a
+# real companion definition on disk. The fixture lives in
+# tests/fixtures/ava and carries no relationship history.
+_FIXTURE_DEFINITIONS_DIR = (
+    Path(__file__).resolve().parent / "fixtures"
+)
+
+os.environ.setdefault(
+    "COMPANION_DEFINITIONS_DIR",
+    str(_FIXTURE_DEFINITIONS_DIR),
+)
+
 from app.companion import discover_companions
 from app.paths import (
     companion_definitions_dir,
@@ -14,9 +27,8 @@ from app.paths import (
 
 
 # Tests import many modules that resolve the active companion at
-# import time. The existing baseline/prompt contract is explicitly
-# Ava-specific, so select Ava by identity rather than relying
-# on companion discovery order.
+# import time. Select the synthetic fixture companion by identity
+# rather than relying on companion discovery order.
 _test_companions = discover_companions()
 
 _test_companion = next(
@@ -30,8 +42,8 @@ _test_companion = next(
 
 if _test_companion is None:
     raise RuntimeError(
-        "The test suite requires the Ava "
-        "companion definition."
+        "The test suite requires the synthetic "
+        "'ava' fixture companion under tests/fixtures/ava."
     )
 
 os.environ[

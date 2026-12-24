@@ -61,7 +61,7 @@ To use your companion from another device on the same Wi-Fi:
 1. Open **System Setup → Network access** on the host machine.
 2. Tick **Allow access from my network**, then restart the app.
    It now listens on your local network address (for example
-   `http://192.168.1.92:8765`).
+   `http://192.168.1.50:8765`).
 3. Click **Generate access token**. The token is shown once —
    write it down.
 4. On your phone, open the host's address and enter the token.

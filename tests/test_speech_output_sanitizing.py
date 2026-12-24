@@ -88,14 +88,14 @@ def test_speech_output_sends_clean_text_to_provider(
     )
 
     speech_output.speak_companion(
-        "*smiles warmly* Thank you, the operator."
+        "*smiles warmly* Thank you, Alex."
     )
 
     assert len(generated) == 1
 
     assert (
         generated[0].text
-        == "Thank you, the operator."
+        == "Thank you, Alex."
     )
 
 

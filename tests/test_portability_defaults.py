@@ -10,7 +10,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 # Site-specific LAN addresses that must never appear as code defaults.
 # (Tests may still use them as arbitrary round-trip payload values.)
-FORBIDDEN_IN_APP_CODE = ["192.168.1.92"]
+FORBIDDEN_IN_APP_CODE = ["192.168.1.50"]
 
 
 def test_image_endpoint_default_is_localhost():

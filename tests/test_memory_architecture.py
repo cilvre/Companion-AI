@@ -82,7 +82,7 @@ class TestMemoryArchitecture(unittest.TestCase):
         """Test PENDING -> APPROVED flow for Shared Experiences."""
         category = "event"
         key = "first_walk"
-        val = "the operator and Ava walked in the park."
+        val = "Alex and Ava walked in the park."
 
         with patch('app.memory.MEMORY_DB', self.test_db):
             # 1. Start as PENDING

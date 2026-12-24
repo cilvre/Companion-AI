@@ -68,7 +68,7 @@ def test_direct_address_prompt_constraints():
     # Unnecessary third-person references are explicitly discouraged.
     assert "avoid unnecessary third-person references" in section
 
-    # Natural use of the name the operator remains allowed.
+    # Natural use of the name Alex remains allowed.
     assert "natural" in section
     assert "emphasis, affection, teasing" in section
 

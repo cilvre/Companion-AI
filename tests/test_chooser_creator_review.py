@@ -2546,7 +2546,7 @@ def test_voice_delivery_copy_is_plain_language(
 def test_completion_screen_renders_completed_synthesis_panel(
     chooser_server,
 ):
-    # the operator 2026-11-21: the completion screen emptied the persona
+    # Alex 2026-11-21: the completion screen emptied the persona
     # generation panel but left the styled section visible, so the
     # right column showed a single empty box. The completion render
     # must now paint the finished-state panel instead of clearing it.
@@ -2587,7 +2587,7 @@ def test_completion_screen_renders_completed_synthesis_panel(
 def test_completion_screen_offers_direct_chat_entry(
     chooser_server,
 ):
-    # the operator 2026-11-21: after creation the only exit was "Back to
+    # Alex 2026-11-21: after creation the only exit was "Back to
     # companions", forcing a chooser round-trip. The completion screen
     # must offer a direct "Start chatting" entry that selects the new
     # companion and waits for the runtime handoff, and the button must
