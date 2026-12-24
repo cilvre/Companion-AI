@@ -88,6 +88,13 @@ and noticeable for call-style back-and-forth. On RDNA3 cards (e.g. RX
 ./scripts/run-tts.sh --dtype fp16
 ```
 
+On ROCm runtimes the sidecar also sets `MIOPEN_FIND_MODE=FAST`
+automatically before loading the model. Consumer RDNA cards ship
+without tuned MIOpen kernels, and the default exhaustive find mode
+re-searches convolution kernels for every new input shape - measured
+at roughly 25x slower synthesis on an RX 9070 XT. Exporting
+`MIOPEN_FIND_MODE` yourself before launch overrides the default.
+
 ## 6. Chat model in LM Studio
 
 1. Install the tier GGUF.
