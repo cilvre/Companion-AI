@@ -281,6 +281,38 @@ class FasterQwenRuntimeService:
             "ref_spk_embedding": [spk],
         }
 
+    def _generation_kwargs(
+        self,
+        request,
+    ):
+        """
+        Generation kwargs for the wrapper, with the seed applied.
+
+        The upstream qwen-tts engine accepts a seed kwarg on its
+        generate path; the faster-qwen3-tts wrapper does not, so the
+        seed is applied to torch directly (CPU and every CUDA device,
+        which covers ROCm) and removed from the forwarded kwargs.
+        Sampling stays reproducible in spirit: the decode is the only
+        consumer of randomness after prompt preparation.
+        """
+
+        generation = dict(
+            request["runtime"]["generation"]
+        )
+
+        seed = generation.pop("seed", None)
+
+        if seed is not None:
+            import torch
+
+            value = int(seed)
+            torch.manual_seed(value)
+
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(value)
+
+        return generation
+
     def _instruct_for_request(
         self,
         request,
@@ -331,9 +363,9 @@ class FasterQwenRuntimeService:
                                 request
                             )
                         ),
-                        **request["runtime"][
-                            "generation"
-                        ],
+                        **self._generation_kwargs(
+                            request
+                        ),
                     )
                 )
             except (
@@ -422,9 +454,9 @@ class FasterQwenRuntimeService:
                         chunk_size=(
                             self.stream_chunk_size
                         ),
-                        **request["runtime"][
-                            "generation"
-                        ],
+                        **self._generation_kwargs(
+                            request
+                        ),
                     )
                 )
 

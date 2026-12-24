@@ -333,6 +333,35 @@ def test_provision_voice_contract(tmp_path):
     assert receipt["speaker_embedding"] is False
 
 
+def test_seed_is_applied_to_torch_not_forwarded(tmp_path):
+    import torch
+
+    service, model = faster_service(tmp_path)
+
+    payload = request_payload()
+    payload["runtime"]["generation"] = {"seed": 4404}
+
+    service.synthesize(payload)
+
+    # The wrapper has no seed kwarg: it must be consumed here and
+    # applied to torch instead of forwarded (which raised TypeError
+    # and surfaced as a 503 on every seeded request).
+    assert "seed" not in model.clone_calls[0]
+    assert torch.initial_seed() == 4404
+
+
+def test_stream_seed_is_applied_not_forwarded(tmp_path):
+    service, model = faster_service(tmp_path)
+
+    payload = request_payload()
+    payload["runtime"]["generation"] = {"seed": 1234}
+
+    list(service.synthesize_stream(payload))
+
+    assert "seed" not in model.stream_calls[0]
+    assert model.stream_calls[0]["chunk_size"] == 8
+
+
 def test_http_stream_endpoint_ndjson(tmp_path):
     from fastapi.testclient import TestClient
 
