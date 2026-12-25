@@ -326,6 +326,7 @@ def main():
             attention=args.attention,
             backend=args.backend,
             quant=args.quant,
+            model_id=args.model_id,
         )
 
         service = FasterQwenRuntimeService(

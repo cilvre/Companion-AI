@@ -53,6 +53,7 @@ def load_faster_runtime_model(
     max_seq_len=2048,
     backend="torch",
     quant="BF16",
+    model_id=None,
 ):
     """
     Load a faster-qwen3-tts runtime model.
@@ -77,9 +78,11 @@ def load_faster_runtime_model(
     )
 
     if backend == "ggml":
+        # GGML resolves quantized GGUFs from the public GGUF repo
+        # by model id; the local torch snapshot path is not used.
         model = (
             FasterQwen3TTS.from_pretrained(
-                str(model_path),
+                str(model_id or model_path),
                 backend="ggml",
                 quant=quant,
             )
