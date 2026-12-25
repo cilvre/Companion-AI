@@ -15,7 +15,7 @@ separate venv and select it with --runtime faster-qwen3-tts.
 
 import logging
 import os
-from threading import RLock
+from threading import Lock
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,15 @@ class FasterQwenRuntimeService:
 
         self.stream_chunk_size = stream_chunk_size
 
-        self._lock = RLock()
+        # Plain Lock, not RLock: the stream generator holds this
+        # across its yields (whole-stream exclusivity is required -
+        # two interleaved generations would corrupt the shared CUDA
+        # graph buffers), and a suspended generator can be closed on
+        # a foreign thread at shutdown. RLock.release() raises
+        # 'cannot release un-acquired lock' there; Lock.release() is
+        # thread-agnostic by design. Nothing in this class re-enters
+        # the lock, so the RLock guarantee was never needed.
+        self._lock = Lock()
 
     @property
     def engine(self):

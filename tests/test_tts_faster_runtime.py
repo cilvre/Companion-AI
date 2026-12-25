@@ -8,6 +8,7 @@ no GPU or faster_qwen3_tts install is required.
 
 import base64
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -311,6 +312,40 @@ def test_stream_error_event_on_generation_failure(tmp_path):
     )
     assert "RuntimeError" in events[0]["detail"]
     assert "boom" in events[0]["detail"]
+
+
+def test_stream_generator_close_on_foreign_thread(tmp_path):
+    # Regression (Bazzite 2026-12-24): interpreter shutdown closes a
+    # suspended stream generator on a thread other than the one that
+    # acquired the lock. RLock.release() raised 'cannot release
+    # un-acquired lock' there (visible as 'Exception ignored in:
+    # <generator object ...>'). The service now uses a plain Lock,
+    # whose release is thread-agnostic; whole-stream exclusivity is
+    # unchanged.
+    service, _model = faster_service(tmp_path)
+
+    gen = service.synthesize_stream(request_payload())
+    first = next(gen)  # acquires the lock, yields meta
+    assert first["type"] == "meta"
+
+    errors = []
+
+    def close_from_other_thread():
+        try:
+            gen.close()
+        except RuntimeError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=close_from_other_thread)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+    assert errors == []
+
+    # The lock came back: a fresh synthesis can take it.
+    assert service._lock.acquire(blocking=False)
+    service._lock.release()
 
 
 def test_provision_voice_contract(tmp_path):
