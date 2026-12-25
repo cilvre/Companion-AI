@@ -194,6 +194,63 @@ def test_profile_tts_args_map():
     assert svc.PROFILE_TTS_ARGS["mac-mps"] == ["--device", "mps", "--dtype", "float32"]
     assert svc.PROFILE_TTS_ARGS["nvidia"] == []
 
+def test_tts_extra_args_env_and_file(monkeypatch, tmp_path):
+    # Env wins.
+    monkeypatch.setenv(
+        "QWEN_TTS_EXTRA_ARGS",
+        "--runtime faster-qwen3-tts --backend ggml",
+    )
+    assert svc.tts_extra_args() == [
+        "--runtime",
+        "faster-qwen3-tts",
+        "--backend",
+        "ggml",
+    ]
+
+    # Otherwise the first line of <home>/tts-extra-args.
+    monkeypatch.delenv("QWEN_TTS_EXTRA_ARGS")
+    monkeypatch.setenv("QWEN_TTS_HOME", str(tmp_path))
+    assert svc.tts_extra_args() == []
+
+    (tmp_path / "tts-extra-args").write_text(
+        "--runtime faster-qwen3-tts --backend ggml"
+        " --model-id Qwen/Qwen3-TTS-12Hz-1.7B-Base\n"
+        "# second line ignored\n",
+    )
+    assert svc.tts_extra_args() == [
+        "--runtime",
+        "faster-qwen3-tts",
+        "--backend",
+        "ggml",
+        "--model-id",
+        "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    ]
+
+
+def test_build_specs_appends_extra_args(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "QWEN_TTS_EXTRA_ARGS",
+        "--runtime faster-qwen3-tts --backend ggml",
+    )
+    monkeypatch.setenv("COMPANION_TTS_MODEL_PATH", str(tmp_path))
+    monkeypatch.setattr(
+        svc, "resolve_tts_model", lambda: str(tmp_path)
+    )
+    monkeypatch.setattr(
+        svc, "effective_profile", lambda: "mac-mps"
+    )
+    specs = svc.build_specs()
+    argv = specs["tts"].argv
+    assert argv[-4:] == [
+        "--runtime",
+        "faster-qwen3-tts",
+        "--backend",
+        "ggml",
+    ]
+    # appended AFTER the profile flags (argparse: later wins)
+    assert argv.index("--device") < argv.index("--runtime")
+
+
 
 def test_external_profile_omits_tts(monkeypatch):
     monkeypatch.setattr(svc, "effective_profile", lambda: "external")

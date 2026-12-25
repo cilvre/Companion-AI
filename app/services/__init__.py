@@ -237,6 +237,32 @@ def tts_venv_python() -> Path:
     return venv / "bin" / "python"
 
 
+def tts_extra_args() -> list[str]:
+    """
+    Operator-wide extra flags appended to every sidecar launch.
+
+    Mirrors scripts/run-tts.sh: $QWEN_TTS_EXTRA_ARGS wins, else the
+    first line of <qwen-tts home>/tts-extra-args. This is how a
+    machine pins its engine (e.g. Apple Silicon GGML) across every
+    launch path - manual, supervisor, and voice-design swap.
+    """
+
+    raw = os.environ.get("QWEN_TTS_EXTRA_ARGS")
+    if raw is None:
+        home = Path(
+            os.environ.get(
+                "QWEN_TTS_HOME",
+                Path.home() / "companion-workspace" / "qwen-tts",
+            )
+        )
+        try:
+            first = (home / "tts-extra-args").read_text().splitlines()
+        except OSError:
+            return []
+        raw = first[0] if first else ""
+    return raw.split()
+
+
 def web_python() -> Path:
     configured = os.environ.get("COMPANION_WEB_PYTHON")
     if configured:
@@ -303,6 +329,7 @@ def build_specs() -> dict:
                 "--port",
                 "9000",
             ] + list(PROFILE_TTS_ARGS.get(profile, []))
+            argv = argv + tts_extra_args()
             specs["tts"] = ServiceSpec(
                 name="tts",
                 argv=argv,
