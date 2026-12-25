@@ -12,6 +12,15 @@
 #   ./scripts/run-tts.sh --port 9001       # run alongside another instance
 # See services/tts_entrypoint.py for the full flag list (--device,
 # --attention, --dtype, --host, --port).
+#
+# Operator-wide extra flags (applied after CLI args, so they win on
+# repeats) come from $QWEN_TTS_EXTRA_ARGS or, when unset, the first
+# line of $QWEN_TTS_DIR/tts-extra-args. This is how a machine pins
+# its engine choice across every launch path (manual, supervisor,
+# voice-design swap restarts), e.g. Apple Silicon GGML:
+#   echo '--runtime faster-qwen3-tts --backend ggml \
+# --model-id Qwen/Qwen3-TTS-12Hz-1.7B-Base' \
+#     > ~/companion-workspace/qwen-tts/tts-extra-args
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${COMPANION_REPO:-$(cd "$HERE/.." && pwd)}"
@@ -34,7 +43,13 @@ if [ -z "${PYTORCH_CUDA_ALLOC_CONF:-}" ] \
    && nvidia-smi -L >/dev/null 2>&1; then
   export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 fi
+EXTRA_ARGS="${QWEN_TTS_EXTRA_ARGS:-}"
+if [ -z "$EXTRA_ARGS" ] && [ -f "$WORKSPACE/tts-extra-args" ]; then
+  EXTRA_ARGS="$(head -n1 "$WORKSPACE/tts-extra-args")"
+fi
+
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
+# shellcheck disable=SC2086  # word splitting is the point: flag list
 exec "$VENV/bin/python" "$REPO/services/qwen_tts_service.py" \
   --model-path "$MODEL" --voice-root "$VOICE_ROOT" \
-  --host 127.0.0.1 --port 9000 "$@"
+  --host 127.0.0.1 --port 9000 "$@" $EXTRA_ARGS
