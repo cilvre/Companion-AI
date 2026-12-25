@@ -96,27 +96,23 @@ re-searches convolution kernels for every new input shape - measured
 at roughly 25x slower synthesis on an RX 9070 XT. Exporting
 `MIOPEN_FIND_MODE` yourself before launch overrides the default.
 
-**Optional faster engine (token-level streaming):** the sidecar can
-also run on [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts),
+**Faster engine (token-level streaming) - recommended:** the sidecar
+runs on [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts),
 which captures each decode step as a CUDA graph (HIP graphs on AMD)
 and streams audio *while generating*, so playback starts after the
-first fraction of a second with no chunk-boundary seams. It needs its
-own venv because it depends on `qwen-tts-hf`, which conflicts with the
-`qwen-tts` lock:
+first fraction of a second with no chunk-boundary seams. It lives in
+the same sidecar venv as the fallback engine - select it with
+`--runtime`:
 
 ```bash
-python3 -m venv ~/companion-workspace/qwen-tts/venv-faster
-# AMD: install ROCm torch first (see the AMD note above), then:
-~/companion-workspace/qwen-tts/venv-faster/bin/pip install \
-    -r services/requirements-qwen-tts-faster.txt
-QWEN_TTS_VENV=~/companion-workspace/qwen-tts/venv-faster \
-    ./scripts/run-tts.sh --runtime faster-qwen3-tts --dtype fp16
+./scripts/run-tts.sh --runtime faster-qwen3-tts
 ```
 
 The health endpoint reports `"engine": "faster-qwen3-tts"` and
 `"streaming": true` when the faster engine is resident. Voices are
 shared: provisioning and the Creator flow are identical across
-engines.
+engines. The original `--runtime qwen-tts` engine stays available as
+the maintained fallback (no stream endpoint, no per-reply length cap).
 
 Token streaming is **on by default**: the provider sends each reply as
 one request to the sidecar's stream endpoint and plays audio fragments

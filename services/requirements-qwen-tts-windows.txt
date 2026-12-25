@@ -1,24 +1,26 @@
-# Qwen-TTS speech sidecar - Windows (NVIDIA CUDA).
+# Qwen-TTS speech sidecar - single consolidated lock, Windows (NVIDIA).
 #
-# IMPORTANT Windows finding (verified 2026-12-12 on the Dell, RTX 2000
-# Ada laptop GPU, driver 596.71): unlike macOS, the plain PyPI torch
-# wheel on Windows is CPU-ONLY (no bundled CUDA). The CUDA build must
-# come from the PyTorch cu130 index below; the +cu130 local versions
-# only exist there.
+# Same consolidated stack as the CUDA lock: one venv serves both
+# engines (--runtime faster-qwen3-tts | qwen-tts).
+#
+# IMPORTANT Windows finding (verified 2026-12 on the Dell, RTX 2000
+# Ada laptop GPU): the plain PyPI torch wheel on Windows is CPU-ONLY.
+# The CUDA build must come from the PyTorch index below.
 #
 # Install (from the repo root):
 #   py -3.12 -m venv $env:USERPROFILE\companion-workspace\qwen-tts\venv
 #   $env:USERPROFILE\companion-workspace\qwen-tts\venv\Scripts\pip install `
+#       torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+#   $env:USERPROFILE\companion-workspace\qwen-tts\venv\Scripts\pip install `
 #       -r services\requirements-qwen-tts-windows.txt
 #
-# Verified end to end: sidecar loads on cuda:0 (bfloat16, sdpa),
-# /health ready, /api/synthesize returned 4.32 s of speech (24 kHz
-# mono, healthy RMS) in 9 s wall time.
---extra-index-url https://download.pytorch.org/whl/cu130
-torch==2.14.1+cu130
-torchaudio==2.11.0+cu130
-qwen-tts==0.1.1
-transformers==4.57.3
+# Verified end to end on the fork stack (2026-12-24, torch 2.11.0+cu128):
+# faster engine token streaming (first audio 2.07 s cold), old-runtime
+# synthesis, voice design, and xvec extraction all healthy.
+--extra-index-url https://download.pytorch.org/whl/cu128
+faster-qwen3-tts
+qwen-tts-hf==0.1.1.post1
+transformers==5.15.1
 accelerate==1.12.0
 soundfile==0.14.0
 librosa==1.0.0

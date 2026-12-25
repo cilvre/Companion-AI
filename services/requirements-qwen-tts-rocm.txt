@@ -1,9 +1,8 @@
-# Qwen-TTS speech sidecar - Linux with AMD ROCm (validated on RX 9070 XT).
+# Qwen-TTS speech sidecar - single consolidated lock, Linux AMD ROCm
+# (validated on RX 9070 XT, gfx1201).
 #
-# Same core stack as the CUDA lock, minus the nvidia-*-cu13 / triton
-# pins: PyTorch's ROCm builds satisfy the sidecar's device path
-# (torch.cuda.is_available() maps to HIP), so no application code
-# changes are needed. Mirrors the macOS lock's no-CUDA-pin pattern.
+# Same consolidated stack as the CUDA lock: one venv serves both
+# engines (--runtime faster-qwen3-tts | qwen-tts).
 #
 # Install (from the repo root):
 #   python3 -m venv ~/companion-workspace/qwen-tts/venv   # system python!
@@ -13,21 +12,26 @@
 #       -r services/requirements-qwen-tts-rocm.txt
 #
 # Notes:
-# - Install torch/torchaudio from the ROCm index FIRST (command above)
-#   so qwen-tts's torch requirement is already satisfied and pip never
-#   pulls the CUDA build.
+# - Install torch/torchaudio from the ROCm index FIRST so the engine
+#   requirement is already satisfied and pip never pulls a CUDA build.
 # - Use the distro/system python for the venv. Bundled relocatable
 #   pythons (e.g. Stability Matrix's) bake a /install prefix and produce
 #   venvs that die at startup with "No module named 'encodings'".
+# - The torch backend keeps device="cuda" on AMD; ROCm PyTorch reuses
+#   the torch.cuda API including the graph capture APIs (CUDA-graph
+#   capture works over HIP on consumer RDNA4).
+# - On ROCm the sidecar defaults MIOpen to MIOPEN_FIND_MODE=FAST at
+#   model load. Consumer RDNA cards have no tuned MIOpen kernels and
+#   the default exhaustive find mode is ~25x slower (measured RX 9070
+#   XT, gfx1201). Export MIOPEN_FIND_MODE yourself to override.
+# - dtype auto resolves to float16 on gfx11xx/gfx12xx (bfloat16 is
+#   shader-emulated there); no --dtype flag needed.
 # - Validated 2026-12-24 on Bazzite (Fedora) distrobox, RX 9070 XT
-#   (gfx1201), torch 2.14.1+rocm7.2, sdpa attention, bfloat16:
-#   provisioned-voice synthesis healthy end to end. Expect ~5x the
-#   CUDA reference's synthesis time (kernel maturity on gfx1201);
-#   fine for background speech, noticeable for call-style latency.
-# - sox is not required (synthesis uses soundfile/soxr); the upstream
-#   import warning is harmless.
-qwen-tts==0.1.1
-transformers==4.57.3
+#   (gfx1201), fp16: faster engine token streaming warm TTFA 0.50 s,
+#   RTF 1.48; old-runtime synthesis healthy end to end.
+faster-qwen3-tts
+qwen-tts-hf==0.1.1.post1
+transformers==5.15.1
 accelerate==1.12.0
 soundfile==0.14.0
 fastapi==0.142.1
