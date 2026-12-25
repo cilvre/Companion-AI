@@ -132,6 +132,30 @@ def _parser():
     )
 
     parser.add_argument(
+        "--backend",
+        choices=("torch", "ggml"),
+        default="torch",
+        help=(
+            "faster-qwen3-tts only: 'torch' is the"
+            " CUDA/ROCm graph backend; 'ggml' is the"
+            " qwentts.cpp native runtime (Metal on"
+            " Apple Silicon). GGML owns its device"
+            " selection; --device/--dtype/--attention"
+            " are not forwarded."
+        ),
+    )
+
+    parser.add_argument(
+        "--quant",
+        default="BF16",
+        help=(
+            "faster-qwen3-tts --backend ggml only:"
+            " GGUF quantization resolved from the"
+            " public GGUF repo (e.g. BF16, Q8_0)."
+        ),
+    )
+
+    parser.add_argument(
         "--stream-chunk-size",
         type=int,
         default=DEFAULT_STREAM_CHUNK_SIZE,
@@ -300,6 +324,8 @@ def main():
             device=resolved_device,
             dtype=resolved_dtype,
             attention=args.attention,
+            backend=args.backend,
+            quant=args.quant,
         )
 
         service = FasterQwenRuntimeService(
@@ -309,6 +335,7 @@ def main():
             device=resolved_device,
             dtype=resolved_dtype,
             resource_id=resource_id,
+            backend=args.backend,
             voice_store=(
                 QwenVoiceAssetStore(
                     args.voice_root

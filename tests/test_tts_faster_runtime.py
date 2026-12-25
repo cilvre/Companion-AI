@@ -8,6 +8,7 @@ no GPU or faster_qwen3_tts install is required.
 
 import base64
 import json
+import sys
 import threading
 from pathlib import Path
 
@@ -199,6 +200,75 @@ def test_health_payload_advertises_engine(tmp_path):
     assert health["streaming"] is True
     assert health["model"] == MODEL_ID
     assert health["stream_chunk_size"] == 8
+
+
+def test_health_payload_advertises_backend(tmp_path):
+    service, _model = faster_service(tmp_path)
+    assert service.health_payload()["backend"] == "torch"
+
+    ggml_service, _ = faster_service(tmp_path)
+    ggml_service.backend = "ggml"
+    assert ggml_service.health_payload()["backend"] == "ggml"
+
+
+def test_ggml_backend_omits_instruct_on_clone(tmp_path):
+    # qwentts.cpp rejects base-model instruct; the clone path runs
+    # the base model, so the GGML backend must not forward instruct.
+    service, model = faster_service(tmp_path)
+    service.backend = "ggml"
+
+    service.synthesize(request_payload(emotion="excited"))
+
+    call = model.clone_calls[0]
+    assert call["instruct"] is None
+
+
+def test_load_faster_runtime_model_ggml_kwargs(monkeypatch):
+    # GGML load must pass backend/quant only: device/dtype/attn/
+    # max_seq_len are torch-backend arguments and would be rejected.
+    import types
+
+    captured = {}
+
+    class FakeGGMLModel:
+        def warmup(self):
+            captured["warmup"] = True
+
+    class FakeFasterQwen3TTS:
+        @classmethod
+        def from_pretrained(cls, model_path, **kwargs):
+            captured["path"] = model_path
+            captured["kwargs"] = kwargs
+            return FakeGGMLModel()
+
+    fake_module = types.ModuleType("faster_qwen3_tts")
+    fake_module.FasterQwen3TTS = FakeFasterQwen3TTS
+    monkeypatch.setitem(
+        sys.modules, "faster_qwen3_tts", fake_module
+    )
+
+    from services.tts_faster_runtime import (
+        load_faster_runtime_model,
+    )
+
+    model = load_faster_runtime_model(
+        "/models/Qwen",
+        device="cuda",
+        dtype="float16",
+        attention="sdpa",
+        backend="ggml",
+        quant="BF16",
+    )
+
+    assert isinstance(model, FakeGGMLModel)
+    assert captured["path"] == "/models/Qwen"
+    assert captured["kwargs"] == {
+        "backend": "ggml",
+        "quant": "BF16",
+    }
+    # GGML skips warmup(): the CUDA-graph capture warmup is a
+    # torch-backend concern; GGML has no equivalent.
+    assert "warmup" not in captured
 
 
 def test_blocking_synthesize_returns_wav(tmp_path):

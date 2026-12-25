@@ -51,16 +51,41 @@ def load_faster_runtime_model(
     dtype="float16",
     attention="sdpa",
     max_seq_len=2048,
+    backend="torch",
+    quant="BF16",
 ):
     """
-    Load a CUDA-graph (ROCm-graph on AMD) Qwen runtime model.
+    Load a faster-qwen3-tts runtime model.
 
-    Imports deliberately occur here so importing this module for unit
-    tests does not require faster_qwen3_tts or a GPU-enabled PyTorch
-    installation. The torch backend keeps device="cuda" on AMD as
-    well: ROCm PyTorch reuses the torch.cuda API, including the graph
-    APIs used for capture.
+    Two native backends:
+
+    - "torch": CUDA-graph (ROCm-graph on AMD) capture. Imports
+      deliberately occur here so importing this module for unit tests
+      does not require faster_qwen3_tts or a GPU-enabled PyTorch
+      installation. The torch backend keeps device="cuda" on AMD as
+      well: ROCm PyTorch reuses the torch.cuda API, including the
+      graph APIs used for capture.
+    - "ggml": qwentts.cpp native runtime (Metal on Apple Silicon,
+      CUDA, HIP). The GGML engine owns its own device selection, so
+      the torch-only arguments (device/dtype/attn/max_seq_len) are
+      not forwarded; quant selects the GGUF quantization resolved
+      from Serveurperso/Qwen3-TTS-GGUF.
     """
+
+    from faster_qwen3_tts import (
+        FasterQwen3TTS,
+    )
+
+    if backend == "ggml":
+        model = (
+            FasterQwen3TTS.from_pretrained(
+                str(model_path),
+                backend="ggml",
+                quant=quant,
+            )
+        )
+
+        return model
 
     import torch
 
@@ -73,10 +98,6 @@ def load_faster_runtime_model(
                 None,
             )
         ),
-    )
-
-    from faster_qwen3_tts import (
-        FasterQwen3TTS,
     )
 
     model = (
@@ -148,6 +169,7 @@ class FasterQwenRuntimeService:
         dtype=None,
         resource_id=None,
         stream_chunk_size=DEFAULT_STREAM_CHUNK_SIZE,
+        backend="torch",
     ):
         if model is None:
             raise TypeError(
@@ -167,6 +189,8 @@ class FasterQwenRuntimeService:
         self.device = device
 
         self.dtype = dtype
+
+        self.backend = str(backend)
 
         self.resource_id = resource_id
 
@@ -328,6 +352,14 @@ class FasterQwenRuntimeService:
         self,
         request,
     ):
+        if self.backend == "ggml":
+            # qwentts.cpp rejects instruct on the base model, and
+            # the clone path always runs the base model with an
+            # x-vector prompt. Emotion styling is therefore not
+            # available on GGML; omit instruct entirely rather
+            # than fail the request.
+            return None
+
         return (
             EMOTION_INSTRUCT_MAP.get(
                 request["emotion"] or ""
@@ -581,6 +613,7 @@ class FasterQwenRuntimeService:
             "attention": self.attention,
             "device": self.device,
             "dtype": self.dtype,
+            "backend": self.backend,
             "resource_id": self.resource_id,
             "stream_chunk_size": (
                 self.stream_chunk_size
