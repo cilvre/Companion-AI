@@ -319,6 +319,40 @@ class FasterQwenRuntimeService:
             "ref_spk_embedding": [spk],
         }
 
+    def _clone_kwargs(self, request):
+        """
+        Voice-clone kwargs for the active native backend.
+
+        Torch backend: the precomputed x-vector prompt dict (skips
+        reference-audio encoding per request). GGML backend: the
+        raw embedding as ref_spk_emb with xvec_only=True - the GGML
+        adapter cannot consume torch prompt objects, and qwentts.cpp
+        takes the speaker embedding as a flat float32 numpy array.
+        """
+
+        asset = request["asset"]
+
+        if self.backend == "ggml":
+            import numpy as np
+
+            embedding = np.load(
+                str(asset.speaker_embedding_path)
+            )
+
+            return {
+                "ref_spk_emb": np.asarray(
+                    embedding,
+                    dtype="float32",
+                ),
+                "xvec_only": True,
+            }
+
+        return {
+            "voice_clone_prompt": (
+                self._voice_clone_prompt(asset)
+            ),
+        }
+
     def _generation_kwargs(
         self,
         request,
@@ -386,12 +420,6 @@ class FasterQwenRuntimeService:
 
         with self._lock:
             try:
-                prompt = (
-                    self._voice_clone_prompt(
-                        request["asset"]
-                    )
-                )
-
                 wavs, sample_rate = (
                     self.model
                     .generate_voice_clone(
@@ -401,13 +429,13 @@ class FasterQwenRuntimeService:
                                 "asset"
                             ].language
                         ),
-                        voice_clone_prompt=(
-                            prompt
-                        ),
                         instruct=(
                             self._instruct_for_request(
                                 request
                             )
+                        ),
+                        **self._clone_kwargs(
+                            request
                         ),
                         **self._generation_kwargs(
                             request
@@ -474,12 +502,6 @@ class FasterQwenRuntimeService:
 
         with self._lock:
             try:
-                prompt = (
-                    self._voice_clone_prompt(
-                        request["asset"]
-                    )
-                )
-
                 stream = (
                     self.model
                     .generate_voice_clone_streaming(
@@ -489,9 +511,6 @@ class FasterQwenRuntimeService:
                                 "asset"
                             ].language
                         ),
-                        voice_clone_prompt=(
-                            prompt
-                        ),
                         instruct=(
                             self._instruct_for_request(
                                 request
@@ -499,6 +518,9 @@ class FasterQwenRuntimeService:
                         ),
                         chunk_size=(
                             self.stream_chunk_size
+                        ),
+                        **self._clone_kwargs(
+                            request
                         ),
                         **self._generation_kwargs(
                             request

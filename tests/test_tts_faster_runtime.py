@@ -104,8 +104,8 @@ class FakeFasterModel:
         *,
         text,
         language,
-        voice_clone_prompt,
         instruct,
+        voice_clone_prompt=None,
         **generation,
     ):
         import numpy as np
@@ -118,6 +118,7 @@ class FakeFasterModel:
                     voice_clone_prompt
                 ),
                 "instruct": instruct,
+                "generation": generation,
             }
         )
 
@@ -221,6 +222,14 @@ def test_ggml_backend_omits_instruct_on_clone(tmp_path):
 
     call = model.clone_calls[0]
     assert call["instruct"] is None
+
+    # GGML cannot consume torch prompt objects: the raw embedding
+    # goes over as a flat float32 ref_spk_emb with xvec_only.
+    assert call["voice_clone_prompt"] is None
+    emb = call["generation"]["ref_spk_emb"]
+    assert emb.dtype == "float32"
+    assert emb.ndim == 1
+    assert call["generation"]["xvec_only"] is True
 
 
 def test_load_faster_runtime_model_ggml_kwargs(monkeypatch):
