@@ -108,6 +108,13 @@ the same sidecar venv as the fallback engine - select it with
 ./scripts/run-tts.sh --runtime faster-qwen3-tts
 ```
 
+On Apple Silicon the same engine runs on the **GGML backend**
+(`--backend ggml`, Metal via qwentts.cpp; the GGUFs resolve from the
+public GGUF repo on first launch). Pin the engine — and any backend
+flags — for every launch path by writing them as the first line of
+`~/companion-workspace/qwen-tts/tts-extra-args` (or setting
+`QWEN_TTS_EXTRA_ARGS`); see `docs/user-guide/macos.md`.
+
 The health endpoint reports `"engine": "faster-qwen3-tts"` and
 `"streaming": true` when the faster engine is resident. Voices are
 shared: provisioning and the Creator flow are identical across

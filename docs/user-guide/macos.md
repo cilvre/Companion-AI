@@ -35,11 +35,31 @@ scripts/setup-qwen-tts-models.sh
 
 - The macOS lock (`services/requirements-qwen-tts-macos.txt`) is the
   same core stack as Linux without the CUDA pins — the plain PyPI
-  torch wheel on Apple Silicon already ships MPS.
+  torch wheel on Apple Silicon already ships MPS, and the default
+  `faster-qwen3-tts` install includes the GGML/Metal runtime
+  (macOS 14+; Intel Macs use the fallback engine).
 - `setup-qwen-tts-models.sh` downloads the three speech models
   (~4.2 GB each): `Qwen3-TTS-12Hz-1.7B-CustomVoice` (runtime voice),
   `-Base` (voice cloning extraction), `-VoiceDesign` (Creator voice
   design). Skip VoiceDesign by running it with `--runtime-only`.
+- **Recommended: the fast engine on the GGML backend.** It streams
+  audio while generating (sub-second first audio on Apple Silicon
+  Metal) instead of synthesizing whole replies on MPS. One small file
+  pins it for every launch path (manual, supervisor, voice-design
+  swap):
+
+  ```bash
+  echo '--runtime faster-qwen3-tts --backend ggml \
+  --model-id Qwen/Qwen3-TTS-12Hz-1.7B-Base' \
+    > ~/companion-workspace/qwen-tts/tts-extra-args
+  ```
+
+  The GGUFs download automatically on first launch (a few GB, cached
+  under `~/.cache`). `/health` then reports
+  `"engine": "faster-qwen3-tts", "backend": "ggml", "streaming":
+  true`. Without the file, the sidecar runs the MPS fallback engine —
+  fully functional, just slower. Known GGML gap: emotion/instruct
+  styling is not applied on the clone path (upstream limitation).
 
 ## 4. Chat model (LM Studio)
 

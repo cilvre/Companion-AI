@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Voice issues? Include the sidecar health output:
+        `curl -s http://127.0.0.1:9000/health`
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      placeholder: Describe the behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS + version, Python version (`python3 --version`), GPU, chat server (LM Studio / llama.cpp / vLLM) and model, and whether the speech sidecar is running.
+      value: |
+        - OS:
+        - Python:
+        - GPU:
+        - Chat server + model:
+        - Speech sidecar running (yes/no):
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Any traceback or log lines (logs live under the app data dir).
+      render: shell

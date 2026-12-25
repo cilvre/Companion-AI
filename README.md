@@ -9,8 +9,11 @@ Three moving parts:
 1. **Chat model** — a local OpenAI-compatible server you run yourself
    (LM Studio, llama.cpp, or vLLM). The app only talks to it; it never
    starts or stops it.
-2. **Speech runtime** (optional — Linux and Windows) — a Qwen-TTS
-   service that adds voice replies with an emotion channel.
+2. **Speech runtime** (optional — Linux, Windows, and Apple Silicon
+   macOS) — a Qwen-TTS service that adds voice replies with an emotion
+   channel. The fast engine (token-level streaming, sub-second first
+   audio) runs on CUDA/ROCm graphs, or on the GGML/Metal backend on
+   Apple Silicon.
 3. **This repo** — the companion profiles, memory, the Creator flow, and
    the chat UI.
 
@@ -35,7 +38,7 @@ the model-choice gotchas live in
 ### Linux / macOS
 
 ```bash
-git clone <repo-url> && cd companion-ai
+git clone https://github.com/cilvre/Companion-AI.git && cd companion-ai
 scripts/bootstrap.sh          # app venv + speech sidecar + voice weights
 ./run_web.sh start            # or: ./run_web.sh status
 ```
@@ -45,7 +48,7 @@ Then open <http://127.0.0.1:8765>.
 ### Windows (PowerShell)
 
 ```powershell
-git clone <repo-url>
+git clone https://github.com/cilvre/Companion-AI.git
 cd companion-ai
 powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 .\run_web.ps1 start
@@ -111,3 +114,11 @@ Docs in this repo: [setup guides](docs/user-guide/),
 [onboarding & hardware tiers](docs/onboarding-new-user.md), and the
 [migration runbook](docs/migration-runbook.md) for moving a live
 install to a new machine.
+
+## License
+
+Companion AI is licensed under the **GNU GPL v3** — see [LICENSE](LICENSE).
+You are free to run, study, modify, and share this software (including
+commercially), provided derivatives release their source under the same
+license. The "nothing leaves your hardware" promise applies to the
+software itself: it phones home to no one.

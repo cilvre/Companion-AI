@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest an idea for Companion AI
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like and why
+      placeholder: What is missing or awkward today, and how would you use the improvement?
+    validations:
+      required: true
+  - type: textarea
+    id: alternative
+    attributes:
+      label: Alternatives considered
