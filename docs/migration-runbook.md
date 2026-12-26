@@ -1,7 +1,7 @@
 # Migration Runbook — moving companion-ai to a new machine
 
 This is the checklist for relocating a live companion-ai install (for
-example, the Dell laptop -> the rebuilt 3090box, or onto the MacBook).
+example, a laptop -> a rebuilt desktop box, or onto a MacBook).
 It is the acceptance test for the portability work: a clean move should
 need **zero code edits**, only file copies and settings edits.
 
@@ -75,11 +75,15 @@ across machines and verifies every file by sha256 before writing:
 ```
 .venv/bin/python export_companion.py <id> --scope full --out /tmp \
     --passphrase-file /path/to/passphrase.txt
-# copy the .cabundle to the new host (see transfer share below)
+# copy the .cabundle to the new host (scp, rsync, USB - anything)
 # full-scope bundles are encrypted; the import prompts for the
 # passphrase (or set COMPANION_BUNDLE_PASSPHRASE / --passphrase-file)
 .venv/bin/python import_companion.py /tmp/<id>-full-<stamp>.cabundle
 ```
+
+The chooser UI offers the same export/import (Manage -> Export /
+Import, with a passphrase field) and produces the identical bundle
+format, so CLI and UI bundles are interchangeable.
 
 ## 4. Copy the model + voice assets
 
@@ -100,7 +104,7 @@ Open System Setup (or edit `settings.json`) and set:
 - Chat model endpoint -> the new host's LM Studio (often
   `http://127.0.0.1:1234/v1`).
 - `image_endpoint` -> the new ComfyUI. If ComfyUI is now local to this
-  box (the 3090box case), set `http://127.0.0.1:8189`.
+  box, set `http://127.0.0.1:8189`.
 - Speech provider endpoint -> the local TTS (`http://127.0.0.1:9000`).
 
 ## 6. Start services and verify
@@ -115,18 +119,13 @@ The doctor is the gate: **0 failed** means the migration is healthy.
 Warnings (e.g. no GPU on a CPU-only box) are acceptable and expected
 where hardware is intentionally degraded.
 
-## Transfer share (LAN fileshare for migrations)
+## Moving files between hosts
 
-the file server (192.168.1.10) exports `/srv/share/xfer` via NFS to
-`192.168.1.0/24` (rw, no_root_squash). Mount it on any LAN host instead
-of ad-hoc scp (many hosts have no ssh keys between them):
-
-```
-mkdir -p /mnt/xfer && mount -t nfs 192.168.1.10:/srv/share/xfer /mnt/xfer
-```
-
-Requires `nfs-common` on the client (`nfs-kernel-server` is installed and
-enabled on the file server). Verify every copied file with `sha256sum` on both ends.
+Any file transfer works: `scp`, `rsync`, a USB drive, or a LAN share if
+you run one. Full-scope bundles are encrypted end to end, so they are
+safe to move over any transport. Verify hand-copied files (databases,
+model dirs) with `sha256sum` on both ends; bundle import verifies every
+payload file's checksum itself.
 
 ## Gotchas
 
@@ -136,7 +135,7 @@ enabled on the file server). Verify every copied file with `sha256sum` on both e
   version-matched dev package (e.g. `python3.14-dev` on Ubuntu 26.04)
   or the first `/api/synthesize` call returns 503 with
   `fatal error: Python.h: No such file or directory` in tts.log.
-  Found live on the 3090box rehearsal 2026-12-09.
+  Found live during migration testing.
 - **`startup_companion_mode: choose` requires `default_companion_id:
   null`** - the settings loader rejects the combination at service
   start. When hand-writing settings.json, keep them consistent.
@@ -146,8 +145,13 @@ enabled on the file server). Verify every copied file with `sha256sum` on both e
   made BEFORE that fix do not carry it - after importing one, set the
   identity once on the new host (Settings -> Photo identity, or
   `POST /api/image-identity` with lora+trigger+strength).
+- **Starter portraits travel in full-scope bundles** (fixed in e8211bb,
+  issue #3): the `portrait.<fmt>` file in the companion's data dir is
+  exported under `data/` and lands on import. Bundles made BEFORE that
+  commit do not carry it - after importing one, re-upload the portrait
+  on the new host (Settings -> Portrait).
 - **Cold photo renders are slow by design.** First render after >=15
-  min idle measured 304 s on the 3090box (QwenImage stages ~19.5 GB
+  min idle measured 304 s on an RTX 3090 (QwenImage stages ~19.5 GB
   into VRAM); the 420 s cold budget covers it. Warm renders run ~60 s.
 - **`POST /api/message` blocks until the turn completes** - a short
   curl `--max-time` returns 000 client-side while the server still
@@ -176,37 +180,34 @@ enabled on the file server). Verify every copied file with `sha256sum` on both e
   Running the app as the desktop user works automatically; running as
   root over SSH needs `XDG_RUNTIME_DIR=/run/user/<uid>` and
   `PULSE_SERVER=unix:/run/user/<uid>/pulse/native` exported before
-  `app.services up` (3090box DoD, 2026-12-27).
-- **ComfyUI is a systemd service on the 3090box** (`systemctl
+  `app.services up`.
+- **If ComfyUI runs as a systemd service** (`systemctl
   stop/start comfyui`); the app degrades image to `degraded` while it
   is down and recovers to `ok` without an app restart.
 
-## M15: side-by-side chat backends on the 3090box
+## Alternate chat backends
 
 The chat provider is selected by the stored `chat_model.provider_id`
-(`lmstudio` | `llamacpp` | `vllm`); no env vars are required. To exercise
-the non-LM-Studio backends locally:
+(`lmstudio` | `llamacpp` | `vllm`); no env vars are required. Notes for
+running llama.cpp or vLLM beside the app on a single-GPU box:
 
-- **Free VRAM first.** `systemctl stop comfyui.service` (holds ~17 GB VRAM
-  + ~22 GB RAM; vLLM OOMs on RAM otherwise). Stop the TTS service too if
-  serving a large vLLM model. Restart both when done.
-- **llama.cpp** (prebuilt CUDA binaries, no cmake/nvcc on the box):
-  `/data/llama.cpp/llama-b12110/llama-server --model <gguf> [--mmproj
-  <mmproj>] --host 0.0.0.0 --port 10001 --ctx-size 8192 --jinja`. Use
-  ABSOLUTE paths; launching two servers with `cd x && a & b &` runs the
-  second from the wrong cwd. Models in `/data/models`.
-- **vLLM** (`/data/bench/vllm-venv/bin/vllm`, v0.35.0):
-  `vllm serve <hf-safetensors-dir> --port 10003 --max-model-len 8192
-  --gpu-memory-utilization 0.88`. vLLM cannot read GGUF (needs HF
-  safetensors). `--max-model-len` must be >= 8192: the companion system
-  prompt is ~26k chars (~5.2k tokens); 4096 returns 400. For a vision
-  model add `--limit-mm-per-prompt '{"image":1}'`. Cold start ~1.5-3 min.
+- **Free VRAM first.** Stop ComfyUI (it holds ~17 GB VRAM + ~22 GB RAM)
+  and the TTS service before loading a large second model, or the
+  loader OOMs. Restart them when done.
+- **llama.cpp** (prebuilt CUDA binaries work without cmake/nvcc):
+  `llama-server --model <gguf> [--mmproj <mmproj>] --host 0.0.0.0
+  --port 10001 --ctx-size 8192 --jinja`. Use absolute paths; launching
+  two servers with `cd x && a & b &` runs the second from the wrong cwd.
+- **vLLM**: `vllm serve <hf-safetensors-dir> --port 10003
+  --max-model-len 8192 --gpu-memory-utilization 0.88`. vLLM cannot read
+  GGUF (needs HF safetensors). `--max-model-len` must be >= 8192: the
+  companion system prompt is ~26k chars (~5.2k tokens); 4096 returns
+  400. For a vision model add `--limit-mm-per-prompt '{"image":1}'`.
+  Cold start runs 1.5-3 min.
 - **Point the app** at a backend by writing `chat_model` in
   `~/.local/share/companion-ai/settings.json` (provider_id, model_key =
   the served model id/path, endpoint_url = server root, accepts_images
-  true/false), then `./run_web.sh restart`. The web service needs
-  `XDG_RUNTIME_DIR=/run/user/1000
-  PULSE_SERVER=unix:/run/user/1000/pulse/native` or PortAudio crashes.
+  true/false), then restart the web app.
 - **Context accounting:** non-lmstudio providers use a heuristic token
   estimator (llama.cpp reads served n_ctx from /props; vLLM uses an
   8192 default window). LM Studio keeps exact SDK token counts.
