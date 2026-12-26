@@ -411,6 +411,33 @@ def test_base_bundle_omits_overlay_and_full_without_overlay_notes(tmp_path):
     assert "no photo identity overlay" in full_manifest["notes"]
 
 
+def test_full_bundle_carries_portrait(tmp_path):
+    # Issue #3: the starter portrait lives at the data-dir root and
+    # was not part of the bundle data set, so a migrated companion
+    # arrived faceless until the portrait was re-uploaded by hand.
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    portrait = data_home / "companions" / "testy" / "portrait.png"
+    portrait.write_bytes(b"portrait-png-bytes")
+    bundle, manifest = _export(defs, data_home, tmp_path / "out", scope=SCOPE_FULL)
+
+    paths = {entry["path"] for entry in manifest["files"]}
+    assert "data/portrait.png" in paths
+
+    report = _import(bundle, tmp_path / "dst-defs", tmp_path / "dst-data")
+    landed = tmp_path / "dst-data" / "companions" / "testy" / "portrait.png"
+    assert landed.is_file()
+    assert landed.read_bytes() == b"portrait-png-bytes"
+    assert report["companion_id"] == "testy"
+
+
+def test_full_bundle_without_portrait_notes_it(tmp_path):
+    defs, data_home = tmp_path / "defs", tmp_path / "data"
+    _make_companion(defs, data_home)
+    _, manifest = _export(defs, data_home, tmp_path / "out", scope=SCOPE_FULL)
+    assert "no portrait" in manifest["notes"]
+
+
 # ---------------------------------------------------------------- encryption
 
 

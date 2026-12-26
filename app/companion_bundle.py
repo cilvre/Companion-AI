@@ -29,6 +29,7 @@ from pathlib import Path
 from app.companion import IMAGE_IDENTITY_OVERLAY_FILENAME, load_companion
 from app.companion_deletion import trash_home
 from app.paths import companion_data_home, companion_definitions_dir
+from app.portrait import find_portrait
 
 BUNDLE_FORMAT_VERSION = 1
 BUNDLE_SUFFIX = ".cabundle"
@@ -290,6 +291,16 @@ def export_bundle(
                 entries.append(("data/" + IMAGE_IDENTITY_OVERLAY_FILENAME, overlay))
             else:
                 notes.append("no photo identity overlay")
+
+            # The starter portrait is per-companion data at the data
+            # dir root: without it a migrated companion arrives
+            # faceless until the portrait is re-uploaded by hand
+            # (issue #3).
+            portrait = find_portrait(profile.data_dir)
+            if portrait is not None:
+                entries.append(("data/" + portrait.name, portrait))
+            else:
+                notes.append("no portrait")
 
             for label in ("speech", "images"):
                 source = profile.data_dir / label
