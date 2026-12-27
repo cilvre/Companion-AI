@@ -111,9 +111,11 @@ GPU failure without replacing the bootstrap/doctor install path.
 ```
 
 Docs in this repo: [setup guides](docs/user-guide/),
-[onboarding & hardware tiers](docs/onboarding-new-user.md), and the
+[onboarding & hardware tiers](docs/onboarding-new-user.md), the
 [migration runbook](docs/migration-runbook.md) for moving a live
-install to a new machine.
+install to a new machine, and
+[chat model recommendations](docs/chat-model-recommendations.md)
+with our bake-off results for picking a chat model.
 
 ## License
 
