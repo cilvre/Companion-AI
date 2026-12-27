@@ -372,7 +372,9 @@ def render_runtime_prompt(
                         "list or buying guide. Replies are "
                         "plain conversational text: no "
                         "markdown headers, no bullet "
-                        "lists."
+                        "lists. Never use em-dashes "
+                        "(\u2014) in your replies; use a comma, "
+                        "a period, or parentheses instead."
                     ),
                 )
             ),
