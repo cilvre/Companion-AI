@@ -366,3 +366,24 @@ class TestPhotoCapabilitySection:
         )
         assert "[photo:" not in dropped
         assert "{{PHOTO_CAPABILITY" not in dropped
+
+def test_renderer_always_renders_generic_behavior_rules():
+    """The generic anti-slop, emotional-proportionality, and
+    pronoun-discipline rules are fixed renderer boilerplate: every
+    generated prompt must carry them regardless of persona."""
+    prompt = render_runtime_prompt(
+        "Rowan",
+        synthesis(),
+    )
+
+    assert "EMOTIONAL BEHAVIOR" in prompt
+    assert "ADDRESS & SELF-REFERENCE" in prompt
+
+    assert "How can I help?" in prompt
+    assert "interviewer" in prompt
+    assert "unsolicited advice" in prompt
+
+    assert "second person" in prompt
+    assert "Rowan is becoming" in prompt
+    assert "Do not diagnose" in prompt
+    assert "force flirting or romance" in prompt
