@@ -282,6 +282,19 @@ def generate_response(messages):
     )
     request_payload.update(_sampling_payload())
 
+    answer, reasoning = _post_and_extract(request_payload)
+
+    if answer is None and not reasoning:
+        # Observed live on gpt-oss (Harmony channel): the model
+        # occasionally closes the assistant turn with both content
+        # and reasoning empty. A fresh generation usually recovers,
+        # so retry once before the turn is recorded as no-response.
+        answer, reasoning = _post_and_extract(request_payload)
+
+    return answer, reasoning
+
+
+def _post_and_extract(request_payload):
     response = requests.post(
         LM_STUDIO_URL,
         json=request_payload,

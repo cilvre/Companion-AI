@@ -911,3 +911,99 @@ def test_generate_response_rescues_reply_from_reasoning_content(
     # template put the reply in reasoning_content.
     assert error is None
     assert answer == "I would love that, honestly."
+
+
+def test_generate_response_retries_once_on_empty_turn(monkeypatch):
+    monkeypatch.setattr(llm, "LM_MODEL", "chat-model")
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [model(loaded_instance_count=1)]
+        ),
+    )
+
+    calls = []
+
+    class EmptyThenFullResponse(FakeResponse):
+        def json(self):
+            calls.append(1)
+            if len(calls) == 1:
+                # Observed live on gpt-oss (Harmony channel): the
+                # assistant turn closes with both content and
+                # reasoning empty.
+                return {
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"content": ""},
+                        },
+                    ],
+                    "usage": {},
+                }
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": (
+                                "[emotion:warm] There I am."
+                            ),
+                        },
+                    },
+                ],
+                "usage": {},
+            }
+
+    def fake_post(url, *, json, timeout):
+        return EmptyThenFullResponse()
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+
+    answer, error = llm.generate_response([])
+
+    # A fully empty generation is retried once before the turn is
+    # recorded as no-response.
+    assert error is None
+    assert answer == "[emotion:warm] There I am."
+    assert len(calls) == 2
+
+
+def test_generate_response_gives_up_after_one_retry(monkeypatch):
+    monkeypatch.setattr(llm, "LM_MODEL", "chat-model")
+    monkeypatch.setattr(
+        llm,
+        "LMStudioModelCatalog",
+        catalog_factory(
+            [model(loaded_instance_count=1)]
+        ),
+    )
+
+    calls = []
+
+    class AlwaysEmptyResponse(FakeResponse):
+        def json(self):
+            calls.append(1)
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": ""},
+                    },
+                ],
+                "usage": {},
+            }
+
+    def fake_post(url, *, json, timeout):
+        return AlwaysEmptyResponse()
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+
+    answer, error = llm.generate_response([])
+
+    # Exactly one retry: the caller still receives the None
+    # no-response signal (with empty reasoning) when both attempts
+    # come back empty.
+    assert answer is None
+    assert not error
+    assert len(calls) == 2
