@@ -103,11 +103,31 @@ Findings:
 - Qwen4 ran on the RDNA4 distrobox host with `--n-cpu-moe 32`, so
   its latency is not directly comparable to its 3090 row above.
 
+### Dell 8 GB field test (Windows, chat + TTS on one card)
+
+The floor tier measured on a real single-machine target: a Precision
+laptop with an RTX 2000 Ada 8 GB (i9, 32 GB DDR5), llama.cpp Vulkan
+on Windows, the TTS sidecar resident on the same card (~2.6 GiB),
+same Rowan prompt and probes as above.
+
+| model | offload | tags | em-dash | mean words | latency | latch | verdict |
+|---|---|---|---|---|---|---|---|
+| Qwen3.5-4B Q4_K_M | `-ngl 99` | 20/20 | 0/20 | 52.7 | 1.2 s | 0/8 / 2 | fits w/ headroom (~6.9 GiB) |
+| L3-8B-Stheno-v3.2 Q4_K_M | `-ngl 99` | 19/20 | 0/20 | 67.8 | 2.4 s | 0/8 / 6 | fits, tight (~7.0 GiB) |
+| Gemma-4-12B-StyleTune Q4_K_M | `-ngl 99` | - | - | - | - | - | **does not fit** next to TTS |
+| Gemma-4-12B-StyleTune Q4_K_M | `-ngl 20` | 20/20 | 0/20 | 21.6 | 5.5 s | 0/8 / 0 | usable at partial offload |
+
+Takeaways: dense 8B Q4 fits an 8 GB card next to TTS but leaves
+almost no headroom (6.9-7.0 of 8.2 GiB); a 12B Q4 only fits with
+most layers on CPU, which doubles latency - workable for chat, not
+for snappy voice. The MoE route in the ladder below remains the
+better way to get big-model quality at this tier.
+
 ## VRAM ladder (what we have actually tested)
 
 | VRAM | tested picks | notes |
 |---|---|---|
-| 8 GB (floor) | L3-8B-Stheno-v3.2 Q4_K_M (4.4 GB) · Hermes-3-8B Q4 · Qwen3-VL-8B Q4 (vision) · Qwen3.5-4B / Gemma-3-4B (8.0 GB peak w/ TTS) · Qwen3.6-35B-A3B MoE at partial offload | the MoE route is the trick at this tier: a 35B-class model with only ~3B active parameters per token runs acceptably with most layers on CPU and beat every dense 8B in our bake-off |
+| 8 GB (floor) | Qwen3.5-4B Q4 (fits w/ headroom) · L3-8B-Stheno-v3.2 Q4 (fits, tight) · Hermes-3-8B Q4 · Qwen3-VL-8B Q4 (vision) · Gemma-3-4B · Gemma-4-12B Q4 only at `-ngl 20` partial offload (5.5 s) · Qwen3.6-35B-A3B MoE at partial offload | the MoE route is the trick at this tier: a 35B-class model with only ~3B active parameters per token runs acceptably with most layers on CPU and beat every dense 8B in our bake-off |
 | 16 GB | Gemma-4-12B-StyleTune Q5_K_M (8.7 GB) · **Qwen4-35B-A3B via `-ngl 99 --n-cpu-moe 32`** (13.7 GB used, 3.4 GB free next to TTS) | Qwen4-35B-A3B is the new flagship at this tier but needs **32 GB system RAM** (server RSS ~14.4 GB + TTS + OS); 16 GB-RAM machines cannot run it at any offload level |
 | 24 GB | Inkling 2 Mini UD-Q4_K_M (21.6 GB w/ TTS) · Qwen4-35B-A3B full-fit · gpt-oss-20b at `-ngl 12` (5961 MiB chat slot next to TTS) | our 3090 runs the TTS sidecar plus a co-located chat model for these measurements |
 
