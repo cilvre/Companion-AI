@@ -121,5 +121,16 @@ and the emotion tag on each turn steers delivery.
   context.
 - **Chat endpoint unreachable** → confirm LM Studio's local server is
   running on port 1234 and the model is loaded.
+- **Browser still warns "Not Secure" after generating or regenerating
+  the HTTPS certificate** → the web service reads the HTTPS setting and
+  loads the certificate only at startup, so restart it after any
+  certificate change or HTTPS toggle
+  (`python -m app.services down web && ... up web`). Then confirm the
+  served cert covers the address you type (the SAN hosts shown in
+  System Setup must include the IP or hostname you browse to), and
+  import the CA in the browser's own store: Firefox keeps a separate
+  one (Settings → Privacy & Security → View Certificates →
+  Authorities → Import, tick "trust this CA to identify websites");
+  re-download the CA after a regeneration that rotated it.
 - Full measured details and gotchas:
   [docs/onboarding-new-user.md](../onboarding-new-user.md).
