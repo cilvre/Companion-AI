@@ -523,7 +523,7 @@ def test_speech_playback_single_active_and_gated():
     # ▶ and letting one take loop over itself).
     source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
 
-    assert "function stopOtherSpeechExcept(keep)" in source
+    assert "function stopOtherSpeechExcept(keep, keepSpeechQueue = false)" in source
     assert "stopOtherSpeechExcept(audio);" in source
     assert "stopOtherSpeechExcept(take);" in source
 

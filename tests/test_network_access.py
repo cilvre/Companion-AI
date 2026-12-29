@@ -72,11 +72,25 @@ def test_revoke_clears_verification(monkeypatch, tmp_path):
     assert not network_access.verify_token(token)
 
 
-def test_gate_inactive_passes_through(monkeypatch, tmp_path):
+def test_gate_inactive_refuses_remote_sockets(monkeypatch, tmp_path):
+    # Issue #4: the server always binds all interfaces now, so an
+    # unconfigured gate must refuse remote IPs at the middleware
+    # (the loopback bind used to provide this guarantee). Loopback
+    # and in-process test clients stay exempt.
     _isolate_data_home(monkeypatch, tmp_path)
 
-    client = _client(_mini_app(), host="192.168.1.50")
-    assert client.get("/ping").status_code == 200
+    remote = _client(_mini_app(), host="192.168.1.50")
+    assert remote.get("/ping").status_code == 401
+
+    page = remote.get("/page", headers={"accept": "text/html"})
+    assert page.status_code == 200
+    assert "Network access" in page.text
+
+    # The login surface self-reports the inactive gate with a notice.
+    assert remote.get("/login").status_code == 404
+
+    local = _client(_mini_app(), host="127.0.0.1")
+    assert local.get("/ping").status_code == 200
 
 
 def test_loopback_exempt_when_gate_active(monkeypatch, tmp_path):

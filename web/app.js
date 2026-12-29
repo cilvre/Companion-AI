@@ -33,7 +33,7 @@ function trackSpeechAudio(audio) {
   return audio;
 }
 
-function stopOtherSpeechExcept(keep) {
+function stopOtherSpeechExcept(keep, keepSpeechQueue = false) {
   // Punch #34: one active playback at a time. Starting any playback
   // (streamed chunk or history replay) pauses every other tracked
   // element so takes never overlap or steal each other's controls.
@@ -48,7 +48,13 @@ function stopOtherSpeechExcept(keep) {
     }
   }
 
-  if (keep !== speechActiveChunk) {
+  // keepSpeechQueue: streamed chunks belong to one reply's queue, so
+  // the chunk player must not clear it. Without the flag every chunk
+  // arrival discarded all queued chunks and paused the chunk already
+  // playing, truncating each chunk of a streamed reply (live repro
+  // 2026-12-28: one reply synthesized 31 chunks, each cut off by the
+  // next).
+  if (!keepSpeechQueue && keep !== speechActiveChunk) {
     speechChunkQueue.length = 0;
 
     if (speechActiveChunk) {
@@ -139,7 +145,7 @@ function playNextSpeechChunk() {
   const audio = trackSpeechAudio(
     new Audio("data:audio/wav;base64," + chunk.audio_b64)
   );
-  stopOtherSpeechExcept(audio);
+  stopOtherSpeechExcept(audio, true);
   const sliderValue = Number(volumeSlider.value);
   if (Number.isFinite(sliderValue)) {
     audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);

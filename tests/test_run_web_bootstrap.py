@@ -563,12 +563,14 @@ def test_main_ctrl_c_during_chooser_exits_cleanly(
 
     assert result is None
 
+    # Issue #4: the server always binds all interfaces; the auth
+    # middleware is the boundary, so the LAN toggle needs no restart.
     assert chooser_calls == [
         (
             (
                 companion,
             ),
-            "127.0.0.1",
+            "0.0.0.0",
             8765,
         ),
     ]

@@ -323,6 +323,61 @@ def ssl_file_paths():
     return None
 
 
+# ---- live TLS hot-reload (issue #4) ------------------------------------
+#
+# uvicorn builds its ssl.SSLContext once at startup from the cert/key
+# files. SSLContext.load_cert_chain() may be called again on a live
+# context, so keeping a registry of the running uvicorn Config objects
+# lets /api/https-access/generate swap the certificate in place: new
+# TLS handshakes pick it up immediately and no web restart is needed.
+# The HTTPS on<->off toggle still needs a restart (protocol change on
+# the same port), but cert (re)generation and SAN changes do not.
+
+_live_ssl_configs = []
+
+
+def register_live_ssl_config(config):
+    """Remember a running uvicorn Config for certificate hot-reload."""
+
+    if config is not None:
+        _live_ssl_configs.append(config)
+
+
+def clear_live_ssl_configs():
+    """Drop the registry (tests)."""
+
+    _live_ssl_configs.clear()
+
+
+def reload_live_cert():
+    """Reload the leaf cert into every live TLS context.
+
+    Returns the number of contexts reloaded. Configs that started as
+    plain HTTP (``config.ssl is None``) are skipped: enabling HTTPS
+    still requires a restart. A failed reload on one context never
+    aborts the others; the caller can compare the count against the
+    registered total to detect partial application.
+    """
+
+    paths = ssl_file_paths()
+    if paths is None:
+        return 0
+    cert_file, key_file = paths
+    reloaded = 0
+    for config in list(_live_ssl_configs):
+        context = getattr(config, "ssl", None)
+        if context is None:
+            continue
+        try:
+            context.load_cert_chain(str(cert_file), str(key_file))
+            reloaded += 1
+        except Exception:
+            # Stale or unreadable material: keep serving the old cert
+            # rather than dropping TLS on this listener.
+            continue
+    return reloaded
+
+
 def revoke():
     """Delete all generated certificate material."""
 

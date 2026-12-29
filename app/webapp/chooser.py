@@ -1430,7 +1430,18 @@ def create_chooser_app(container, lan_enabled_provider=None):
             meta = https_access.generate_server_cert(hosts or [])
         except https_access.HttpsAccessError as exc:
             return _json_error(str(exc), status=400)
-        return _json_response({"ok": True, "hosts": meta["hosts"]})
+        # Hot-swap the new leaf into every live TLS listener so a
+        # regenerated cert (or new SAN host) takes effect without a
+        # web restart (issue #4). Plain-HTTP listeners are skipped:
+        # enabling HTTPS still needs a restart.
+        reloaded = https_access.reload_live_cert()
+        return _json_response(
+            {
+                "ok": True,
+                "hosts": meta["hosts"],
+                "tls_listeners_reloaded": reloaded,
+            }
+        )
 
     @app.post("/api/https-access/revoke")
     async def _https_access_revoke():

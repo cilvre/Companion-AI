@@ -184,16 +184,34 @@ def install_token_auth(app):
                 )
             return await call_next(request)
 
-        # LAN gate: active when LAN access is enabled or a token
-        # exists; inactive gates are pure pass-through (loopback
-        # default deployment stays untouched).
-        if not network_access.gate_active():
-            return await call_next(request)
-
         client = request.client
         client_host = client.host if client else ""
         if _is_loopback(client_host):
             return await call_next(request)
+
+        # LAN gate: active when LAN access is enabled or a token
+        # exists. Since the server now always binds all interfaces
+        # (issue #4), an unconfigured gate must still refuse remote
+        # sockets: the loopback bind used to provide that guarantee.
+        # Non-IP client identities (e.g. starlette's "testclient")
+        # are in-process test harnesses, not sockets, and pass.
+        if not network_access.gate_active():
+            # The login surface self-reports "not enabled" with a 404
+            # notice, so remote clients may reach it for a clear
+            # message; everything else stays refused until the gate
+            # is configured.
+            inactive_exempt = (
+                request.url.path == LOGIN_PATH
+                or request.url.path.startswith(AUTH_API_PREFIX)
+                or request.url.path == "/ca.pem"
+            )
+            if inactive_exempt:
+                return await call_next(request)
+            try:
+                ipaddress.ip_address(client_host)
+            except ValueError:
+                return await call_next(request)
+            return _unauthorized(request)
 
         path = request.url.path
         if (

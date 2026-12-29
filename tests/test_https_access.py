@@ -185,3 +185,120 @@ def test_ca_route_registered_before_asset_catchall():
     assert source.index('@app.get("/ca.pem")') < source.index(
         '"/{asset}"'
     )
+
+
+def test_reload_live_cert_swaps_real_context(monkeypatch, tmp_path):
+    """Issue #4: reload applies the generated leaf to a real SSLContext."""
+
+    import ssl
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(tmp_path))
+    https_access.clear_live_ssl_configs()
+    try:
+        https_access.generate_server_cert(["192.168.5.5"])
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        https_access.register_live_ssl_config(SimpleNamespace(ssl=context))
+        # Plain-HTTP listener and None entries: skipped, never crash.
+        https_access.register_live_ssl_config(SimpleNamespace(ssl=None))
+        https_access.register_live_ssl_config(None)
+
+        assert https_access.reload_live_cert() == 1
+
+        # The generated leaf on disk carries the requested SAN, and
+        # the reload call above applied it to the live context.
+        import ipaddress
+        from cryptography import x509
+
+        loaded = x509.load_pem_x509_certificate(
+            https_access.cert_path().read_bytes()
+        )
+        sans = loaded.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+        assert (
+            ipaddress.ip_address("192.168.5.5")
+            in sans.get_values_for_type(x509.IPAddress)
+        )
+    finally:
+        https_access.clear_live_ssl_configs()
+
+
+def test_reload_live_cert_swaps_registered_contexts(monkeypatch, tmp_path):
+    """Issue #4: a regenerated leaf is hot-swapped into live contexts."""
+
+    import ssl
+
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(tmp_path))
+    https_access.clear_live_ssl_configs()
+    try:
+        https_access.generate_server_cert(["192.168.2.50"])
+
+        class FakeConfig:
+            def __init__(self, ssl_ctx):
+                self.ssl = ssl_ctx
+
+        calls = []
+
+        class FakeCtx:
+            def load_cert_chain(self, certfile, keyfile=None):
+                calls.append((certfile, keyfile))
+
+        https_access.register_live_ssl_config(FakeConfig(FakeCtx()))
+        # Plain-HTTP listener: no TLS context, must be skipped.
+        https_access.register_live_ssl_config(FakeConfig(None))
+        # None guard (bootstrap tests pass fake configs).
+        https_access.register_live_ssl_config(None)
+
+        reloaded = https_access.reload_live_cert()
+
+        assert reloaded == 1
+        assert len(calls) == 1
+        assert calls[0][0].endswith("cert.pem")
+        assert calls[0][1].endswith("key.pem")
+    finally:
+        https_access.clear_live_ssl_configs()
+
+
+def test_reload_live_cert_survives_failing_context(monkeypatch, tmp_path):
+    """One broken listener must not abort the reload of the others."""
+
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(tmp_path))
+    https_access.clear_live_ssl_configs()
+    try:
+        https_access.generate_server_cert(["192.168.2.50"])
+
+        class BadCtx:
+            def load_cert_chain(self, certfile, keyfile=None):
+                raise OSError("simulated failure")
+
+        class GoodCtx:
+            def __init__(self):
+                self.done = False
+
+            def load_cert_chain(self, certfile, keyfile=None):
+                self.done = True
+
+        good = GoodCtx()
+
+        class FakeConfig:
+            def __init__(self, ssl_ctx):
+                self.ssl = ssl_ctx
+
+        https_access.register_live_ssl_config(FakeConfig(BadCtx()))
+        https_access.register_live_ssl_config(FakeConfig(good))
+
+        assert https_access.reload_live_cert() == 1
+        assert good.done
+    finally:
+        https_access.clear_live_ssl_configs()
+
+
+def test_reload_without_cert_is_noop(monkeypatch, tmp_path):
+    monkeypatch.setenv("COMPANION_DATA_HOME", str(tmp_path))
+    https_access.clear_live_ssl_configs()
+    try:
+        assert https_access.reload_live_cert() == 0
+    finally:
+        https_access.clear_live_ssl_configs()

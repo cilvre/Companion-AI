@@ -1087,20 +1087,22 @@ def _choose_companion(
 
     import uvicorn
 
-    uvicorn_server = uvicorn.Server(
-        uvicorn.Config(
-            create_chooser_app(
-                chooser_container,
-                lan_enabled_provider=lambda: (
-                    APPLICATION_SETTINGS.state().lan_access_enabled
-                ),
+    chooser_config = uvicorn.Config(
+        create_chooser_app(
+            chooser_container,
+            lan_enabled_provider=lambda: (
+                APPLICATION_SETTINGS.state().lan_access_enabled
             ),
-            host=host,
-            port=port,
-            log_level="warning",
-            **_ssl_options(),
-        )
+        ),
+        host=host,
+        port=port,
+        log_level="warning",
+        **_ssl_options(),
     )
+    uvicorn_server = uvicorn.Server(chooser_config)
+    from app import https_access as _https_access_module
+
+    _https_access_module.register_live_ssl_config(chooser_config)
     thread = Thread(
         target=uvicorn_server.run,
         daemon=True,
@@ -1280,6 +1282,9 @@ def _run_fastapi_chat_server(companion, *, host, port):
     )
     server = uvicorn.Server(config)
     chat_server_holder["server"] = server
+    from app import https_access as _https_access_module
+
+    _https_access_module.register_live_ssl_config(config)
 
     # Proactive messaging scheduler (daemon; per-companion settings are
     # re-read from disk every tick, so enabling it in Settings needs no
@@ -1341,14 +1346,13 @@ def main():
     host = os.environ.get("COMPANION_WEB_HOST")
 
     if host is None:
-        # Explicit env override wins; otherwise the persisted System
-        # Setup toggle decides (LAN on binds all interfaces). The
-        # auth gate in app/webapp/auth.py protects non-loopback
-        # clients whenever LAN access is enabled.
-        if APPLICATION_SETTINGS.state().lan_access_enabled:
-            host = "0.0.0.0"
-        else:
-            host = "127.0.0.1"
+        # Explicit env override wins; otherwise always bind all
+        # interfaces (issue #4). The auth middleware in
+        # app/webapp/auth.py is the actual boundary: non-loopback
+        # clients are refused unless the LAN gate is configured, so
+        # the System Setup toggle takes effect on save instead of
+        # requiring a restart to re-bind the socket.
+        host = "0.0.0.0"
 
     port = int(
         os.environ.get(
