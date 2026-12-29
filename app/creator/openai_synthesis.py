@@ -381,6 +381,9 @@ class OpenAICompatibleSynthesisBackend:
                 self.max_tokens
             ),
             "stream": False,
+            "response_format": single_field_json_schema(
+                "status"
+            ),
         }
 
         payload.update(
