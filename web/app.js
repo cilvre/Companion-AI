@@ -111,11 +111,22 @@ function stopCompanionSpeech() {
 let speechPlaybackContext = null;
 let speechPlaybackGain = null;
 let speechNextStartTime = 0;
+let speechStreamStarted = false;
 
 function ensureSpeechPlaybackGraph() {
   if (!speechPlaybackContext) {
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    speechPlaybackContext = new AudioCtor();
+    try {
+      // TTS WAVs are 24kHz. A 24kHz context makes decodeAudioData a
+      // 1:1 copy: with a 48kHz context each chunk is resampled
+      // independently and the resampler has no neighboring samples
+      // at chunk edges - a small amplitude discontinuity exactly at
+      // every splice point (the residual mid-word hitch).
+      speechPlaybackContext = new AudioCtor({ sampleRate: 24000 });
+    } catch (error) {
+      // Browser refuses an explicit rate: fall back to default.
+      speechPlaybackContext = new AudioCtor();
+    }
     speechPlaybackGain = speechPlaybackContext.createGain();
     speechPlaybackGain.connect(speechPlaybackContext.destination);
   }
@@ -194,39 +205,59 @@ class StreamedSpeechHandle {
   }
 }
 
-function scheduleSpeechChunkPlayback(handle, audioB64) {
+function decodeSpeechChunk(audioB64) {
   const ctx = ensureSpeechPlaybackGraph();
   const binary = atob(audioB64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return ctx.decodeAudioData(bytes.buffer).then(function (decoded) {
-    if (handle.cancelled) {
-      return;
-    }
-    speechPlaybackGain.gain.value = speechPlaybackVolume();
-    const source = ctx.createBufferSource();
-    source.buffer = decoded;
-    source.connect(speechPlaybackGain);
-    const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.005, speechNextStartTime);
-    speechNextStartTime = startAt + decoded.duration;
-    source.onended = function () {
-      if (!handle.cancelled) {
-        handle.dispatch("ended");
-      }
-    };
-    source.start(startAt);
-    handle.source = source;
-    const delayMs = Math.max(0, (startAt - now) * 1000);
-    handle._playingTimer = setTimeout(function () {
-      handle._playingTimer = null;
-      if (!handle.cancelled) {
-        handle.dispatch("playing");
-      }
-    }, delayMs);
+  return ctx.decodeAudioData(bytes.buffer);
+}
+
+// Schedule one decoded chunk on the shared timeline. Decoding
+// happened on arrival, so this is pure scheduling: the boundary
+// between two chunks costs createBufferSource + start, not a
+// real-time decode (the 9-13ms gapBefore the chained decode paid).
+function scheduleDecodedChunk(chunk) {
+  const ctx = ensureSpeechPlaybackGraph();
+  const handle = chunk.handle;
+  chunk.scheduled = true;
+  if (!speechStreamStarted) {
+    // First chunk of this generation takes over from history
+    // playback; later chunks coexist on the graph by design.
+    speechStreamStarted = true;
+    stopOtherSpeechExcept(handle, true);
+  }
+  trackSpeechAudio(handle);
+  speechActiveChunk = handle;
+  handle.addEventListener("playing", function () {
+    ttsProbe.mark("play", chunk.seq);
   });
+  handle.addEventListener("ended", function () {
+    ttsProbe.mark("end", chunk.seq);
+  });
+  speechPlaybackGain.gain.value = speechPlaybackVolume();
+  const source = ctx.createBufferSource();
+  source.buffer = chunk.decodedBuffer;
+  source.connect(speechPlaybackGain);
+  const now = ctx.currentTime;
+  const startAt = Math.max(now + 0.005, speechNextStartTime);
+  speechNextStartTime = startAt + chunk.decodedBuffer.duration;
+  source.onended = function () {
+    if (!handle.cancelled) {
+      handle.dispatch("ended");
+    }
+  };
+  source.start(startAt);
+  handle.source = source;
+  const delayMs = Math.max(0, (startAt - now) * 1000);
+  handle._playingTimer = setTimeout(function () {
+    handle._playingTimer = null;
+    if (!handle.cancelled) {
+      handle.dispatch("playing");
+    }
+  }, delayMs);
 }
 
 let speechChunkQueue = [];
@@ -252,6 +283,7 @@ function resetSpeechPrebuffer() {
   speechQueuedSeconds = 0;
   speechStreamEnded = false;
   speechNextStartTime = 0;
+  speechStreamStarted = false;
 }
 
 // TEMPORARY arrival-rate probe (2026-12-30, Mac contention diagnosis):
@@ -386,46 +418,42 @@ function handleSpeechChunkEvent(payload) {
     speechQueuedSeconds = Infinity;
   }
   ttsProbe.mark("arrive", chunk.seq, { dur: chunk.durationSeconds });
+  chunk.handle = new StreamedSpeechHandle(chunk);
+  chunk.scheduled = false;
+  decodeSpeechChunk(chunk.audio_b64).then(function (buffer) {
+    chunk.decodedBuffer = buffer;
+    playNextSpeechChunk();
+  }).catch(function () {
+    chunk.decodeFailed = true;
+    playNextSpeechChunk();
+  });
   speechChunkQueue.push(chunk);
   playNextSpeechChunk();
 }
 
 function playNextSpeechChunk() {
-  if (speechActiveChunk || speechChunkQueue.length === 0) {
+  // Pre-buffer gate: hold the first schedule until the cushion is
+  // built (or the stream ends). Once started, everything schedules
+  // ahead on the timeline and the gate stays open for the turn.
+  if (!speechStreamStarted && speechPrebufferSeconds > 0 &&
+      !speechStreamEnded && speechQueuedSeconds < speechPrebufferSeconds) {
     return;
   }
-  if (speechPrebufferSeconds > 0 && !speechStreamEnded &&
-      speechQueuedSeconds < speechPrebufferSeconds) {
-    // Hold first playback until the cushion is built (or the stream
-    // ends). Chunks keep accumulating; nothing is lost.
-    return;
-  }
-  const chunk = speechChunkQueue.shift();
-  if (chunk.durationSeconds > 0 && speechQueuedSeconds !== Infinity) {
-    speechQueuedSeconds = Math.max(0, speechQueuedSeconds - chunk.durationSeconds);
-  }
-  const handle = new StreamedSpeechHandle(chunk);
-  trackSpeechAudio(handle);
-  stopOtherSpeechExcept(handle, true);
-  speechActiveChunk = handle;
-  handle.addEventListener("playing", function () {
-    ttsProbe.mark("play", chunk.seq);
-  });
-  handle.addEventListener("ended", function () {
-    ttsProbe.mark("end", chunk.seq);
-    if (speechActiveChunk === handle) {
-      speechActiveChunk = null;
+  for (const chunk of speechChunkQueue) {
+    if (chunk.scheduled) {
+      continue;
     }
-    playNextSpeechChunk();
-  });
-  scheduleSpeechChunkPlayback(handle, chunk.audio_b64).catch(() => {
-    // Decode failed (corrupt WAV, dead context): skip this chunk
-    // and keep the queue moving rather than stalling the reply.
-    if (speechActiveChunk === handle) {
-      speechActiveChunk = null;
+    if (chunk.decodeFailed) {
+      // Corrupt WAV or dead context: skip, keep ordering intact.
+      chunk.scheduled = true;
+      continue;
     }
-    playNextSpeechChunk();
-  });
+    if (!chunk.decodedBuffer) {
+      // Not decoded yet: schedule strictly in order when it lands.
+      return;
+    }
+    scheduleDecodedChunk(chunk);
+  }
 }
 
 // Server-sent events (milestone 7, increment 2): the stream pushes
