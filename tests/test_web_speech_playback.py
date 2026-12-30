@@ -20,7 +20,7 @@ def _source():
 
 def test_chunk_player_keeps_the_speech_queue():
     source = _source()
-    assert 'stopOtherSpeechExcept(audio, true);' in source, (
+    assert 'stopOtherSpeechExcept(handle, true);' in source, (
         "playNextSpeechChunk must pass keepSpeechQueue=true so queued"
         " chunks of the same reply survive each chunk handoff"
     )
@@ -42,7 +42,7 @@ def test_history_replay_still_clears_the_queue():
         line.strip()
         for line in source.splitlines()
         if line.strip().startswith("stopOtherSpeechExcept(")
-        and not line.strip().startswith("stopOtherSpeechExcept(audio, true")
+        and not line.strip().startswith("stopOtherSpeechExcept(handle, true")
         and "function" not in line
     ]
     assert replay_calls, "expected history/regenerate call sites"

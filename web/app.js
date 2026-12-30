@@ -100,6 +100,135 @@ function stopCompanionSpeech() {
 // delivers each synthesized chunk as a base64 WAV over SSE instead of
 // playing it on the host, so stop/cancel and barge-in act on the same
 // client-side Audio handles as play-from-history.
+// Gapless streamed playback (2026-12-30): chained Audio elements
+// each re-initialize the browser output pipeline, and Firefox
+// introduces a sample-level discontinuity at every element switch
+// even when the JS handoff is ~3ms (probe finding: uniform 3ms
+// gaps, yet audible cuts live and clean in the saved WAV). One
+// shared AudioContext with back-to-back scheduled
+// AudioBufferSourceNodes is sample-accurate by construction.
+// History playback stays on Audio elements (single file, no seams).
+let speechPlaybackContext = null;
+let speechPlaybackGain = null;
+let speechNextStartTime = 0;
+
+function ensureSpeechPlaybackGraph() {
+  if (!speechPlaybackContext) {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    speechPlaybackContext = new AudioCtor();
+    speechPlaybackGain = speechPlaybackContext.createGain();
+    speechPlaybackGain.connect(speechPlaybackContext.destination);
+  }
+  if (speechPlaybackContext.state === "suspended") {
+    speechPlaybackContext.resume();
+  }
+  return speechPlaybackContext;
+}
+
+function speechPlaybackVolume() {
+  const sliderValue = Number(volumeSlider.value);
+  if (Number.isFinite(sliderValue)) {
+    return Math.min(Math.max(sliderValue / 100, 0), 1);
+  }
+  return 1;
+}
+
+// Minimal Audio-element stand-in so every existing integration keeps
+// working: voice-mode's hook listens for "playing"/"ended",
+// stop/other-speech paths call pause() and set currentTime, and the
+// probe attaches listeners the same way.
+class StreamedSpeechHandle {
+  constructor(chunk) {
+    this.chunk = chunk;
+    this.listeners = {};
+    this.cancelled = false;
+    this.source = null;
+    this._playingTimer = null;
+  }
+
+  addEventListener(name, fn) {
+    (this.listeners[name] = this.listeners[name] || []).push(fn);
+  }
+
+  removeEventListener(name, fn) {
+    const list = this.listeners[name] || [];
+    const index = list.indexOf(fn);
+    if (index !== -1) {
+      list.splice(index, 1);
+    }
+  }
+
+  dispatch(name) {
+    for (const fn of (this.listeners[name] || []).slice()) {
+      try {
+        fn();
+      } catch (error) {
+        // A listener failure must not stall the playback chain.
+      }
+    }
+  }
+
+  play() {
+    return Promise.resolve();
+  }
+
+  pause() {
+    this.cancelled = true;
+    if (this._playingTimer) {
+      clearTimeout(this._playingTimer);
+      this._playingTimer = null;
+    }
+    if (this.source) {
+      try {
+        this.source.onended = null;
+        this.source.stop();
+      } catch (error) {
+        // Already stopped.
+      }
+    }
+  }
+
+  set currentTime(value) {}
+  get currentTime() {
+    return 0;
+  }
+}
+
+function scheduleSpeechChunkPlayback(handle, audioB64) {
+  const ctx = ensureSpeechPlaybackGraph();
+  const binary = atob(audioB64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return ctx.decodeAudioData(bytes.buffer).then(function (decoded) {
+    if (handle.cancelled) {
+      return;
+    }
+    speechPlaybackGain.gain.value = speechPlaybackVolume();
+    const source = ctx.createBufferSource();
+    source.buffer = decoded;
+    source.connect(speechPlaybackGain);
+    const now = ctx.currentTime;
+    const startAt = Math.max(now + 0.005, speechNextStartTime);
+    speechNextStartTime = startAt + decoded.duration;
+    source.onended = function () {
+      if (!handle.cancelled) {
+        handle.dispatch("ended");
+      }
+    };
+    source.start(startAt);
+    handle.source = source;
+    const delayMs = Math.max(0, (startAt - now) * 1000);
+    handle._playingTimer = setTimeout(function () {
+      handle._playingTimer = null;
+      if (!handle.cancelled) {
+        handle.dispatch("playing");
+      }
+    }, delayMs);
+  });
+}
+
 let speechChunkQueue = [];
 let speechActiveChunk = null;
 let speechLatestGeneration = 0;
@@ -122,6 +251,7 @@ let speechStreamEnded = false;
 function resetSpeechPrebuffer() {
   speechQueuedSeconds = 0;
   speechStreamEnded = false;
+  speechNextStartTime = 0;
 }
 
 // TEMPORARY arrival-rate probe (2026-12-30, Mac contention diagnosis):
@@ -274,31 +404,24 @@ function playNextSpeechChunk() {
   if (chunk.durationSeconds > 0 && speechQueuedSeconds !== Infinity) {
     speechQueuedSeconds = Math.max(0, speechQueuedSeconds - chunk.durationSeconds);
   }
-  const audio = trackSpeechAudio(
-    new Audio("data:audio/wav;base64," + chunk.audio_b64)
-  );
-  stopOtherSpeechExcept(audio, true);
-  const sliderValue = Number(volumeSlider.value);
-  if (Number.isFinite(sliderValue)) {
-    audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
-  }
-  speechActiveChunk = audio;
-  audio.addEventListener("playing", function () {
+  const handle = new StreamedSpeechHandle(chunk);
+  trackSpeechAudio(handle);
+  stopOtherSpeechExcept(handle, true);
+  speechActiveChunk = handle;
+  handle.addEventListener("playing", function () {
     ttsProbe.mark("play", chunk.seq);
-  }, { once: true });
-  audio.addEventListener("ended", function () {
+  });
+  handle.addEventListener("ended", function () {
     ttsProbe.mark("end", chunk.seq);
-  }, { once: true });
-  audio.addEventListener("ended", () => {
-    if (speechActiveChunk === audio) {
+    if (speechActiveChunk === handle) {
       speechActiveChunk = null;
     }
     playNextSpeechChunk();
   });
-  audio.play().catch(() => {
-    // Autoplay blocked or element died: skip this chunk and keep
-    // the queue moving rather than stalling the reply.
-    if (speechActiveChunk === audio) {
+  scheduleSpeechChunkPlayback(handle, chunk.audio_b64).catch(() => {
+    // Decode failed (corrupt WAV, dead context): skip this chunk
+    // and keep the queue moving rather than stalling the reply.
+    if (speechActiveChunk === handle) {
       speechActiveChunk = null;
     }
     playNextSpeechChunk();
@@ -758,6 +881,9 @@ volumeSlider.addEventListener("pointerdown", () => {
 
 volumeSlider.addEventListener("input", () => {
   volumeSliderActive = true;
+  if (speechPlaybackGain) {
+    speechPlaybackGain.gain.value = speechPlaybackVolume();
+  }
 });
 
 volumeSlider.addEventListener("change", () => {
