@@ -69,6 +69,7 @@ function stopOtherSpeechExcept(keep, keepSpeechQueue = false) {
 }
 
 function stopCompanionSpeech() {
+  resetSpeechPrebuffer();
   // Drop chunks that were streamed but not yet handed to an Audio
   // element, and freeze the current generation so in-flight SSE
   // chunks from this turn are discarded on arrival too.
@@ -104,6 +105,62 @@ let speechActiveChunk = null;
 let speechLatestGeneration = 0;
 let speechStaleGeneration = 0;
 
+// Pre-buffer policy for slow/contended synthesis (Mac MPS finding
+// 2026-12-30): on underpowered devices the stream runs below
+// real-time while the GPU is busy (memory poll, chat tail), so
+// playback that starts on the first chunk drains faster than it
+// refills and never catches up. Holding first playback until
+// speechPrebufferSeconds of audio is queued gives the buffer a
+// cushion that outlasts the contention window. 0 disables the gate
+// (current behavior). speechStreamEnded opens the gate early so
+// replies shorter than the threshold still play; a chunk whose WAV
+// header cannot be parsed fails open rather than deadlocking.
+let speechPrebufferSeconds = 0;
+let speechQueuedSeconds = 0;
+let speechStreamEnded = false;
+
+function resetSpeechPrebuffer() {
+  speechQueuedSeconds = 0;
+  speechStreamEnded = false;
+}
+
+function wavDurationSeconds(audioB64) {
+  // Duration from the RIFF headers without decoding: find the fmt
+  // byte rate and the data chunk size. Returns 0 when unparseable;
+  // callers treat 0 as fail-open.
+  try {
+    const bin = atob(audioB64);
+    if (bin.length < 44 || bin.substr(0, 4) !== "RIFF" ||
+        bin.substr(8, 4) !== "WAVE") {
+      return 0;
+    }
+    let byteRate = 0;
+    let off = 12;
+    while (off + 8 <= bin.length) {
+      const id = bin.substr(off, 4);
+      const size = bin.charCodeAt(off + 4) |
+        (bin.charCodeAt(off + 5) << 8) |
+        (bin.charCodeAt(off + 6) << 16) |
+        (bin.charCodeAt(off + 7) << 24);
+      if (id === "fmt " && off + 20 <= bin.length) {
+        byteRate = bin.charCodeAt(off + 16) |
+          (bin.charCodeAt(off + 17) << 8) |
+          (bin.charCodeAt(off + 18) << 16) |
+          (bin.charCodeAt(off + 19) << 24);
+      } else if (id === "data" && byteRate > 0 && size > 0) {
+        return size / byteRate;
+      }
+      if (size <= 0) {
+        return 0;
+      }
+      off += 8 + size + (size % 2);
+    }
+    return 0;
+  } catch (error) {
+    return 0;
+  }
+}
+
 function speechChunksPending() {
   return speechChunkQueue.length > 0;
 }
@@ -115,6 +172,7 @@ function markSpeechStale(generation) {
     speechStaleGeneration = generation;
   }
   speechChunkQueue.length = 0;
+  resetSpeechPrebuffer();
 }
 
 function handleSpeechChunkEvent(payload) {
@@ -132,7 +190,18 @@ function handleSpeechChunkEvent(payload) {
     // Superseded turn (barge-in or new message): drop the chunk.
     return;
   }
+  if (generation > speechLatestGeneration) {
+    resetSpeechPrebuffer();
+  }
   speechLatestGeneration = generation;
+  chunk.durationSeconds = wavDurationSeconds(chunk.audio_b64);
+  if (chunk.durationSeconds > 0) {
+    speechQueuedSeconds += chunk.durationSeconds;
+  } else {
+    // Unparseable header: fail open so the gate can never deadlock
+    // playback on a chunk we cannot measure.
+    speechQueuedSeconds = Infinity;
+  }
   speechChunkQueue.push(chunk);
   playNextSpeechChunk();
 }
@@ -141,7 +210,16 @@ function playNextSpeechChunk() {
   if (speechActiveChunk || speechChunkQueue.length === 0) {
     return;
   }
+  if (speechPrebufferSeconds > 0 && !speechStreamEnded &&
+      speechQueuedSeconds < speechPrebufferSeconds) {
+    // Hold first playback until the cushion is built (or the stream
+    // ends). Chunks keep accumulating; nothing is lost.
+    return;
+  }
   const chunk = speechChunkQueue.shift();
+  if (chunk.durationSeconds > 0 && speechQueuedSeconds !== Infinity) {
+    speechQueuedSeconds = Math.max(0, speechQueuedSeconds - chunk.durationSeconds);
+  }
   const audio = trackSpeechAudio(
     new Audio("data:audio/wav;base64," + chunk.audio_b64)
   );
@@ -180,6 +258,22 @@ let eventStreamStopped = false;
 function handleServerEvent(name, data) {
   if (name === "speech_chunk") {
     handleSpeechChunkEvent(data);
+    return;
+  }
+  if (name === "speech_end") {
+    // No more chunks for this generation: open the pre-buffer gate
+    // so a short reply plays instead of waiting for a threshold it
+    // can never reach.
+    try {
+      const info = JSON.parse(data);
+      const generation = Number(info.generation) || 0;
+      if (generation > speechStaleGeneration) {
+        speechStreamEnded = true;
+      }
+    } catch (error) {
+      speechStreamEnded = true;
+    }
+    playNextSpeechChunk();
     return;
   }
   syncTranscript();
@@ -1599,6 +1693,11 @@ async function loadState() {
     updateVolumePresentation();
 
     if (state.settings) {
+      const prebuffer = Number(state.settings.speech_prebuffer_seconds);
+      speechPrebufferSeconds = Number.isFinite(prebuffer) && prebuffer > 0
+        ? prebuffer
+        : 0;
+
       microphoneMode = (
         state.settings.microphone_mode
         || "manual"

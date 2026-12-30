@@ -132,6 +132,7 @@ def test_get_settings_returns_safe_defaults(
         "image_strength": 0.9,
         "retained_speech_cap": 100,
         "context_max_history_exchanges": 12,
+        "speech_prebuffer_seconds": 0.0,
     }
 
 
@@ -275,6 +276,7 @@ def test_state_includes_application_settings(
         "image_strength": 0.9,
         "retained_speech_cap": 100,
         "context_max_history_exchanges": 12,
+        "speech_prebuffer_seconds": 0.0,
     }
 
 
@@ -493,6 +495,7 @@ def test_runtime_settings_api_does_not_expose_preflight_fields(
         "image_strength": 0.9,
         "retained_speech_cap": 100,
         "context_max_history_exchanges": 12,
+        "speech_prebuffer_seconds": 0.0,
     }
 
     for field_name in (

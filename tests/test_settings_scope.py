@@ -87,6 +87,7 @@ def test_runtime_payload_hides_preflight_infrastructure():
         "image_strength": 0.9,
         "retained_speech_cap": 100,
         "context_max_history_exchanges": 12,
+        "speech_prebuffer_seconds": 0.0,
     }
 
     assert (

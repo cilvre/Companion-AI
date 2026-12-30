@@ -33,6 +33,7 @@
         "microphone_mode": "<VOLATILE>",
         "output_device_id": "<VOLATILE>",
         "retained_speech_cap": "<VOLATILE>",
+        "speech_prebuffer_seconds": "<VOLATILE>",
         "startup_companion_mode": "<VOLATILE>"
       },
       "speech": {

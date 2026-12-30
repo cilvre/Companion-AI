@@ -66,6 +66,7 @@ SETTING_FIELDS = frozenset(
         "lan_access_enabled",
         "https_enabled",
         "fast_speech",
+        "speech_prebuffer_seconds",
     }
 )
 
@@ -99,6 +100,7 @@ class ApplicationSettings:
     lan_access_enabled: bool = False
     https_enabled: bool = False
     fast_speech: bool = False
+    speech_prebuffer_seconds: float = 0.0
 
 
 def _validate_optional_string(
@@ -385,6 +387,20 @@ def _settings_from_mapping(
     if not isinstance(fast_speech, bool):
         raise TypeError("fast_speech must be a boolean")
 
+    speech_prebuffer_seconds = values.get(
+        "speech_prebuffer_seconds",
+        0.0,
+    )
+    if isinstance(speech_prebuffer_seconds, bool) or not isinstance(
+        speech_prebuffer_seconds, (int, float)
+    ):
+        raise TypeError("speech_prebuffer_seconds must be a number")
+    speech_prebuffer_seconds = float(speech_prebuffer_seconds)
+    if not 0.0 <= speech_prebuffer_seconds <= 10.0:
+        raise ValueError(
+            "speech_prebuffer_seconds must be between 0 and 10"
+        )
+
     return ApplicationSettings(
         deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
@@ -416,6 +432,7 @@ def _settings_from_mapping(
         lan_access_enabled=lan_access_enabled,
         https_enabled=https_enabled,
         fast_speech=fast_speech,
+        speech_prebuffer_seconds=speech_prebuffer_seconds,
     )
 
 
