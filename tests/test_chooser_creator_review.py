@@ -2863,7 +2863,6 @@ def test_creation_attaches_greeting_audio_for_in_chat_replay(
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
-                fast_speech=False,
             )
         )
     )
@@ -2995,7 +2994,6 @@ def test_ready_greeting_play_repairs_missing_audio_link(
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
-                fast_speech=False,
             )
         )
     )
@@ -3015,7 +3013,6 @@ def test_ready_greeting_play_repairs_missing_audio_link(
         SimpleNamespace(
             state=lambda: SimpleNamespace(
                 speech_provider=object(),
-                fast_speech=False,
             )
         )
     )

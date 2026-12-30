@@ -56,7 +56,6 @@ def configure_test_voice(
             state=lambda: SimpleNamespace(
                 output_device_id=None,
                 speech_provider=selection,
-                fast_speech=False,
             )
         ),
     )

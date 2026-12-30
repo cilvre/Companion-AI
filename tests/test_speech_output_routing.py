@@ -71,8 +71,6 @@ def configure_test_voice(
     def resolve(
         provider_id,
         configured_selection,
-        *,
-        fast_speech=False,
     ):
         resolved.append(
             (
@@ -113,7 +111,6 @@ def test_speech_output_uses_saved_output_device(
             state=lambda: SimpleNamespace(
                 output_device_id="sink.usb",
                 speech_provider=selection,
-                fast_speech=False,
             )
         ),
     )
@@ -185,7 +182,6 @@ def test_speech_output_uses_system_default_when_unset(
             state=lambda: SimpleNamespace(
                 output_device_id=None,
                 speech_provider=selection,
-                fast_speech=False,
             )
         ),
     )
@@ -351,7 +347,6 @@ def configure_streaming_provider(
             state=lambda: SimpleNamespace(
                 output_device_id="sink.usb",
                 speech_provider=selection,
-                fast_speech=False,
             )
         ),
     )

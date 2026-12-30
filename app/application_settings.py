@@ -42,6 +42,11 @@ DEFAULT_IMAGE_ENDPOINT = "http://127.0.0.1:8189"
 from app.capability_probe import VALID_DEPLOYMENT_PROFILES
 
 
+# Retired settings that may still exist in persisted settings.json
+# files: ignored on load instead of failing, so old machines keep
+# booting after a field is removed.
+LEGACY_IGNORED_SETTINGS = frozenset({"fast_speech"})
+
 SETTING_FIELDS = frozenset(
     {
         "microphone_mode",
@@ -65,7 +70,6 @@ SETTING_FIELDS = frozenset(
         "context_max_history_exchanges",
         "lan_access_enabled",
         "https_enabled",
-        "fast_speech",
         "speech_prebuffer_seconds",
     }
 )
@@ -99,7 +103,6 @@ class ApplicationSettings:
     context_max_history_exchanges: int = 12
     lan_access_enabled: bool = False
     https_enabled: bool = False
-    fast_speech: bool = False
     speech_prebuffer_seconds: float = 0.0
 
 
@@ -135,6 +138,7 @@ def _settings_from_mapping(
     unknown = (
         set(values)
         - SETTING_FIELDS
+        - LEGACY_IGNORED_SETTINGS
     )
 
     if unknown:
@@ -380,13 +384,6 @@ def _settings_from_mapping(
     if not isinstance(https_enabled, bool):
         raise TypeError("https_enabled must be a boolean")
 
-    fast_speech = values.get(
-        "fast_speech",
-        False,
-    )
-    if not isinstance(fast_speech, bool):
-        raise TypeError("fast_speech must be a boolean")
-
     speech_prebuffer_seconds = values.get(
         "speech_prebuffer_seconds",
         0.0,
@@ -431,7 +428,6 @@ def _settings_from_mapping(
         ),
         lan_access_enabled=lan_access_enabled,
         https_enabled=https_enabled,
-        fast_speech=fast_speech,
         speech_prebuffer_seconds=speech_prebuffer_seconds,
     )
 

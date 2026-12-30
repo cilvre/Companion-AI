@@ -14,7 +14,6 @@ PREFLIGHT_ONLY_APPLICATION_SETTINGS = (
             "last_companion_id",
             "lan_access_enabled",
             "https_enabled",
-            "fast_speech",
         }
     )
 )

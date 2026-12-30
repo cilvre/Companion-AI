@@ -139,8 +139,6 @@ def _companion_provider_id(
 def resolve_runtime_speech_provider(
     companion_provider_id,
     selection,
-    *,
-    fast_speech=False,
 ) -> RuntimeSpeechProvider:
     """
     Resolve runtime speech from two separate authorities.
@@ -206,7 +204,6 @@ def resolve_runtime_speech_provider(
                     selection.endpoint_url
                 ),
                 config=config,
-                fast_speech=fast_speech,
             )
         except (
             TypeError,

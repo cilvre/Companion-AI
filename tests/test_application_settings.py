@@ -249,7 +249,6 @@ def test_persisted_shape_is_plain_json(
         "creator_compute_resource_id": None,
         "lan_access_enabled": False,
         "https_enabled": False,
-        "fast_speech": False,
         "speech_prebuffer_seconds": 0.0,
         "creator_model": None,
         "default_companion_id": None,
@@ -1151,29 +1150,3 @@ def test_speech_prebuffer_seconds_round_trip(tmp_path):
         raise AssertionError(f"expected rejection for {bad!r}")
 
 
-def test_fast_speech_round_trip(tmp_path):
-    store = ApplicationSettingsStore(
-        tmp_path / "application-settings.json"
-    )
-
-    assert store.state().fast_speech is False
-
-    state = store.update(fast_speech=True)
-    assert state.fast_speech is True
-
-    store.reload()
-    assert store.state().fast_speech is True
-
-    store.update(fast_speech=False)
-    store.reload()
-    assert store.state().fast_speech is False
-
-
-def test_fast_speech_rejects_non_booleans(tmp_path):
-    store = ApplicationSettingsStore(
-        tmp_path / "application-settings.json"
-    )
-
-    for bad in ("yes", 1, None):
-        with pytest.raises(TypeError):
-            store.update(fast_speech=bad)

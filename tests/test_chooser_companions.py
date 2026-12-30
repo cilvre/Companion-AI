@@ -548,7 +548,6 @@ def test_chooser_preflight_settings_api_exposes_only_infrastructure(
             "last_companion_id": None,
             "lan_access_enabled": False,
             "https_enabled": False,
-            "fast_speech": False,
         }
 
         saved = post_json(

@@ -187,15 +187,6 @@ def _wav_bytes(
 # bound assumes the documented low-offload chat config.
 _MAX_CHUNK_WORDS = 450
 
-# Sentence-cluster bound for fast-speech mode. 60 words keeps whole
-# paragraphs together while making a typical multi-sentence reply
-# several chunks, so the browser can start playing chunk 1 while the
-# sidecar synthesizes chunk 2 (item 12: time-to-first-audio drops from
-# full-reply synthesis to first-cluster synthesis). Chosen to stay far
-# under the measured CUDA-OOM ceiling for one request (~200 words at
-# full chat offload, docs/spike-tts-streaming-2026-11-07.md).
-_FAST_SPEECH_CHUNK_WORDS = 60
-
 # Silence inserted between synthesized chunks. Each chunk is an
 # independent generation, so stitching them back-to-back makes the
 # seam audible as a loudness/pacing jump (the operator's live review
@@ -361,19 +352,11 @@ class QwenSpeechProvider:
         config=None,
         post=None,
         output_dir=None,
-        fast_speech=False,
     ):
         self.endpoint_url = _required_text(
             endpoint_url,
             field_name="endpoint_url",
         )
-
-        if not isinstance(fast_speech, bool):
-            raise TypeError(
-                "fast_speech must be a boolean"
-            )
-
-        self.fast_speech = fast_speech
 
         # Opt-in token-level streaming against a faster-qwen3-tts
         # sidecar engine (config.token_streaming). When the sidecar
@@ -460,12 +443,6 @@ class QwenSpeechProvider:
             ) from exc
 
         return path
-
-    def _chunk_word_bound(self):
-        """Chunk size for the current fast-speech mode."""
-        if self.fast_speech:
-            return _FAST_SPEECH_CHUNK_WORDS
-        return _MAX_CHUNK_WORDS
 
     def _token_stream_payload(
         self,
@@ -697,7 +674,7 @@ class QwenSpeechProvider:
         """
         chunks = _split_speech_chunks(
             request.text,
-            max_words=self._chunk_word_bound(),
+            max_words=_MAX_CHUNK_WORDS,
         )
 
         audio_parts = []
@@ -822,7 +799,7 @@ class QwenSpeechProvider:
 
         chunks = _split_speech_chunks(
             request.text,
-            max_words=self._chunk_word_bound(),
+            max_words=_MAX_CHUNK_WORDS,
         )
 
         accepted_any = False
