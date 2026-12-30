@@ -124,6 +124,58 @@ function resetSpeechPrebuffer() {
   speechStreamEnded = false;
 }
 
+// TEMPORARY arrival-rate probe (2026-12-30, Mac contention diagnosis):
+// timestamps SSE chunk arrivals against actual playback so we can tell
+// a slow-generation deficit (chunks arrive slower than the audio they
+// carry) from a playback-handoff seam (chunks arrive fast, the chained
+// Audio-element handoff itself gaps). Read with __ttsProbe.dump() in
+// the browser console; resets on every new generation. Remove once the
+// Mac gap cause is settled.
+const ttsProbe = {
+  events: [],
+  mark: function (kind, seq, extra) {
+    this.events.push(
+      Object.assign({ kind: kind, seq: seq, t: Date.now() }, extra || {})
+    );
+  },
+  dump: function () {
+    const rows = this.events;
+    const arrivals = rows.filter(function (r) { return r.kind === "arrive"; });
+    const plays = rows.filter(function (r) { return r.kind === "play"; });
+    const ends = rows.filter(function (r) { return r.kind === "end"; });
+    if (arrivals.length === 0) {
+      console.log("ttsProbe: no chunks recorded this turn");
+      return "";
+    }
+    let audioS = 0;
+    for (const a of arrivals) { audioS += a.dur || 0; }
+    const firstArr = arrivals[0].t;
+    const lastArr = arrivals[arrivals.length - 1].t;
+    const wallS = (lastArr - firstArr) / 1000;
+    const rate = wallS > 0 ? (audioS / wallS).toFixed(2) : "inf";
+    const lines = [];
+    lines.push("chunks=" + arrivals.length +
+      " audio=" + audioS.toFixed(2) + "s" +
+      " arrival-window=" + wallS.toFixed(2) + "s" +
+      " rate=" + rate + "x");
+    for (let i = 0; i < plays.length; i++) {
+      const arr = arrivals.find(function (a) { return a.seq === plays[i].seq; });
+      let gap = "-";
+      if (i > 0) {
+        const prevEnd = ends.find(function (e) { return e.seq === plays[i - 1].seq; });
+        if (prevEnd) { gap = ((plays[i].t - prevEnd.t) / 1000).toFixed(3) + "s"; }
+      }
+      lines.push("seq " + plays[i].seq +
+        " dur=" + (arr && arr.dur ? arr.dur.toFixed(2) : "?") + "s" +
+        " gapBefore=" + gap);
+    }
+    const text = lines.join("\n");
+    console.log(text);
+    return text;
+  },
+};
+window.__ttsProbe = ttsProbe;
+
 function wavDurationSeconds(audioB64) {
   // Duration from the RIFF headers without decoding: find the fmt
   // byte rate and the data chunk size. Returns 0 when unparseable;
@@ -192,6 +244,7 @@ function handleSpeechChunkEvent(payload) {
   }
   if (generation > speechLatestGeneration) {
     resetSpeechPrebuffer();
+    ttsProbe.events.length = 0;
   }
   speechLatestGeneration = generation;
   chunk.durationSeconds = wavDurationSeconds(chunk.audio_b64);
@@ -202,6 +255,7 @@ function handleSpeechChunkEvent(payload) {
     // playback on a chunk we cannot measure.
     speechQueuedSeconds = Infinity;
   }
+  ttsProbe.mark("arrive", chunk.seq, { dur: chunk.durationSeconds });
   speechChunkQueue.push(chunk);
   playNextSpeechChunk();
 }
@@ -229,6 +283,12 @@ function playNextSpeechChunk() {
     audio.volume = Math.min(Math.max(sliderValue / 100, 0), 1);
   }
   speechActiveChunk = audio;
+  audio.addEventListener("playing", function () {
+    ttsProbe.mark("play", chunk.seq);
+  }, { once: true });
+  audio.addEventListener("ended", function () {
+    ttsProbe.mark("end", chunk.seq);
+  }, { once: true });
   audio.addEventListener("ended", () => {
     if (speechActiveChunk === audio) {
       speechActiveChunk = null;
@@ -273,6 +333,7 @@ function handleServerEvent(name, data) {
     } catch (error) {
       speechStreamEnded = true;
     }
+    ttsProbe.mark("streamend", 0);
     playNextSpeechChunk();
     return;
   }
