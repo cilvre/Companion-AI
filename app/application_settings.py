@@ -45,7 +45,9 @@ from app.capability_probe import VALID_DEPLOYMENT_PROFILES
 # Retired settings that may still exist in persisted settings.json
 # files: ignored on load instead of failing, so old machines keep
 # booting after a field is removed.
-LEGACY_IGNORED_SETTINGS = frozenset({"fast_speech"})
+LEGACY_IGNORED_SETTINGS = frozenset(
+    {"fast_speech", "speech_prebuffer_seconds"}
+)
 
 SETTING_FIELDS = frozenset(
     {
@@ -70,7 +72,6 @@ SETTING_FIELDS = frozenset(
         "context_max_history_exchanges",
         "lan_access_enabled",
         "https_enabled",
-        "speech_prebuffer_seconds",
     }
 )
 
@@ -103,7 +104,6 @@ class ApplicationSettings:
     context_max_history_exchanges: int = 12
     lan_access_enabled: bool = False
     https_enabled: bool = False
-    speech_prebuffer_seconds: float = 0.0
 
 
 def _validate_optional_string(
@@ -384,20 +384,6 @@ def _settings_from_mapping(
     if not isinstance(https_enabled, bool):
         raise TypeError("https_enabled must be a boolean")
 
-    speech_prebuffer_seconds = values.get(
-        "speech_prebuffer_seconds",
-        0.0,
-    )
-    if isinstance(speech_prebuffer_seconds, bool) or not isinstance(
-        speech_prebuffer_seconds, (int, float)
-    ):
-        raise TypeError("speech_prebuffer_seconds must be a number")
-    speech_prebuffer_seconds = float(speech_prebuffer_seconds)
-    if not 0.0 <= speech_prebuffer_seconds <= 10.0:
-        raise ValueError(
-            "speech_prebuffer_seconds must be between 0 and 10"
-        )
-
     return ApplicationSettings(
         deployment_profile=deployment_profile,
         microphone_mode=microphone_mode,
@@ -428,7 +414,6 @@ def _settings_from_mapping(
         ),
         lan_access_enabled=lan_access_enabled,
         https_enabled=https_enabled,
-        speech_prebuffer_seconds=speech_prebuffer_seconds,
     )
 
 

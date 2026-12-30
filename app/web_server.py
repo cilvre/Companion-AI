@@ -570,14 +570,6 @@ def _speak_background_worker(
             f"\nTTS ERROR: {exc}\n"
         )
     finally:
-        # Pre-buffer gate opener: the browser may hold streamed
-        # playback until speech_prebuffer_seconds of audio is queued;
-        # this says no more chunks are coming for this generation, so
-        # short replies start immediately instead of waiting forever.
-        event_hub.publish(
-            "speech_end",
-            json.dumps({"generation": generation}),
-        )
         RUNTIME_STATE.end_speech()
 
 

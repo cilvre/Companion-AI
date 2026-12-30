@@ -249,7 +249,6 @@ def test_persisted_shape_is_plain_json(
         "creator_compute_resource_id": None,
         "lan_access_enabled": False,
         "https_enabled": False,
-        "speech_prebuffer_seconds": 0.0,
         "creator_model": None,
         "default_companion_id": None,
         "deployment_profile": "auto",
@@ -1130,23 +1129,5 @@ def test_lan_access_enabled_rejects_non_booleans(tmp_path):
     for bad in ("yes", 1, None):
         with pytest.raises(TypeError):
             store.update(lan_access_enabled=bad)
-
-
-def test_speech_prebuffer_seconds_round_trip(tmp_path):
-    store = ApplicationSettingsStore(tmp_path / "settings.json")
-    assert store.state().speech_prebuffer_seconds == 0.0
-
-    state = store.update(speech_prebuffer_seconds=2.0)
-    assert state.speech_prebuffer_seconds == 2.0
-
-    store = ApplicationSettingsStore(tmp_path / "settings.json")
-    assert store.state().speech_prebuffer_seconds == 2.0
-
-    for bad in ("2", True, -0.1, 10.1):
-        try:
-            store.update(speech_prebuffer_seconds=bad)
-        except (TypeError, ValueError):
-            continue
-        raise AssertionError(f"expected rejection for {bad!r}")
 
 
